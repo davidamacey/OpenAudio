@@ -1,0 +1,31 @@
+# GPU-specific dependencies for OpenAudio
+# Install base requirements first: pip install -r requirements.txt
+# Then install this file: pip install -r requirements-gpu.txt
+
+# PyTorch with CUDA support
+--extra-index-url https://download.pytorch.org/whl/cu121
+torch>=2.2.0,<3.0.0
+torchaudio>=2.2.0,<3.0.0
+
+# Speaker diarization (PyAnnote v4)
+pyannote.audio>=3.1.0,<4.0.0
+
+# Source separation
+demucs>=4.0.1,<5.0.0
+
+# Sound event detection (YAMNet via TensorFlow Hub)
+tensorflow>=2.15.0,<3.0.0
+tensorflow-hub>=0.16.0,<1.0.0
+
+# Zero-shot audio classification (CLAP)
+transformers>=4.37.0,<5.0.0
+laion-clap>=1.1.4,<2.0.0
+
+# Audio enhancement (DeepFilterNet)
+deepfilternet>=0.5.6,<1.0.0
+
+# Audio feature extraction
+essentia>=2.1b6.dev1110,<3.0.0
+
+# Embedding model
+sentence-transformers>=2.3.0,<3.0.0

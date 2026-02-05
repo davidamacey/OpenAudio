@@ -1,0 +1,112 @@
+"""
+Analysis Schemas
+
+Pydantic schemas for analysis API requests and responses.
+"""
+
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+
+class DiarizationRequest(BaseModel):
+    """Schema for diarization request."""
+
+    min_speakers: int | None = Field(None, ge=1, le=50)
+    max_speakers: int | None = Field(None, ge=1, le=50)
+    num_speakers: int | None = Field(None, ge=1, le=50)
+    extract_embeddings: bool = True
+
+
+class DiarizationResponse(BaseModel):
+    """Schema for diarization response."""
+
+    task_id: UUID
+    file_id: UUID
+    status: str
+    message: str
+
+
+class EventDetectionRequest(BaseModel):
+    """Schema for event detection request."""
+
+    confidence_threshold: float = Field(0.3, ge=0.0, le=1.0)
+    use_clap: bool = False
+    custom_categories: list[str] | None = None
+    min_duration: float = Field(0.1, ge=0.0)
+
+
+class EventDetectionResponse(BaseModel):
+    """Schema for event detection response."""
+
+    task_id: UUID
+    file_id: UUID
+    status: str
+    message: str
+
+
+class SeparationRequest(BaseModel):
+    """Schema for source separation request."""
+
+    model: str = Field("demucs", description="Model to use: demucs or sam_audio")
+    stems: list[str] | None = Field(None, description="Stems to extract (for demucs)")
+    text_prompt: str | None = Field(None, description="Text prompt (for sam_audio)")
+
+
+class SeparationResponse(BaseModel):
+    """Schema for separation response."""
+
+    task_id: UUID
+    file_id: UUID
+    status: str
+    message: str
+
+
+class EnhancementRequest(BaseModel):
+    """Schema for enhancement request."""
+
+    noise_reduction: float = Field(1.0, ge=0.0, le=2.0)
+    atten_limit: float = Field(100.0, ge=0.0)
+
+
+class EnhancementResponse(BaseModel):
+    """Schema for enhancement response."""
+
+    task_id: UUID
+    file_id: UUID
+    status: str
+    message: str
+
+
+class FeatureExtractionRequest(BaseModel):
+    """Schema for feature extraction request."""
+
+    features: list[str] | None = Field(None, description="Features to extract")
+    frame_size: int = Field(2048, ge=256, le=8192)
+    hop_size: int = Field(1024, ge=128, le=4096)
+
+
+class FeatureExtractionResponse(BaseModel):
+    """Schema for feature extraction response."""
+
+    task_id: UUID
+    file_id: UUID
+    status: str
+    message: str
+
+
+class SpeakerClusteringRequest(BaseModel):
+    """Schema for speaker clustering request."""
+
+    collection_id: UUID | None = None
+    file_ids: list[UUID] | None = None
+    threshold: float = Field(0.7, ge=0.0, le=1.0)
+    method: str = Field("agglomerative", description="Clustering method")
+
+
+class SpeakerClusteringResponse(BaseModel):
+    """Schema for speaker clustering response."""
+
+    task_id: UUID
+    status: str
+    message: str

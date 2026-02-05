@@ -1,0 +1,121 @@
+# OpenAudio Development Overrides
+# This file is AUTOMATICALLY loaded in development (no -f flag needed!)
+#
+# Usage: Just run `docker compose up` - this file merges with docker-compose.yml
+#
+# This file contains ONLY development-specific settings:
+#   - Build from local Dockerfiles (instead of pulling images)
+#   - Mount source code for live reloading
+#   - Development-specific commands
+
+services:
+  # All backend services share the same image to save disk space
+  # Image is built once and reused by all backend-based services
+  backend:
+    image: openaudio-backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    volumes:
+      - ./backend:/app  # Mount source code for development
+      - ${MODEL_CACHE_DIR:-./models}/sentence-transformers:/home/appuser/.cache/sentence-transformers
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload  # Enable hot reload
+    environment:
+      - LOG_LEVEL=DEBUG
+
+  celery-worker:
+    image: openaudio-backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    volumes:
+      - ./backend:/app  # Mount source code for development
+      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/appuser/.cache/huggingface
+      - ${MODEL_CACHE_DIR:-./models}/torch:/home/appuser/.cache/torch
+      - ${MODEL_CACHE_DIR:-./models}/sentence-transformers:/home/appuser/.cache/sentence-transformers
+    environment:
+      - LOG_LEVEL=DEBUG
+
+  celery-download-worker:
+    image: openaudio-backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    volumes:
+      - ./backend:/app  # Mount source code for development
+      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/appuser/.cache/huggingface
+      - ${MODEL_CACHE_DIR:-./models}/torch:/home/appuser/.cache/torch
+    environment:
+      - LOG_LEVEL=DEBUG
+
+  celery-cpu-worker:
+    image: openaudio-backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    volumes:
+      - ./backend:/app  # Mount source code for development
+    environment:
+      - LOG_LEVEL=DEBUG
+
+  celery-nlp-worker:
+    image: openaudio-backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    volumes:
+      - ./backend:/app  # Mount source code for development
+    environment:
+      - LOG_LEVEL=DEBUG
+
+  celery-embedding-worker:
+    image: openaudio-backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    volumes:
+      - ./backend:/app  # Mount source code for development
+      - ${MODEL_CACHE_DIR:-./models}/sentence-transformers:/home/appuser/.cache/sentence-transformers
+    environment:
+      - LOG_LEVEL=DEBUG
+
+  celery-beat:
+    image: openaudio-backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    volumes:
+      - ./backend:/app  # Mount source code for development
+    environment:
+      - LOG_LEVEL=DEBUG
+
+  frontend:
+    image: openaudio-frontend:latest
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    volumes:
+      - ./frontend:/app  # Mount source code for development
+      - /app/node_modules  # Exclude node_modules from host mount
+    ports:
+      - "${FRONTEND_PORT:-5473}:5173"  # Dev Vite server port
+    environment:
+      - NODE_ENV=development  # Development mode
+    command: npm run dev -- --host 0.0.0.0  # Enable hot reload with network access
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:5173"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  flower:
+    image: openaudio-backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    volumes:
+      - ./backend:/app  # Mount source code for development
+      - flower_data:/app
+    environment:
+      - LOG_LEVEL=DEBUG

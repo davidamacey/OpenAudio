@@ -1,0 +1,10 @@
+# Hadolint configuration for OpenAudio
+# See https://github.com/hadolint/hadolint#configure
+
+# Treat these as warnings instead of errors (they're best practices, not requirements)
+ignored:
+  - DL3008  # Pin versions in apt-get (too strict for dev)
+  - DL3013  # Pin versions in pip (we use requirements.txt)
+
+# Set warning level
+failure-threshold: error

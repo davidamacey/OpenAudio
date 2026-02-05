@@ -1,0 +1,115 @@
+# OpenAudio Offline/Airgapped Deployment Overrides
+# Use with: docker compose -f docker-compose.yml -f docker-compose.offline.yml up
+#
+# This file contains ONLY offline deployment-specific settings:
+#   - Never pull images (use pre-loaded images)
+#   - Offline mode for HuggingFace
+#   - Offline-specific volume paths
+
+services:
+  postgres:
+    pull_policy: never
+
+  minio:
+    pull_policy: never
+
+  redis:
+    pull_policy: never
+
+  opensearch:
+    pull_policy: never
+
+  backend:
+    image: openaudio/openaudio-backend:latest
+    pull_policy: never
+    environment:
+      # Offline mode for HuggingFace (prevents network calls)
+      - HF_HUB_OFFLINE=1
+      - LOG_LEVEL=INFO
+
+  celery-worker:
+    image: openaudio/openaudio-backend:latest
+    pull_policy: never
+    volumes:
+      # Offline: Use absolute paths for airgapped systems
+      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/huggingface:/home/appuser/.cache/huggingface
+      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/torch:/home/appuser/.cache/torch
+      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/sentence-transformers:/home/appuser/.cache/sentence-transformers
+    environment:
+      # Offline mode for HuggingFace (prevents network calls)
+      - HF_HUB_OFFLINE=1
+      - LOG_LEVEL=INFO
+
+  celery-download-worker:
+    image: openaudio/openaudio-backend:latest
+    pull_policy: never
+    volumes:
+      # Offline: Use absolute paths for airgapped systems
+      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/huggingface:/home/appuser/.cache/huggingface
+      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/torch:/home/appuser/.cache/torch
+    environment:
+      # Offline mode for HuggingFace (prevents network calls)
+      - HF_HUB_OFFLINE=1
+      - LOG_LEVEL=INFO
+
+  celery-cpu-worker:
+    image: openaudio/openaudio-backend:latest
+    pull_policy: never
+    # No volumes needed for CPU worker
+    environment:
+      # Offline mode for HuggingFace (prevents network calls)
+      - HF_HUB_OFFLINE=1
+      - LOG_LEVEL=INFO
+
+  celery-nlp-worker:
+    image: openaudio/openaudio-backend:latest
+    pull_policy: never
+    # No volumes needed for NLP worker
+    environment:
+      # Offline mode for HuggingFace (prevents network calls)
+      - HF_HUB_OFFLINE=1
+      - LOG_LEVEL=INFO
+
+  celery-embedding-worker:
+    image: openaudio/openaudio-backend:latest
+    pull_policy: never
+    volumes:
+      # Offline: sentence-transformers model must be pre-cached
+      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/sentence-transformers:/home/appuser/.cache/sentence-transformers
+    environment:
+      # Offline mode for HuggingFace (prevents network calls)
+      - HF_HUB_OFFLINE=1
+      - LOG_LEVEL=INFO
+
+  celery-beat:
+    image: openaudio/openaudio-backend:latest
+    pull_policy: never
+    # No volumes needed - scheduler state lives in container only
+    environment:
+      # Offline mode for HuggingFace (prevents network calls)
+      - HF_HUB_OFFLINE=1
+      - LOG_LEVEL=INFO
+
+  frontend:
+    image: openaudio/openaudio-frontend:latest
+    pull_policy: never
+    ports:
+      - "${FRONTEND_PORT:-5473}:8080"  # Production NGINX port
+    environment:
+      - NODE_ENV=production
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  flower:
+    image: openaudio/openaudio-backend:latest
+    pull_policy: never
+    ports:
+      - "${FLOWER_PORT:-5475}:5555"  # Flower web UI
+    environment:
+      # Offline mode for HuggingFace (prevents network calls)
+      - HF_HUB_OFFLINE=1
+      - LOG_LEVEL=INFO
