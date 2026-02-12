@@ -68,6 +68,18 @@ ruff format .                    # Format
 mypy app                         # Type check
 ```
 
+### ML Pipeline Integration Tests (Docker)
+```bash
+# Per-container (after docker compose up):
+docker compose exec celery-torch-worker pytest tests/test_ml_pipeline.py -m torch -v -s --timeout=600
+docker compose exec celery-sam-worker pytest tests/test_ml_pipeline.py -m sam -v -s --timeout=600
+docker compose exec celery-enhance-worker pytest tests/test_ml_pipeline.py -m enhance -v -s --timeout=300
+docker compose exec celery-cpu-worker pytest tests/test_ml_pipeline.py -m cpu -v -s --timeout=300
+
+# Unit/auth tests (backend container):
+docker compose exec backend pytest tests/ -m "not (torch or sam or enhance)" -v --timeout=120
+```
+
 ## Architecture
 
 ```

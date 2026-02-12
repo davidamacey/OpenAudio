@@ -87,6 +87,24 @@ repos:
         args: [-c, pyproject.toml, -r, backend/]
         additional_dependencies: ["bandit[toml]"]
 
+  # Frontend build and type check
+  - repo: local
+    hooks:
+      - id: frontend-build
+        name: Frontend build check
+        entry: bash -c 'cd frontend && npm run build'
+        language: system
+        files: ^frontend/
+        types_or: [ts, javascript, svelte, css, json]
+        pass_filenames: false
+      - id: frontend-typecheck
+        name: Frontend type check (svelte-check)
+        entry: bash -c 'cd frontend && npm run check'
+        language: system
+        files: ^frontend/
+        types_or: [ts, javascript, svelte]
+        pass_filenames: false
+
   # Shell script linting
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.9.0.6

@@ -4,6 +4,7 @@ import {
   createCollection,
   deleteCollection,
 } from "$lib/api/collections";
+import { getErrorMessage } from "$lib/api/client";
 import type {
   Collection,
   CollectionCreateRequest,
@@ -15,8 +16,6 @@ interface CollectionsState {
   isLoading: boolean;
   error: string | null;
   total: number;
-  page: number;
-  pageSize: number;
 }
 
 function createCollectionsStore() {
@@ -26,8 +25,6 @@ function createCollectionsStore() {
     isLoading: false,
     error: null,
     total: 0,
-    page: 1,
-    pageSize: 20,
   });
 
   const isLoading = $derived(state.isLoading);
@@ -35,45 +32,26 @@ function createCollectionsStore() {
   const collections = $derived(state.collections);
   const currentCollection = $derived(state.currentCollection);
   const total = $derived(state.total);
-  const hasMore = $derived(state.collections.length < state.total);
+  const hasMore = $derived(false);
 
-  async function loadCollections(page = 1, pageSize = 20) {
+  async function loadCollections(search?: string) {
     state.isLoading = true;
     state.error = null;
 
     try {
-      const response = await getCollections({ page, pageSize });
+      const response = await getCollections({ search: search || undefined });
       state.collections = response.collections;
       state.total = response.total;
-      state.page = response.page;
-      state.pageSize = response.pageSize;
     } catch (err) {
       state.error =
-        err instanceof Error ? err.message : "Failed to load collections";
+        getErrorMessage(err, "Failed to load collections");
     } finally {
       state.isLoading = false;
     }
   }
 
   async function loadMore() {
-    if (state.isLoading || !hasMore) return;
-
-    state.isLoading = true;
-    state.error = null;
-
-    try {
-      const response = await getCollections({
-        page: state.page + 1,
-        pageSize: state.pageSize,
-      });
-      state.collections = [...state.collections, ...response.collections];
-      state.page = response.page;
-    } catch (err) {
-      state.error =
-        err instanceof Error ? err.message : "Failed to load more collections";
-    } finally {
-      state.isLoading = false;
-    }
+    // Currently the backend returns all collections; pagination can be added later
   }
 
   async function loadCollection(id: string) {
@@ -84,7 +62,7 @@ function createCollectionsStore() {
       state.currentCollection = await getCollection(id);
     } catch (err) {
       state.error =
-        err instanceof Error ? err.message : "Failed to load collection";
+        getErrorMessage(err, "Failed to load collection");
       state.currentCollection = null;
     } finally {
       state.isLoading = false;
@@ -104,7 +82,7 @@ function createCollectionsStore() {
       return collection;
     } catch (err) {
       state.error =
-        err instanceof Error ? err.message : "Failed to create collection";
+        getErrorMessage(err, "Failed to create collection");
       return null;
     } finally {
       state.isLoading = false;
@@ -125,7 +103,7 @@ function createCollectionsStore() {
       return true;
     } catch (err) {
       state.error =
-        err instanceof Error ? err.message : "Failed to delete collection";
+        getErrorMessage(err, "Failed to delete collection");
       return false;
     } finally {
       state.isLoading = false;
@@ -150,7 +128,6 @@ function createCollectionsStore() {
     state.isLoading = false;
     state.error = null;
     state.total = 0;
-    state.page = 1;
   }
 
   return {

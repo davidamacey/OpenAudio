@@ -13,14 +13,37 @@ export interface AudioFile {
   updatedAt: string;
 }
 
+export interface VadSegmentData {
+  id: string;
+  fileId: string;
+  startTime: number;
+  endTime: number;
+  confidence: number;
+  isSpeech: boolean;
+}
+
+export interface EmotionSegmentData {
+  id: string;
+  fileId: string;
+  startTime: number;
+  endTime: number;
+  emotion: string;
+  confidence: number;
+  scores?: Record<string, number>;
+}
+
 export interface Collection {
   id: string;
   name: string;
   description?: string;
+  fileCount: number;
+  totalDuration: number;
   files: AudioFile[];
   alignments: TrackAlignment[];
   speakers: SpeakerData[];
   events: AudioEvent[];
+  vadSegments?: VadSegmentData[];
+  emotionSegments?: EmotionSegmentData[];
   analysis?: AnalysisResult;
   createdAt: string;
   updatedAt: string;
@@ -53,6 +76,7 @@ export interface AudioEvent {
   start: number;
   end: number;
   confidence: number;
+  model?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -93,4 +117,5 @@ export interface CollectionUpdateRequest {
 export interface FileUploadResponse {
   file: AudioFile;
   collectionId: string;
+  isDuplicate?: boolean;
 }

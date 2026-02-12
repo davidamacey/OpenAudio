@@ -1,8 +1,12 @@
 <script lang="ts">
-  import { Upload, FileAudio, X, Loader2 } from "lucide-svelte";
+  import { Upload, FileAudio, Film, X, Loader2 } from "lucide-svelte";
   import { formatFileSize, formatDuration } from "$lib/utils/time";
   import Button from "$components/common/Button.svelte";
   import ProgressBar from "$components/common/ProgressBar.svelte";
+  import {
+    isVideoFile,
+    audioExtractionService,
+  } from "$lib/services/audioExtraction";
 
   interface Props {
     accept?: string;
@@ -17,8 +21,8 @@
   let {
     accept = "audio/*,video/*",
     multiple = true,
-    maxSize = 500 * 1024 * 1024,
-    maxFiles = 10,
+    maxSize = 2 * 1024 * 1024 * 1024,
+    maxFiles = 20,
     disabled = false,
     onfiles,
     onupload,
@@ -32,6 +36,9 @@
     error?: string;
     progress: number;
     uploading: boolean;
+    extracting: boolean;
+    extractionMessage?: string;
+    originalSize?: number;
   }
 
   let files = $state<FilePreview[]>([]);
@@ -41,7 +48,10 @@
 
   const totalSize = $derived(files.reduce((sum, f) => sum + f.file.size, 0));
   const hasErrors = $derived(files.some((f) => f.error));
-  const canUpload = $derived(files.length > 0 && !hasErrors && !isUploading);
+  const isExtracting = $derived(files.some((f) => f.extracting));
+  const canUpload = $derived(
+    files.length > 0 && !hasErrors && !isUploading && !isExtracting,
+  );
 
   function handleDragEnter(event: DragEvent) {
     event.preventDefault();
@@ -84,29 +94,81 @@
 
       const preview: FilePreview = {
         file,
-        id: crypto.randomUUID(),
+        id: (typeof crypto !== "undefined" && crypto.randomUUID)
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         progress: 0,
         uploading: false,
+        extracting: false,
       };
 
       if (file.size > maxSize) {
         preview.error = `File too large (max ${formatFileSize(maxSize)})`;
       } else if (
         !file.type.startsWith("audio/") &&
-        !file.type.startsWith("video/")
+        !isVideoFile(file)
       ) {
-        preview.error = "Invalid file type";
-      }
-
-      if (!preview.error && file.type.startsWith("audio/")) {
-        loadAudioDuration(preview);
+        preview.error = "Invalid file type (audio or video files only)";
       }
 
       validFiles.push(preview);
     }
 
     files = [...files, ...validFiles];
-    onfiles?.(files.filter((f) => !f.error).map((f) => f.file));
+
+    // Auto-extract audio from video files
+    for (const preview of validFiles) {
+      if (!preview.error && isVideoFile(preview.file)) {
+        extractAudioFromVideo(preview);
+      } else if (!preview.error && preview.file.type.startsWith("audio/")) {
+        loadAudioDuration(preview);
+      }
+    }
+  }
+
+  /**
+   * Extract audio from a video file using ffmpeg.wasm.
+   * Replaces the video File with the extracted audio File in the preview.
+   */
+  async function extractAudioFromVideo(preview: FilePreview) {
+    if (!audioExtractionService.isSupported()) {
+      // If extraction is not supported, allow the raw file through
+      return;
+    }
+
+    preview.extracting = true;
+    preview.extractionMessage = "Loading extractor...";
+
+    try {
+      const result = await audioExtractionService.extractAudio(
+        preview.file,
+        (p) => {
+          preview.extractionMessage = p.message;
+          preview.progress = p.percent;
+        },
+      );
+
+      // Replace the video file with the extracted audio
+      preview.originalSize = preview.file.size;
+      preview.file = new File([result.blob], result.filename, {
+        type: "audio/mpeg",
+      });
+      preview.extractionMessage = `Extracted (${formatFileSize(result.originalSize)} -> ${formatFileSize(result.extractedSize)})`;
+      preview.progress = 0;
+
+      // Load duration of extracted audio
+      loadAudioDuration(preview);
+    } catch (err) {
+      preview.error =
+        err instanceof Error
+          ? `Extraction failed: ${err.message}`
+          : "Audio extraction failed";
+    } finally {
+      preview.extracting = false;
+    }
+
+    // Notify parent of updated file list
+    onfiles?.(files.filter((f) => !f.error && !f.extracting).map((f) => f.file));
   }
 
   async function loadAudioDuration(preview: FilePreview) {
@@ -130,7 +192,7 @@
 
   function removeFile(id: string) {
     files = files.filter((f) => f.id !== id);
-    onfiles?.(files.filter((f) => !f.error).map((f) => f.file));
+    onfiles?.(files.filter((f) => !f.error && !f.extracting).map((f) => f.file));
   }
 
   function clearAll() {
@@ -142,7 +204,9 @@
     if (!onupload || !canUpload) return;
 
     isUploading = true;
-    const validFiles = files.filter((f) => !f.error).map((f) => f.file);
+    const validFiles = files
+      .filter((f) => !f.error && !f.extracting)
+      .map((f) => f.file);
 
     try {
       await onupload(validFiles);
@@ -198,6 +262,9 @@
       <p class="text-sm text-gray-400">
         Supports WAV, MP3, FLAC, AAC, OGG, and video files
       </p>
+      <p class="text-xs text-gray-500 mt-1">
+        Video files are automatically converted to audio before upload
+      </p>
 
       <p class="text-xs text-gray-500 mt-2">
         Max {formatFileSize(maxSize)} per file, up to {maxFiles} files
@@ -230,25 +297,32 @@
 						       {preview.error ? 'border-red-500/50' : 'border-gray-700'}"
           >
             <div class="p-2 rounded-lg bg-gray-700">
-              <FileAudio class="w-5 h-5 text-gray-400" />
+              {#if preview.originalSize}
+                <Film class="w-5 h-5 text-purple-400" />
+              {:else}
+                <FileAudio class="w-5 h-5 text-gray-400" />
+              {/if}
             </div>
 
             <div class="flex-1 min-w-0">
               <p class="text-sm font-medium text-white truncate">
                 {preview.file.name}
               </p>
-              <div class="flex items-center gap-2 text-xs text-gray-400">
+              <div class="flex items-center gap-2 text-xs text-gray-400 flex-wrap">
                 <span>{formatFileSize(preview.file.size)}</span>
                 {#if preview.duration}
                   <span class="text-gray-600">|</span>
                   <span>{formatDuration(preview.duration)}</span>
+                {/if}
+                {#if preview.extractionMessage && !preview.error}
+                  <span class="text-primary-400">{preview.extractionMessage}</span>
                 {/if}
                 {#if preview.error}
                   <span class="text-red-400">{preview.error}</span>
                 {/if}
               </div>
 
-              {#if preview.uploading}
+              {#if preview.uploading || preview.extracting}
                 <div class="mt-2">
                   <ProgressBar value={preview.progress} size="sm" />
                 </div>
@@ -283,11 +357,15 @@
         {#snippet icon()}
           <Upload class="w-5 h-5" />
         {/snippet}
-        Upload {files.filter((f) => !f.error).length} file{files.filter(
-          (f) => !f.error,
-        ).length === 1
-          ? ""
-          : "s"}
+        {#if isExtracting}
+          Extracting audio...
+        {:else}
+          Upload {files.filter((f) => !f.error).length} file{files.filter(
+            (f) => !f.error,
+          ).length === 1
+            ? ""
+            : "s"}
+        {/if}
       </Button>
     {/if}
   {/if}

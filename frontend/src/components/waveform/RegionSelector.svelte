@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { selectionStore } from "$lib/stores/selection";
+  import { selectionStore } from "$lib/stores/selection.svelte";
   import { formatTimestamp } from "$lib/utils/time";
 
   interface Props {
@@ -99,9 +99,11 @@
   }
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   bind:this={containerElement}
   class="absolute inset-0 cursor-crosshair"
+  style:pointer-events="auto"
   style="height: {height}px"
   onmousedown={handleMouseDown}
   role="application"
@@ -120,6 +122,7 @@
         role="slider"
         tabindex="0"
         aria-label="Selection start"
+        aria-valuenow={selectionStart ?? 0}
       ></div>
 
       <!-- End handle -->
@@ -129,6 +132,7 @@
         role="slider"
         tabindex="0"
         aria-label="Selection end"
+        aria-valuenow={selectionEnd ?? 0}
       ></div>
 
       <!-- Selection info -->

@@ -15,6 +15,7 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.db.models.audio_file import AudioFile
+    from app.db.models.separation_result import SeparationResult
 
 
 class Task(Base):
@@ -70,6 +71,13 @@ class Task(Base):
     file: Mapped[Optional["AudioFile"]] = relationship(
         "AudioFile",
         back_populates="tasks",
+    )
+
+    separation_results: Mapped[list["SeparationResult"]] = relationship(
+        "SeparationResult",
+        back_populates="task",
+        cascade="all, delete-orphan",
+        lazy="selectin",
     )
 
     @property

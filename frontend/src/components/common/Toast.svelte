@@ -1,4 +1,4 @@
-<script lang="ts" context="module">
+<script lang="ts" module>
   import {
     X,
     CheckCircle,
@@ -25,7 +25,9 @@
     message?: string,
     duration = 5000,
   ): string {
-    const id = crypto.randomUUID();
+    const id = (typeof crypto !== "undefined" && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     toasts.push({ id, type, title, message, duration });
 
     if (duration > 0) {
@@ -91,12 +93,12 @@
   <div class="fixed bottom-4 right-4 z-50 flex flex-col gap-3 max-w-sm">
     {#each toasts as toast (toast.id)}
       {@const config = typeConfig[toast.type]}
+      {@const Icon = config.icon}
       <div
         class="flex items-start gap-3 p-4 rounded-lg border backdrop-blur-sm shadow-lg animate-slide-up {config.bgColor} {config.borderColor}"
         role="alert"
       >
-        <svelte:component
-          this={config.icon}
+        <Icon
           class="w-5 h-5 flex-shrink-0 {config.iconColor}"
         />
 

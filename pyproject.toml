@@ -141,6 +141,11 @@ markers = [
     "integration: marks tests as integration tests",
     "unit: marks tests as unit tests",
     "gpu: marks tests requiring GPU",
+    "torch: tests requiring PyTorch (diarization, demucs, embeddings)",
+    "tf: tests requiring TensorFlow (YAMNet)",
+    "sam: tests requiring SAM Audio",
+    "enhance: tests requiring DeepFilterNet",
+    "cpu: tests for CPU-only operations (features, clustering)",
 ]
 
 [tool.coverage.run]

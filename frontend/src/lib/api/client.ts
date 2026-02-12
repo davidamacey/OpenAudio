@@ -13,6 +13,13 @@ export interface ApiError {
 const API_BASE_URL = import.meta.env.VITE_API_URL || "/api/v1";
 const API_TIMEOUT = 30000;
 
+// Cached auth-disabled flag (set after first /auth/status check)
+let _authDisabled: boolean | null = null;
+
+export function setAuthDisabled(value: boolean) {
+  _authDisabled = value;
+}
+
 function createApiClient(): AxiosInstance {
   const client = axios.create({
     baseURL: API_BASE_URL,
@@ -24,6 +31,7 @@ function createApiClient(): AxiosInstance {
 
   client.interceptors.request.use(
     (config) => {
+      if (_authDisabled) return config;
       const token =
         typeof localStorage !== "undefined"
           ? localStorage.getItem("auth_token")
@@ -36,16 +44,70 @@ function createApiClient(): AxiosInstance {
     (error) => Promise.reject(error),
   );
 
+  // 401 interceptor: auto-refresh tokens (skip when auth disabled)
   client.interceptors.response.use(
     (response) => response,
-    (error: AxiosError<{ detail?: string; message?: string }>) => {
-      const apiError: ApiError = {
-        status: error.response?.status || 500,
-        message:
-          error.response?.data?.detail ||
+    async (error) => {
+      if (_authDisabled) return Promise.reject(error);
+
+      const originalRequest = error.config;
+
+      if (
+        error.response?.status === 401 &&
+        !originalRequest._retry &&
+        !originalRequest.url?.includes("/auth/")
+      ) {
+        originalRequest._retry = true;
+
+        const refreshToken =
+          typeof localStorage !== "undefined"
+            ? localStorage.getItem("auth_refresh_token")
+            : null;
+
+        if (refreshToken) {
+          try {
+            const baseUrl = import.meta.env.VITE_API_URL || "/api/v1";
+            const { data } = await axios.post(`${baseUrl}/auth/refresh`, {
+              refresh_token: refreshToken,
+            });
+
+            localStorage.setItem("auth_token", data.access_token);
+            if (data.refresh_token) {
+              localStorage.setItem("auth_refresh_token", data.refresh_token);
+            }
+
+            originalRequest.headers.Authorization = `Bearer ${data.access_token}`;
+            return client(originalRequest);
+          } catch {
+            localStorage.removeItem("auth_token");
+            localStorage.removeItem("auth_refresh_token");
+            localStorage.removeItem("auth_user");
+            if (typeof window !== "undefined") {
+              window.location.href = "/login";
+            }
+            return Promise.reject(error);
+          }
+        }
+      }
+
+      return Promise.reject(error);
+    },
+  );
+
+  // Error normalizer: convert AxiosError to ApiError
+  client.interceptors.response.use(
+    (response) => response,
+    (error: AxiosError<{ detail?: string | string[]; message?: string }>) => {
+      const detail = error.response?.data?.detail;
+      const message = Array.isArray(detail)
+        ? detail.join(". ")
+        : detail ||
           error.response?.data?.message ||
           error.message ||
-          "An unexpected error occurred",
+          "An unexpected error occurred";
+      const apiError: ApiError = {
+        status: error.response?.status || 500,
+        message,
       };
       return Promise.reject(apiError);
     },
@@ -129,6 +191,22 @@ export async function uploadFile<T>(
   });
 
   return response.data;
+}
+
+/**
+ * Extract a human-readable error message from an API error or unknown thrown value.
+ */
+export function getErrorMessage(
+  err: unknown,
+  fallback = "An unexpected error occurred",
+): string {
+  if (err && typeof err === "object" && "message" in err) {
+    return (err as { message: string }).message || fallback;
+  }
+  if (err instanceof Error) {
+    return err.message || fallback;
+  }
+  return fallback;
 }
 
 export function getAudioUrl(path: string): string {

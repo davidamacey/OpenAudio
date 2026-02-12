@@ -13,11 +13,14 @@ function createSelectionStore() {
     isSelecting: false,
   });
 
+  let selectedSpeakers = $state<Set<string>>(new Set());
+
   const start = $derived(state.start);
   const end = $derived(state.end);
   const trackIds = $derived(state.trackIds);
   const isSelecting = $derived(state.isSelecting);
   const hasSelection = $derived(state.start !== null && state.end !== null);
+  const hasSpeakerSelection = $derived(selectedSpeakers.size > 0);
   const duration = $derived(
     state.start !== null && state.end !== null
       ? Math.abs(state.end - state.start)
@@ -88,11 +91,26 @@ function createSelectionStore() {
     state.trackIds = trackIds;
   }
 
+  function toggleSpeaker(speakerId: string) {
+    const next = new Set(selectedSpeakers);
+    if (next.has(speakerId)) {
+      next.delete(speakerId);
+    } else {
+      next.add(speakerId);
+    }
+    selectedSpeakers = next;
+  }
+
+  function clearSpeakers() {
+    selectedSpeakers = new Set();
+  }
+
   function clear() {
     state.start = null;
     state.end = null;
     state.trackIds = [];
     state.isSelecting = false;
+    selectedSpeakers = new Set();
   }
 
   function expandToTime(time: number) {
@@ -144,6 +162,12 @@ function createSelectionStore() {
     get hasSelection() {
       return hasSelection;
     },
+    get hasSpeakerSelection() {
+      return hasSpeakerSelection;
+    },
+    get selectedSpeakers() {
+      return selectedSpeakers;
+    },
     get duration() {
       return duration;
     },
@@ -158,6 +182,8 @@ function createSelectionStore() {
     removeTrack,
     toggleTrack,
     selectAllTracks,
+    toggleSpeaker,
+    clearSpeakers,
     clear,
     expandToTime,
     nudge,

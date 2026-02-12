@@ -12,7 +12,7 @@
 
   let { alignment, step = 0.01, onchange, onautoalign }: Props = $props();
 
-  let inputValue = $state(alignment.offset.toFixed(3));
+  let inputValue = $state("");
 
   $effect(() => {
     inputValue = alignment.offset.toFixed(3);

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { playbackStore } from "$lib/stores/playback";
+  import { playbackStore } from "$lib/stores/playback.svelte";
   import { formatTimestamp } from "$lib/utils/time";
   import type { SpeakerData, SpeakerSegment } from "$lib/types/collection";
   import type { AudioFile } from "$lib/types/collection";

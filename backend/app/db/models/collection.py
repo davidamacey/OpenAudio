@@ -14,6 +14,7 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.db.models.audio_file import AudioFile
+    from app.db.models.export import Export
     from app.db.models.speaker import Speaker
 
 
@@ -24,7 +25,7 @@ class Collection(Base):
     Attributes:
         name: Collection name
         description: Optional description
-        metadata: Additional metadata as JSON
+        collection_metadata: Additional metadata as JSON
         files: Related audio files
         speakers: Cross-file speakers in this collection
     """
@@ -34,21 +35,26 @@ class Collection(Base):
     # Fields
     name = Column(String(255), nullable=False, index=True)
     description = Column(Text, nullable=True)
-    metadata = Column(JSONB, nullable=True, default=dict)
+    collection_metadata = Column(JSONB, nullable=True, default=dict)
 
-    # Relationships
+    # Relationships - lazy="select" (default) to avoid loading everything on list queries.
+    # Use selectinload() explicitly when full data is needed.
     files: Mapped[list["AudioFile"]] = relationship(
         "AudioFile",
         back_populates="collection",
-        cascade="all, delete-orphan",
-        lazy="selectin",
+        cascade="save-update, merge",
     )
 
     speakers: Mapped[list["Speaker"]] = relationship(
         "Speaker",
         back_populates="collection",
-        cascade="all, delete-orphan",
-        lazy="selectin",
+        cascade="save-update, merge",
+    )
+
+    exports: Mapped[list["Export"]] = relationship(
+        "Export",
+        back_populates="collection",
+        cascade="save-update, merge",
     )
 
     @property

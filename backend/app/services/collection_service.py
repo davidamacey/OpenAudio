@@ -6,7 +6,8 @@ Business logic for collection management.
 
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy import func
+from sqlalchemy.orm import Session, selectinload
 
 from app.db.models.audio_file import AudioFile
 from app.db.models.collection import Collection
@@ -40,33 +41,41 @@ class CollectionService:
         collection = Collection(
             name=name,
             description=description,
-            metadata=metadata or {},
+            collection_metadata=metadata or {},
         )
         self.db.add(collection)
         self.db.commit()
         self.db.refresh(collection)
         return collection
 
-    def get_collection(self, collection_id: UUID) -> Collection | None:
+    def get_collection(self, collection_id: UUID, eager: bool = True) -> Collection | None:
         """
         Get a collection by ID.
 
         Args:
             collection_id: Collection UUID
+            eager: If True, eagerly load files and speakers
 
         Returns:
             Collection or None if not found
         """
-        return self.db.query(Collection).filter(Collection.id == collection_id).first()
+        query = self.db.query(Collection).filter(Collection.id == collection_id)
+        if eager:
+            query = query.options(
+                selectinload(Collection.files),
+                selectinload(Collection.speakers),
+            )
+        return query.first()
 
     def list_collections(
         self,
         skip: int = 0,
         limit: int = 100,
         search: str | None = None,
-    ) -> list[Collection]:
+    ) -> list[dict]:
         """
         List collections with optional filtering.
+        Returns lightweight dicts with file_count from SQL (no eager loading).
 
         Args:
             skip: Number of items to skip
@@ -74,9 +83,27 @@ class CollectionService:
             search: Optional search term for name/description
 
         Returns:
-            List of collections
+            List of collection dicts with file_count and total_duration
         """
-        query = self.db.query(Collection)
+        # Use a subquery for file counts to avoid loading all relationships
+        file_count_sq = (
+            self.db.query(
+                AudioFile.collection_id,
+                func.count(AudioFile.id).label("file_count"),
+                func.coalesce(func.sum(AudioFile.duration), 0).label("total_duration"),
+            )
+            .group_by(AudioFile.collection_id)
+            .subquery()
+        )
+
+        query = (
+            self.db.query(
+                Collection,
+                func.coalesce(file_count_sq.c.file_count, 0).label("file_count"),
+                func.coalesce(file_count_sq.c.total_duration, 0).label("total_duration"),
+            )
+            .outerjoin(file_count_sq, Collection.id == file_count_sq.c.collection_id)
+        )
 
         if search:
             search_term = f"%{search}%"
@@ -85,7 +112,21 @@ class CollectionService:
             )
 
         query = query.order_by(Collection.created_at.desc())
-        return query.offset(skip).limit(limit).all()
+        rows = query.offset(skip).limit(limit).all()
+
+        results = []
+        for collection, fc, td in rows:
+            results.append({
+                "id": collection.id,
+                "name": collection.name,
+                "description": collection.description,
+                "metadata": collection.collection_metadata,
+                "created_at": collection.created_at,
+                "updated_at": collection.updated_at,
+                "file_count": fc,
+                "total_duration": float(td),
+            })
+        return results
 
     def update_collection(
         self,
@@ -115,7 +156,7 @@ class CollectionService:
         if description is not None:
             collection.description = description
         if metadata is not None:
-            collection.metadata = metadata
+            collection.collection_metadata = metadata
 
         self.db.commit()
         self.db.refresh(collection)

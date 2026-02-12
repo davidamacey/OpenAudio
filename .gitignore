@@ -172,6 +172,9 @@ downloads/
 media/
 outputs/
 
+# Test samples (downloaded via scripts/download-samples.py)
+/samples/
+
 # Security and SSL certificates
 *.pem
 *.key

@@ -1,4 +1,5 @@
-export { collectionsStore } from "./collections";
-export { playbackStore } from "./playback";
-export { selectionStore } from "./selection";
-export { tasksStore } from "./tasks";
+export { collectionsStore } from "./collections.svelte";
+export { filesStore } from "./files.svelte";
+export { playbackStore } from "./playback.svelte";
+export { selectionStore } from "./selection.svelte";
+export { tasksStore } from "./tasks.svelte";

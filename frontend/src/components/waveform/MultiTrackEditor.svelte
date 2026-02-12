@@ -11,8 +11,10 @@
   import WaveformTrack from "./WaveformTrack.svelte";
   import TimeRuler from "./TimeRuler.svelte";
   import RegionSelector from "./RegionSelector.svelte";
-  import { playbackStore } from "$lib/stores/playback";
-  import { selectionStore } from "$lib/stores/selection";
+  import SyncDialog from "./SyncDialog.svelte";
+  import AlignmentControls from "./AlignmentControls.svelte";
+  import { playbackStore } from "$lib/stores/playback.svelte";
+  import { selectionStore } from "$lib/stores/selection.svelte";
   import { formatDuration } from "$lib/utils/time";
   import { clampZoom } from "$lib/utils/waveform";
   import type { Collection, TrackAlignment } from "$lib/types/collection";
@@ -20,15 +22,26 @@
 
   interface Props {
     collection: Collection;
+    pixelsPerSecond?: number;
     onalignmentchange?: (
       fileId: string,
       alignment: Partial<TrackAlignment>,
     ) => void;
+    onzoomchange?: (pps: number) => void;
+    onscroll?: (scrollLeft: number) => void;
+    children?: import('svelte').Snippet;
   }
 
-  let { collection, onalignmentchange }: Props = $props();
+  let { collection, pixelsPerSecond: pixelsPerSecondProp = 100, onalignmentchange, onzoomchange, onscroll, children }: Props = $props();
 
   let pixelsPerSecond = $state(100);
+  let syncDialogOpen = $state(false);
+  let trackScrollLeft = $state(0);
+
+  // Sync from parent prop
+  $effect(() => {
+    pixelsPerSecond = pixelsPerSecondProp;
+  });
   let scrollContainer: HTMLDivElement;
 
   const maxDuration = $derived(
@@ -58,10 +71,12 @@
 
   function zoomIn() {
     pixelsPerSecond = clampZoom(pixelsPerSecond * 1.5);
+    onzoomchange?.(pixelsPerSecond);
   }
 
   function zoomOut() {
     pixelsPerSecond = clampZoom(pixelsPerSecond / 1.5);
+    onzoomchange?.(pixelsPerSecond);
   }
 
   function clearSelection() {
@@ -114,7 +129,7 @@
 <svelte:window onkeydown={handleKeyDown} />
 
 <div
-  class="flex flex-col h-full bg-gray-900 rounded-xl border border-gray-800 overflow-hidden"
+  class="flex flex-col h-full bg-gray-900 border-b border-gray-800 overflow-hidden"
 >
   <!-- Toolbar -->
   <div
@@ -177,6 +192,18 @@
         </button>
       {/if}
 
+      {#if collection.files.length > 1}
+        <button
+          type="button"
+          class="flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm
+                 bg-gray-700 hover:bg-gray-600 text-gray-300 hover:text-white transition-colors"
+          onclick={() => (syncDialogOpen = true)}
+          title="Sync tracks"
+        >
+          Sync Tracks
+        </button>
+      {/if}
+
       <div class="flex items-center gap-1 border-l border-gray-700 pl-3 ml-2">
         <button
           type="button"
@@ -203,11 +230,14 @@
     </div>
   </div>
 
-  <!-- Time Ruler -->
-  <TimeRuler duration={maxDuration} {pixelsPerSecond} />
+  <!-- Time Ruler (scroll-synced with tracks) -->
+  <TimeRuler duration={maxDuration} {pixelsPerSecond} scrollLeft={trackScrollLeft} />
 
   <!-- Tracks Container -->
-  <div bind:this={scrollContainer} class="flex-1 overflow-auto">
+  <div bind:this={scrollContainer} class="flex-1 overflow-auto" onscroll={() => {
+    trackScrollLeft = scrollContainer?.scrollLeft ?? 0;
+    onscroll?.(trackScrollLeft);
+  }}>
     <div
       class="relative"
       style="min-width: {maxDuration * pixelsPerSecond + 200}px"
@@ -224,7 +254,7 @@
       </div>
 
       <!-- Tracks -->
-      <div class="space-y-1 p-2">
+      <div class="divide-y divide-gray-800/50">
         {#each collection.files as file, index (file.id)}
           {@const alignment = collection.alignments.find(
             (a) => a.fileId === file.id,
@@ -241,11 +271,17 @@
             {alignment}
             color={getTrackColor(index)}
             {pixelsPerSecond}
+            isPrimaryTrack={index === 0}
             onalignmentchange={(changes) =>
               handleAlignmentChange(file.id, changes)}
           />
         {/each}
       </div>
+
+      <!-- Analysis rows rendered here share the same scroll container for perfect alignment -->
+      {#if children}
+        {@render children()}
+      {/if}
     </div>
   </div>
 
@@ -266,3 +302,5 @@
     </div>
   </div>
 </div>
+
+<SyncDialog bind:open={syncDialogOpen} collectionId={collection.id ?? ""} />

@@ -105,7 +105,7 @@ async def update_speaker(
     if speaker_data.name is not None:
         speaker.name = speaker_data.name
     if speaker_data.metadata is not None:
-        speaker.metadata = speaker_data.metadata
+        speaker.speaker_metadata = speaker_data.metadata
     if speaker_data.verified is not None:
         speaker.verified = speaker_data.verified
 

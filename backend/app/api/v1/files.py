@@ -11,6 +11,8 @@ from uuid import UUID, uuid4
 import aiofiles
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
+from imohash import hashfile
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -27,6 +29,23 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+class PrepareUploadRequest(BaseModel):
+    """Request body for prepare upload endpoint."""
+
+    filename: str
+    file_size: int
+    content_type: str
+    file_hash: str | None = None
+    collection_id: str | None = None
+
+
+class PrepareUploadResponse(BaseModel):
+    """Response from prepare upload endpoint."""
+
+    file_id: str
+    is_duplicate: bool
+
+
 def get_file_extension(filename: str) -> str:
     """Get file extension in lowercase."""
     return os.path.splitext(filename)[1].lower()
@@ -38,11 +57,54 @@ def is_allowed_file(filename: str) -> bool:
     return ext in settings.ALLOWED_AUDIO_EXTENSIONS + settings.ALLOWED_VIDEO_EXTENSIONS
 
 
+@router.post("/prepare", response_model=PrepareUploadResponse)
+async def prepare_upload(
+    request: PrepareUploadRequest,
+    db: Session = Depends(get_db),
+) -> PrepareUploadResponse:
+    """
+    Prepare for a file upload by checking for duplicates.
+
+    If a file hash is provided and a duplicate exists, returns the existing file ID.
+    Otherwise, returns a new file ID to use for the upload.
+
+    Note: The backend always re-verifies with imohash on actual upload,
+    so this is an early check to avoid unnecessary transfers.
+    """
+    from app.db.models.audio_file import AudioFile
+
+    # Check for duplicate by hash (client-provided, may be SHA-256 or imohash)
+    if request.file_hash:
+        hash_value = request.file_hash
+
+        existing_file = db.query(AudioFile).filter(AudioFile.file_hash == hash_value).first()
+
+        if existing_file:
+            logger.info(
+                f"Duplicate file detected in prepare: {request.filename} -> {existing_file.id}"
+            )
+            return PrepareUploadResponse(
+                file_id=str(existing_file.id),
+                is_duplicate=True,
+            )
+
+    # No duplicate found - generate new file ID
+    new_file_id = uuid4()
+    logger.info(f"Prepared upload for new file: {request.filename} (ID: {new_file_id})")
+
+    return PrepareUploadResponse(
+        file_id=str(new_file_id),
+        is_duplicate=False,
+    )
+
+
 @router.post("/", response_model=AudioFileResponse, status_code=status.HTTP_201_CREATED)
 async def upload_file(
     file: UploadFile = File(..., description="Audio or video file to upload"),
     collection_id: UUID | None = Form(None, description="Collection to add file to"),
     name: str | None = Form(None, description="Custom name for the file"),
+    file_hash: str | None = Form(None, description="SHA-256 hash for duplicate detection"),
+    file_id: str | None = Form(None, description="Pre-generated file ID from prepare endpoint"),
     db: Session = Depends(get_db),
 ) -> AudioFileResponse:
     """
@@ -50,6 +112,10 @@ async def upload_file(
 
     Supports WAV, MP3, FLAC, OGG, M4A, AAC, WMA audio formats
     and MP4, MKV, AVI, MOV, WEBM video formats.
+
+    Duplicate detection uses imohash (fast sampling-based file hashing).
+    The backend always computes the hash server-side to prevent duplicates
+    regardless of whether the frontend sends a hash.
     """
     from app.db.models.audio_file import AudioFile
 
@@ -65,20 +131,48 @@ async def upload_file(
             detail=f"File type not allowed. Allowed: {settings.ALLOWED_AUDIO_EXTENSIONS + settings.ALLOWED_VIDEO_EXTENSIONS}",
         )
 
-    # Generate unique file ID
-    file_id = uuid4()
+    # Use provided file_id or generate new one
+    if file_id:
+        try:
+            upload_file_id = UUID(file_id)
+        except ValueError:
+            upload_file_id = uuid4()
+    else:
+        upload_file_id = uuid4()
+
     file_ext = get_file_extension(file.filename)
-    storage_filename = f"{file_id}{file_ext}"
+    storage_filename = f"{upload_file_id}{file_ext}"
 
     # Create temp directory if needed
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
     temp_path = os.path.join(settings.UPLOAD_DIR, storage_filename)
 
     try:
-        # Save file temporarily
+        # Save file temporarily so we can hash it with imohash
+        content = await file.read()
         async with aiofiles.open(temp_path, "wb") as out_file:
-            content = await file.read()
             await out_file.write(content)
+
+        # Compute imohash (fast sampling-based hash, works on file path)
+        computed_hash = hashfile(temp_path, hexdigest=True)
+
+        # Check for duplicate by hash
+        existing_file = (
+            db.query(AudioFile)
+            .filter(AudioFile.file_hash == computed_hash)
+            .first()
+        )
+
+        if existing_file:
+            logger.info(
+                f"Duplicate file detected: {file.filename} -> existing {existing_file.id} "
+                f"(imohash: {computed_hash[:16]}...)"
+            )
+            # Clean up temp file since we're not keeping it
+            os.remove(temp_path)
+            response = AudioFileResponse.model_validate(existing_file)
+            response.is_duplicate = True
+            return response  # type: ignore[no-any-return]
 
         # Get file size
         file_size = os.path.getsize(temp_path)
@@ -115,9 +209,9 @@ async def upload_file(
             # May fail for video files, that's ok
             logger.debug(f"Could not extract audio metadata: {e}")
 
-        # Create database record
+        # Create database record with imohash
         audio_file = AudioFile(
-            id=file_id,
+            id=upload_file_id,
             name=name or file.filename,
             original_filename=file.filename,
             storage_path=minio_path,
@@ -127,10 +221,182 @@ async def upload_file(
             sample_rate=sample_rate,
             channels=channels,
             collection_id=collection_id,
+            file_hash=computed_hash,
         )
         db.add(audio_file)
         db.commit()
         db.refresh(audio_file)
+
+        # Trigger automatic processing if enabled
+        if settings.AUTO_PROCESS_ON_UPLOAD:
+            from app.db.models.task import Task
+            from app.core.constants import TaskStatus
+
+            # CLAP embeddings for text search
+            if settings.AUTO_EXTRACT_CLAP_EMBEDDINGS:
+                from workers.embedding_tasks import extract_clap_embedding
+
+                clap_task = Task(
+                    file_id=upload_file_id,
+                    task_type="clap_embedding",
+                    status=TaskStatus.PENDING,
+                    parameters={},
+                )
+                db.add(clap_task)
+                db.commit()
+                db.refresh(clap_task)
+
+                try:
+                    celery_task = extract_clap_embedding.delay(str(upload_file_id), str(clap_task.id))
+                    clap_task.celery_task_id = celery_task.id
+                    db.commit()
+                    logger.info(f"Auto-started CLAP embedding for file {upload_file_id}")
+                except Exception as e:
+                    logger.warning(f"Failed to dispatch CLAP task for file {upload_file_id}: {e}")
+                    clap_task.status = TaskStatus.FAILED
+                    clap_task.error = f"Task dispatch failed: {e}"
+                    db.commit()
+
+            # Event detection for immediate labeling
+            if settings.AUTO_DETECT_EVENTS:
+                model = settings.AUTO_EVENT_DETECTION_MODEL
+
+                event_task = Task(
+                    file_id=upload_file_id,
+                    task_type="event_detection",
+                    status=TaskStatus.PENDING,
+                    parameters={"model": model, "auto_triggered": True},
+                )
+                db.add(event_task)
+                db.commit()
+                db.refresh(event_task)
+
+                try:
+                    # Route to appropriate task based on model
+                    if model == "beats":
+                        from workers.gpu_tasks import detect_events_beats
+                        celery_task = detect_events_beats.delay(str(upload_file_id), str(event_task.id))
+                    elif model == "ast":
+                        from workers.gpu_tasks import detect_events_ast
+                        celery_task = detect_events_ast.delay(str(upload_file_id), str(event_task.id))
+                    else:  # yamnet (default)
+                        from workers.gpu_tasks import detect_sound_events
+                        celery_task = detect_sound_events.delay(str(upload_file_id), str(event_task.id))
+
+                    event_task.celery_task_id = celery_task.id
+                    db.commit()
+                    logger.info(f"Auto-started {model} event detection for file {upload_file_id}")
+                except Exception as e:
+                    logger.warning(f"Failed to dispatch event detection task for file {upload_file_id}: {e}")
+                    event_task.status = TaskStatus.FAILED
+                    event_task.error = f"Task dispatch failed: {e}"
+                    db.commit()
+
+                # Also run BEATs event detection alongside the primary model
+                if model != "beats":
+                    beats_event_task = Task(
+                        file_id=upload_file_id,
+                        task_type="event_detection",
+                        status=TaskStatus.PENDING,
+                        parameters={"model": "beats", "auto_triggered": True},
+                    )
+                    db.add(beats_event_task)
+                    db.commit()
+                    db.refresh(beats_event_task)
+
+                    try:
+                        from workers.gpu_tasks import detect_events_beats
+                        celery_task = detect_events_beats.delay(str(upload_file_id), str(beats_event_task.id))
+                        beats_event_task.celery_task_id = celery_task.id
+                        db.commit()
+                        logger.info(f"Auto-started BEATs event detection for file {upload_file_id}")
+                    except Exception as e:
+                        logger.warning(f"Failed to dispatch BEATs task for file {upload_file_id}: {e}")
+                        beats_event_task.status = TaskStatus.FAILED
+                        beats_event_task.error = f"Task dispatch failed: {e}"
+                        db.commit()
+
+            # Speaker diarization
+            if settings.AUTO_DIARIZATION:
+                from workers.gpu_tasks import diarize_audio
+
+                diarization_task = Task(
+                    file_id=upload_file_id,
+                    task_type="diarization",
+                    status=TaskStatus.PENDING,
+                    parameters={
+                        "extract_embeddings": True,
+                        "auto_triggered": True,
+                    },
+                )
+                db.add(diarization_task)
+                db.commit()
+                db.refresh(diarization_task)
+
+                try:
+                    celery_task = diarize_audio.delay(
+                        str(upload_file_id),
+                        str(diarization_task.id),
+                        extract_embeddings=True,
+                    )
+                    diarization_task.celery_task_id = celery_task.id
+                    db.commit()
+                    logger.info(f"Auto-started diarization for file {upload_file_id}")
+                except Exception as e:
+                    logger.warning(f"Failed to dispatch diarization task for file {upload_file_id}: {e}")
+                    diarization_task.status = TaskStatus.FAILED
+                    diarization_task.error = f"Task dispatch failed: {e}"
+                    db.commit()
+
+            # Emotion detection
+            if settings.AUTO_EMOTION_DETECTION:
+                from workers.gpu_tasks import detect_emotions
+
+                emotion_task = Task(
+                    file_id=upload_file_id,
+                    task_type="emotion_detection",
+                    status=TaskStatus.PENDING,
+                    parameters={"auto_triggered": True},
+                )
+                db.add(emotion_task)
+                db.commit()
+                db.refresh(emotion_task)
+
+                try:
+                    celery_task = detect_emotions.delay(str(upload_file_id), str(emotion_task.id))
+                    emotion_task.celery_task_id = celery_task.id
+                    db.commit()
+                    logger.info(f"Auto-started emotion detection for file {upload_file_id}")
+                except Exception as e:
+                    logger.warning(f"Failed to dispatch emotion detection task for file {upload_file_id}: {e}")
+                    emotion_task.status = TaskStatus.FAILED
+                    emotion_task.error = f"Task dispatch failed: {e}"
+                    db.commit()
+
+            # VAD (Voice Activity Detection)
+            if settings.AUTO_VAD:
+                from workers.cpu_tasks import detect_voice_activity
+
+                vad_task = Task(
+                    file_id=upload_file_id,
+                    task_type="vad",
+                    status=TaskStatus.PENDING,
+                    parameters={"auto_triggered": True},
+                )
+                db.add(vad_task)
+                db.commit()
+                db.refresh(vad_task)
+
+                try:
+                    celery_task = detect_voice_activity.delay(str(upload_file_id), str(vad_task.id))
+                    vad_task.celery_task_id = celery_task.id
+                    db.commit()
+                    logger.info(f"Auto-started VAD for file {upload_file_id}")
+                except Exception as e:
+                    logger.warning(f"Failed to dispatch VAD task for file {upload_file_id}: {e}")
+                    vad_task.status = TaskStatus.FAILED
+                    vad_task.error = f"Task dispatch failed: {e}"
+                    db.commit()
 
         return AudioFileResponse.model_validate(audio_file)  # type: ignore[no-any-return]
 
@@ -222,7 +488,7 @@ async def update_file(
     if file_data.collection_id is not None:
         audio_file.collection_id = file_data.collection_id
     if file_data.metadata is not None:
-        audio_file.metadata = file_data.metadata
+        audio_file.file_metadata = file_data.metadata
 
     db.commit()
     db.refresh(audio_file)
@@ -298,6 +564,202 @@ async def download_file(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to retrieve file: {e!s}",
         )
+
+
+@router.get("/{file_id}/stream-url")
+async def get_stream_url(
+    file_id: UUID,
+    db: Session = Depends(get_db),
+) -> dict:
+    """
+    Get a presigned URL for streaming/playing the audio file.
+
+    Returns a time-limited URL that the browser can use directly.
+    """
+    from app.db.models.audio_file import AudioFile
+
+    audio_file = db.query(AudioFile).filter(AudioFile.id == file_id).first()
+    if not audio_file:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"File {file_id} not found",
+        )
+
+    try:
+        url = minio_service.get_presigned_url(
+            settings.MINIO_BUCKET_AUDIO,
+            os.path.basename(audio_file.storage_path),
+            expires=3600,
+        )
+        return {"url": url, "expires_in": 3600}
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate stream URL: {e!s}",
+        )
+
+
+@router.get("/{file_id}/processing-status")
+async def get_processing_status(
+    file_id: UUID,
+    db: Session = Depends(get_db),
+) -> dict:
+    """
+    Get processing status for all tasks associated with a file.
+
+    Returns the status of each analysis task (VAD, diarization, events, etc.)
+    with real-time progress from the database and Celery task state.
+    Includes step descriptions and model names for UI display.
+    """
+    from app.db.models.audio_file import AudioFile
+    from app.db.models.task import Task
+
+    audio_file = db.query(AudioFile).filter(AudioFile.id == file_id).first()
+    if not audio_file:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"File {file_id} not found",
+        )
+
+    tasks = (
+        db.query(Task)
+        .filter(Task.file_id == file_id)
+        .order_by(Task.created_at.desc())
+        .all()
+    )
+
+    if not tasks:
+        return {
+            "file_id": str(file_id),
+            "pipeline_status": "idle",
+            "overall_progress": 0,
+            "tasks": [],
+        }
+
+    # Check Celery task state for pending/queued tasks
+    celery_states = {}
+    try:
+        from app.core.celery import celery_app
+        for t in tasks:
+            if t.celery_task_id and t.status in ("pending", "queued"):
+                result = celery_app.AsyncResult(t.celery_task_id)
+                celery_states[t.celery_task_id] = result.state
+    except Exception:
+        pass  # Celery might not be available
+
+    # Friendly labels for task types
+    type_labels = {
+        "vad": "Voice Activity Detection",
+        "diarization": "Speaker Diarization",
+        "event_detection": "Sound Event Detection",
+        "emotion_detection": "Emotion Detection",
+        "clap_embedding": "Audio Embeddings (CLAP)",
+        "separation": "Source Separation",
+        "feature_extraction": "Audio Features",
+        "enhancement": "Audio Enhancement",
+        "transcription": "Transcription",
+    }
+
+    # Model info from task parameters
+    model_labels = {
+        "yamnet": "YAMNet",
+        "beats": "BEATs",
+        "ast": "AST",
+        "demucs": "Demucs",
+        "sam_audio": "SAM Audio",
+        "pyannote": "PyAnnote v4",
+        "silero": "Silero VAD",
+        "emotion2vec": "Emotion2Vec+",
+        "clap": "CLAP",
+        "deepfilter": "DeepFilterNet",
+    }
+
+    task_list = []
+    for t in tasks:
+        # Determine effective status (check Celery if DB says pending)
+        effective_status = t.status
+        if t.celery_task_id and t.status in ("pending", "queued"):
+            celery_state = celery_states.get(t.celery_task_id, "PENDING")
+            if celery_state == "STARTED":
+                effective_status = "processing"
+            elif celery_state == "FAILURE":
+                effective_status = "failed"
+
+        # Extract model name from parameters
+        params = t.parameters or {}
+        model = params.get("model", "")
+        model_label = model_labels.get(model, "")
+
+        # Default model labels for known task types
+        if not model_label:
+            default_models = {
+                "diarization": "PyAnnote v4",
+                "vad": "Silero VAD",
+                "emotion_detection": "Emotion2Vec+",
+                "clap_embedding": "CLAP",
+            }
+            model_label = default_models.get(t.task_type, "")
+
+        # Extract result summary if completed
+        result_summary = None
+        if t.result and effective_status == "completed":
+            r = t.result
+            if t.task_type == "diarization":
+                result_summary = f"{r.get('speaker_count', 0)} speakers, {r.get('segment_count', 0)} segments"
+            elif t.task_type == "event_detection":
+                result_summary = f"{r.get('event_count', 0)} events detected"
+            elif t.task_type == "vad":
+                result_summary = f"{r.get('speech_segments', 0)} speech segments"
+            elif t.task_type == "emotion_detection":
+                result_summary = f"{r.get('segment_count', 0)} emotion segments"
+            elif t.task_type == "clap_embedding":
+                result_summary = f"{r.get('embedding_count', 0)} embeddings"
+
+        task_list.append({
+            "id": str(t.id),
+            "type": t.task_type,
+            "type_label": type_labels.get(t.task_type, t.task_type),
+            "status": effective_status,
+            "progress": t.progress if t.progress is not None else 0,
+            "model": model_label,
+            "result_summary": result_summary,
+            "error": t.error if t.error else None,
+            "created_at": t.created_at.isoformat() if t.created_at else None,
+            "started_at": t.started_at.isoformat() if t.started_at else None,
+            "completed_at": t.completed_at.isoformat() if t.completed_at else None,
+        })
+
+    all_done = all(t["status"] in ("completed", "failed", "cancelled") for t in task_list)
+    any_running = any(t["status"] in ("pending", "queued", "processing", "running") for t in task_list)
+    any_failed = any(t["status"] == "failed" for t in task_list)
+
+    if all_done:
+        pipeline_status = "completed"
+    elif any_running:
+        pipeline_status = "processing"
+    else:
+        pipeline_status = "idle"
+
+    # Weight progress: completed=100, failed=100 (done), processing=actual, pending=0
+    progress_values = []
+    for t in task_list:
+        if t["status"] in ("completed", "failed", "cancelled"):
+            progress_values.append(100)
+        else:
+            progress_values.append(t["progress"])
+
+    overall_progress = sum(progress_values) / len(progress_values) if progress_values else 0
+
+    return {
+        "file_id": str(file_id),
+        "pipeline_status": pipeline_status,
+        "overall_progress": round(overall_progress, 1),
+        "total_tasks": len(task_list),
+        "completed_tasks": sum(1 for t in task_list if t["status"] == "completed"),
+        "failed_tasks": sum(1 for t in task_list if t["status"] == "failed"),
+        "has_errors": any_failed,
+        "tasks": task_list,
+    }
 
 
 @router.get("/{file_id}/waveform")

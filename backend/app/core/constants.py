@@ -81,6 +81,7 @@ YAMNET_TOTAL_CLASSES = 521
 # Task status enum values
 class TaskStatus:
     PENDING = "pending"
+    QUEUED = "queued"
     PROCESSING = "processing"
     COMPLETED = "completed"
     FAILED = "failed"
@@ -96,6 +97,24 @@ class AnalysisType:
     FEATURE_EXTRACTION = "feature_extraction"
     SPEAKER_CLUSTERING = "speaker_clustering"
     ALIGNMENT = "alignment"
+    EMOTION_DETECTION = "emotion_detection"
+    VAD = "vad"
+
+
+# Event detection models (all use AudioSet 527-class ontology)
+EVENT_DETECTION_MODELS = ["yamnet", "beats", "ast"]
+
+# Emotion2Vec+ emotion labels
+EMOTION2VEC_LABELS = [
+    "angry",
+    "disgusted",
+    "fearful",
+    "happy",
+    "neutral",
+    "other",
+    "sad",
+    "surprised",
+]
 
 
 # Export formats

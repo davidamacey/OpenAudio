@@ -26,6 +26,11 @@ celery_app = Celery(
         "workers.cpu_tasks",
         "workers.embedding_tasks",
         "workers.export_tasks",
+        "workers.sam_tasks",
+        "workers.enhance_tasks",
+        "workers.download_tasks",
+        "workers.nlp_tasks",
+        "workers.utility_tasks",
     ],
 )
 
@@ -55,6 +60,11 @@ celery_app.conf.update(
         "workers.cpu_tasks.*": {"queue": "cpu"},
         "workers.embedding_tasks.*": {"queue": "embedding"},
         "workers.export_tasks.*": {"queue": "export"},
+        "workers.sam_tasks.*": {"queue": "sam"},
+        "workers.enhance_tasks.*": {"queue": "enhance"},
+        "workers.download_tasks.*": {"queue": "download"},
+        "workers.nlp_tasks.*": {"queue": "nlp"},
+        "workers.utility_tasks.*": {"queue": "utility"},
     },
     # Default queue
     task_default_queue="cpu",

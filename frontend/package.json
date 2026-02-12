@@ -13,7 +13,7 @@
     "format": "prettier --write \"src/**/*.{ts,js,json,css}\" && prettier --write --plugin prettier-plugin-svelte \"src/**/*.svelte\""
   },
   "devDependencies": {
-    "@sveltejs/adapter-node": "^5.0.0",
+    "@sveltejs/adapter-static": "^3.0.0",
     "@sveltejs/kit": "^2.0.0",
     "@sveltejs/vite-plugin-svelte": "^4.0.0",
     "@types/node": "^20.10.0",
@@ -28,8 +28,11 @@
     "vite": "^5.0.0"
   },
   "dependencies": {
-    "lucide-svelte": "^0.469.0",
+    "@ffmpeg/core": "^0.12.6",
+    "@ffmpeg/ffmpeg": "^0.12.15",
+    "@ffmpeg/util": "^0.12.2",
     "axios": "^1.6.2",
+    "lucide-svelte": "^0.469.0",
     "wavesurfer.js": "^7.8.0"
   }
 }

@@ -171,22 +171,35 @@ setup_environment() {
 
     POSTGRES_PASSWORD=$(< /dev/urandom tr -dc 'A-Za-z0-9' | head -c 32)
     MINIO_ROOT_PASSWORD=$(< /dev/urandom tr -dc 'A-Za-z0-9' | head -c 32)
+    REDIS_PASSWORD=$(< /dev/urandom tr -dc 'A-Za-z0-9' | head -c 32)
     OPENSEARCH_PASSWORD=$(< /dev/urandom tr -dc 'A-Za-z0-9' | head -c 32)
-    SECRET_KEY=$(< /dev/urandom tr -dc 'A-Za-z0-9' | head -c 64)
+    JWT_SECRET_KEY=$(< /dev/urandom tr -dc 'a-f0-9' | head -c 64)
+    ENCRYPTION_KEY=$(< /dev/urandom tr -dc 'a-f0-9' | head -c 64)
 
-    # Update .env with generated passwords
+    # Update .env with generated secrets
     if [[ "$OSTYPE" == "darwin"* ]]; then
         # macOS
         sed -i '' "s/POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$POSTGRES_PASSWORD/" .env
         sed -i '' "s/MINIO_ROOT_PASSWORD=.*/MINIO_ROOT_PASSWORD=$MINIO_ROOT_PASSWORD/" .env
-        sed -i '' "s/OPENSEARCH_INITIAL_ADMIN_PASSWORD=.*/OPENSEARCH_INITIAL_ADMIN_PASSWORD=$OPENSEARCH_PASSWORD/" .env
-        sed -i '' "s/SECRET_KEY=.*/SECRET_KEY=$SECRET_KEY/" .env
+        sed -i '' "s/REDIS_PASSWORD=.*/REDIS_PASSWORD=$REDIS_PASSWORD/" .env
+        sed -i '' "s/OPENSEARCH_PASSWORD=.*/OPENSEARCH_PASSWORD=$OPENSEARCH_PASSWORD/" .env
+        sed -i '' "s/JWT_SECRET_KEY=.*/JWT_SECRET_KEY=$JWT_SECRET_KEY/" .env
+        sed -i '' "s/ENCRYPTION_KEY=.*/ENCRYPTION_KEY=$ENCRYPTION_KEY/" .env
     else
         # Linux
         sed -i "s/POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$POSTGRES_PASSWORD/" .env
         sed -i "s/MINIO_ROOT_PASSWORD=.*/MINIO_ROOT_PASSWORD=$MINIO_ROOT_PASSWORD/" .env
-        sed -i "s/OPENSEARCH_INITIAL_ADMIN_PASSWORD=.*/OPENSEARCH_INITIAL_ADMIN_PASSWORD=$OPENSEARCH_PASSWORD/" .env
-        sed -i "s/SECRET_KEY=.*/SECRET_KEY=$SECRET_KEY/" .env
+        sed -i "s/REDIS_PASSWORD=.*/REDIS_PASSWORD=$REDIS_PASSWORD/" .env
+        sed -i "s/OPENSEARCH_PASSWORD=.*/OPENSEARCH_PASSWORD=$OPENSEARCH_PASSWORD/" .env
+        sed -i "s/JWT_SECRET_KEY=.*/JWT_SECRET_KEY=$JWT_SECRET_KEY/" .env
+        sed -i "s/ENCRYPTION_KEY=.*/ENCRYPTION_KEY=$ENCRYPTION_KEY/" .env
+    fi
+
+    # Set default admin credentials (already in .env.example, but ensure they're present)
+    if ! grep -q "DEFAULT_ADMIN_EMAIL" .env 2>/dev/null; then
+        echo "" >> .env
+        echo "DEFAULT_ADMIN_EMAIL=admin@openaudio.local" >> .env
+        echo "DEFAULT_ADMIN_PASSWORD=OpenAudio@2025!" >> .env
     fi
 
     # Set GPU configuration
@@ -203,69 +216,9 @@ setup_environment() {
 }
 
 create_env_example() {
-    cat > .env.example << 'EOF'
-# OpenAudio Environment Configuration
-# Copy this file to .env and customize
-
-# ===================
-# Application Settings
-# ===================
-APP_NAME=OpenAudio
-APP_ENV=development
-DEBUG=true
-SECRET_KEY=change-me-to-random-string
-
-# ===================
-# Database (PostgreSQL)
-# ===================
-POSTGRES_HOST=postgres
-POSTGRES_PORT=5432
-POSTGRES_DB=openaudio
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=change-me
-
-# ===================
-# Redis
-# ===================
-REDIS_HOST=redis
-REDIS_PORT=6379
-
-# ===================
-# MinIO (Object Storage)
-# ===================
-MINIO_ROOT_USER=minioadmin
-MINIO_ROOT_PASSWORD=change-me
-MINIO_ENDPOINT=minio:9000
-MINIO_BUCKET_UPLOADS=openaudio-uploads
-MINIO_BUCKET_OUTPUTS=openaudio-outputs
-MINIO_BUCKET_EXPORTS=openaudio-exports
-
-# ===================
-# OpenSearch
-# ===================
-OPENSEARCH_HOST=opensearch
-OPENSEARCH_PORT=9200
-OPENSEARCH_INITIAL_ADMIN_PASSWORD=change-me
-
-# ===================
-# ML/GPU Settings
-# ===================
-USE_GPU=false
-CUDA_VISIBLE_DEVICES=0
-MODEL_CACHE_DIR=./models
-
-# ===================
-# Celery
-# ===================
-CELERY_BROKER_URL=redis://redis:6379/0
-CELERY_RESULT_BACKEND=redis://redis:6379/0
-
-# ===================
-# HuggingFace (for model downloads)
-# ===================
-HF_TOKEN=
-HF_HOME=/app/models/huggingface
-EOF
+    log_warn "No .env.example found - this should be in the repository."
+    log_warn "Please ensure .env.example is present before running setup."
+    exit 1
 }
 
 #######################
@@ -276,11 +229,12 @@ setup_directories() {
     log_header "Creating Directory Structure"
 
     DIRS=(
-        "models/pyannote"
-        "models/yamnet"
-        "models/demucs"
-        "models/clap"
         "models/huggingface"
+        "models/torch"
+        "models/clap"
+        "models/sentence-transformers"
+        "models/beats"
+        "models/modelscope"
         "data/uploads"
         "data/outputs"
         "data/exports"
@@ -315,10 +269,10 @@ setup_docker() {
     log_step "Pulling Docker images..."
 
     IMAGES=(
-        "postgres:15-alpine"
-        "redis:7-alpine"
-        "opensearchproject/opensearch:2.11.0"
-        "minio/minio:latest"
+        "postgres:17.5-alpine"
+        "redis:8.2.2-alpine3.22"
+        "opensearchproject/opensearch:3.4.0"
+        "minio/minio:RELEASE.2025-09-07T16-13-09Z"
         "minio/mc:latest"
     )
 
@@ -328,6 +282,14 @@ setup_docker() {
     done
 
     log_success "Docker images pulled"
+
+    # Build application images (needed for model downloads via Docker)
+    log_step "Building application Docker images..."
+    docker compose build || {
+        log_warn "Some images failed to build - model downloads via Docker may be limited"
+    }
+
+    log_success "Docker images built"
 }
 
 #######################
@@ -358,17 +320,9 @@ init_database() {
 
     log_success "PostgreSQL is ready"
 
-    # Initialize OpenSearch indices
-    if [ -f "./scripts/init-opensearch.sh" ]; then
-        log_step "Initializing OpenSearch indices..."
-        ./scripts/init-opensearch.sh || log_warn "OpenSearch initialization failed (may already exist)"
-    fi
-
-    # Initialize MinIO buckets
-    if [ -f "./scripts/init-minio.sh" ]; then
-        log_step "Initializing MinIO buckets..."
-        ./scripts/init-minio.sh || log_warn "MinIO initialization failed (may already exist)"
-    fi
+    # Note: OpenSearch indices and MinIO buckets are automatically created
+    # by the FastAPI backend on startup (see app/main.py lifespan)
+    log_info "OpenSearch indices and MinIO buckets will be created when backend starts"
 
     log_success "Database services initialized"
 }
@@ -384,10 +338,12 @@ download_models() {
         echo -n "Download ML models now? This may take a while. (y/N): "
         read -r confirm
         if [[ "$confirm" =~ ^[Yy]$ ]]; then
-            ./scripts/download-models.sh
+            # Use --docker to also download models requiring container-specific
+            # packages (transformers, funasr, demucs, silero-vad, tensorflow_hub)
+            ./scripts/download-models.sh --docker
         else
             log_info "Skipping model download"
-            log_info "Run './scripts/download-models.sh' later to download models"
+            log_info "Run './scripts/download-models.sh --docker' later to download models"
         fi
     else
         log_warn "Model download script not found"
@@ -409,16 +365,17 @@ print_summary() {
     echo -e "     ${CYAN}./openaudio.sh start${NC}"
     echo ""
     echo "  2. Access the services:"
-    echo -e "     Frontend:          ${CYAN}http://localhost:3000${NC}"
-    echo -e "     Backend API:       ${CYAN}http://localhost:8000${NC}"
-    echo -e "     API Docs:          ${CYAN}http://localhost:8000/docs${NC}"
-    echo -e "     MinIO Console:     ${CYAN}http://localhost:9001${NC}"
+    echo -e "     Frontend:          ${CYAN}http://localhost:5473${NC}"
+    echo -e "     Backend API:       ${CYAN}http://localhost:5474${NC}"
+    echo -e "     API Docs:          ${CYAN}http://localhost:5474/docs${NC}"
+    echo -e "     Flower Monitor:    ${CYAN}http://localhost:5475${NC}"
+    echo -e "     MinIO Console:     ${CYAN}http://localhost:5479${NC}"
     echo ""
     echo "  3. View logs:"
     echo -e "     ${CYAN}./openaudio.sh logs${NC}"
     echo ""
     echo "  4. Download ML models (if skipped):"
-    echo -e "     ${CYAN}./scripts/download-models.sh${NC}"
+    echo -e "     ${CYAN}./scripts/download-models.sh --docker${NC}"
     echo ""
 
     if [ "$GPU_AVAILABLE" = "true" ]; then

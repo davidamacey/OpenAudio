@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 
 class SpeakerBase(BaseModel):
@@ -29,7 +29,9 @@ class SpeakerUpdate(BaseModel):
 
     name: str | None = Field(None, min_length=1, max_length=255)
     verified: bool | None = None
-    metadata: dict[str, Any] | None = None
+    metadata: dict[str, Any] | None = Field(
+        None, validation_alias=AliasChoices("speaker_metadata", "metadata")
+    )
 
 
 class SpeakerResponse(BaseModel):
@@ -45,9 +47,22 @@ class SpeakerResponse(BaseModel):
     total_speaking_time: float = 0.0
     segment_count: int = 0
     has_embedding: bool = False
+
+    @field_validator("total_speaking_time", mode="before")
+    @classmethod
+    def coerce_speaking_time(cls, v: Any) -> float:
+        return float(v) if v is not None else 0.0
+
+    @field_validator("segment_count", mode="before")
+    @classmethod
+    def coerce_segment_count(cls, v: Any) -> int:
+        return int(v) if v is not None else 0
+
     created_at: datetime
     updated_at: datetime
-    metadata: dict[str, Any] | None = None
+    metadata: dict[str, Any] | None = Field(
+        None, validation_alias=AliasChoices("speaker_metadata", "metadata")
+    )
 
 
 class SegmentInSpeaker(BaseModel):

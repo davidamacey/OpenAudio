@@ -11,15 +11,15 @@
   } from "lucide-svelte";
   import FileDropzone from "$components/upload/FileDropzone.svelte";
   import Button from "$components/common/Button.svelte";
-  import { collectionsStore } from "$lib/stores/collections";
-  import { uploadFilesWithNewCollection } from "$lib/api/collections";
-  import { formatDuration, getRelativeTime } from "$lib/utils/time";
+  import { filesStore } from "$lib/stores/files.svelte";
+  import { getErrorMessage } from "$lib/api/client";
+  import { formatDuration, getRelativeTime, formatFileSize } from "$lib/utils/time";
   import { toast } from "$components/common/Toast.svelte";
 
   let isUploading = $state(false);
 
   onMount(() => {
-    collectionsStore.loadCollections(1, 5);
+    filesStore.loadFiles();
   });
 
   async function handleUpload(files: File[]) {
@@ -28,29 +28,34 @@
     isUploading = true;
 
     try {
-      const name =
-        files.length === 1
-          ? files[0].name.replace(/\.[^/.]+$/, "")
-          : `Collection ${new Date().toLocaleDateString()}`;
+      const uploaded = await filesStore.upload(files);
 
-      const collection = await uploadFilesWithNewCollection(
-        files,
-        name,
-        (fileIndex, progress) => {
-          // Could update progress UI here
-        },
-      );
+      if (uploaded.length > 0) {
+        const duplicates = uploaded.filter((f) => f.isDuplicate);
+        const newFiles = uploaded.filter((f) => !f.isDuplicate);
 
-      toast.success(
-        "Upload complete",
-        `Created collection "${collection.name}"`,
-      );
-      goto(`/collections/${collection.id}`);
+        if (duplicates.length > 0 && newFiles.length === 0) {
+          toast.error(
+            "Duplicate detected",
+            `${duplicates.length} file${duplicates.length > 1 ? "s" : ""} already exist${duplicates.length === 1 ? "s" : ""} in the library`,
+          );
+        } else if (duplicates.length > 0) {
+          toast.success(
+            "Upload complete",
+            `${newFiles.length} added, ${duplicates.length} duplicate${duplicates.length > 1 ? "s" : ""} skipped`,
+          );
+        } else {
+          toast.success(
+            "Upload complete",
+            `${newFiles.length} file${newFiles.length === 1 ? "" : "s"} added to library`,
+          );
+        }
+        goto("/library");
+      } else if (filesStore.error) {
+        toast.error("Upload failed", filesStore.error);
+      }
     } catch (error) {
-      toast.error(
-        "Upload failed",
-        error instanceof Error ? error.message : "Unknown error",
-      );
+      toast.error("Upload failed", getErrorMessage(error));
     } finally {
       isUploading = false;
     }
@@ -114,12 +119,10 @@
   <!-- Features Grid -->
   <div class="grid md:grid-cols-3 gap-6 mb-16">
     {#each features as feature}
+      {@const Icon = feature.icon}
       <div class="card p-6">
         <div class="p-3 bg-primary-500/10 rounded-lg w-fit mb-4">
-          <svelte:component
-            this={feature.icon}
-            class="w-6 h-6 text-primary-400"
-          />
+          <Icon class="w-6 h-6 text-primary-400" />
         </div>
         <h3 class="text-lg font-semibold text-white mb-2">{feature.title}</h3>
         <p class="text-gray-400 text-sm">{feature.description}</p>
@@ -127,12 +130,12 @@
     {/each}
   </div>
 
-  <!-- Recent Collections -->
-  {#if collectionsStore.collections.length > 0}
+  <!-- Recent Files -->
+  {#if filesStore.files.length > 0}
     <div class="card p-6">
       <div class="flex items-center justify-between mb-6">
-        <h2 class="text-lg font-semibold text-white">Recent Collections</h2>
-        <Button href="/collections" variant="ghost" size="sm">
+        <h2 class="text-lg font-semibold text-white">Recent Files</h2>
+        <Button href="/library" variant="ghost" size="sm">
           View all
           {#snippet icon()}
             <ArrowRight class="w-4 h-4" />
@@ -141,9 +144,9 @@
       </div>
 
       <div class="space-y-3">
-        {#each collectionsStore.collections as collection (collection.id)}
+        {#each filesStore.files.slice(0, 5) as file (file.id)}
           <a
-            href="/collections/{collection.id}"
+            href="/library"
             class="flex items-center gap-4 p-4 rounded-lg bg-gray-800/50 hover:bg-gray-800 transition-colors"
           >
             <div class="p-2 bg-gray-700 rounded-lg">
@@ -151,26 +154,20 @@
             </div>
 
             <div class="flex-1 min-w-0">
-              <p class="font-medium text-white truncate">{collection.name}</p>
+              <p class="font-medium text-white truncate">{file.name}</p>
               <div class="flex items-center gap-3 text-xs text-gray-400 mt-1">
-                <span
-                  >{collection.files.length} file{collection.files.length === 1
-                    ? ""
-                    : "s"}</span
-                >
-                {#if collection.files.length > 0}
+                <span>{file.fileFormat.toUpperCase()}</span>
+                {#if file.duration}
                   <span class="text-gray-600">|</span>
-                  <span
-                    >{formatDuration(
-                      Math.max(...collection.files.map((f) => f.duration)),
-                    )}</span
-                  >
+                  <span>{formatDuration(file.duration)}</span>
                 {/if}
+                <span class="text-gray-600">|</span>
+                <span>{formatFileSize(file.fileSize)}</span>
               </div>
             </div>
 
             <div class="text-xs text-gray-500">
-              {getRelativeTime(collection.updatedAt)}
+              {getRelativeTime(file.createdAt)}
             </div>
 
             <ArrowRight class="w-4 h-4 text-gray-500" />

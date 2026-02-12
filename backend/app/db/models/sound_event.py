@@ -28,7 +28,7 @@ class SoundEvent(Base):
         end_time: Event end time in seconds
         confidence: Detection confidence score
         embedding: CLAP embedding for the event (optional)
-        metadata: Additional metadata as JSON
+        event_metadata: Additional metadata as JSON
     """
 
     __tablename__ = "sound_events"
@@ -36,6 +36,9 @@ class SoundEvent(Base):
     # Event classification
     label = Column(String(255), nullable=False, index=True)
     category = Column(String(100), nullable=True, index=True)
+
+    # Detection model (yamnet, beats, ast)
+    model = Column(String(50), nullable=True, index=True, default="yamnet")
 
     # Timing
     start_time = Column(Float, nullable=False, index=True)
@@ -48,7 +51,7 @@ class SoundEvent(Base):
     embedding = Column(ARRAY(Float), nullable=True)
 
     # Additional data
-    metadata = Column(JSONB, nullable=True, default=dict)
+    event_metadata = Column(JSONB, nullable=True, default=dict)
 
     # Foreign keys
     file_id = Column(

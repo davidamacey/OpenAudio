@@ -65,15 +65,12 @@ async def plugin_diarize(
     db.refresh(task)
 
     # Submit task (downloads file first, then diarizes)
-    from workers.download_tasks import download_and_process
+    from workers.download_tasks import download_file
 
-    celery_task = download_and_process.delay(
+    celery_task = download_file.delay(
         audio_url,
         str(task.id),
-        "diarization",
         callback_url=callback_url,
-        min_speakers=min_speakers,
-        max_speakers=max_speakers,
     )
 
     task.celery_task_id = celery_task.id
@@ -119,15 +116,12 @@ async def plugin_detect_events(
     db.refresh(task)
 
     # Submit task
-    from workers.download_tasks import download_and_process
+    from workers.download_tasks import download_file
 
-    celery_task = download_and_process.delay(
+    celery_task = download_file.delay(
         audio_url,
         str(task.id),
-        "event_detection",
         callback_url=callback_url,
-        confidence_threshold=confidence_threshold,
-        custom_categories=custom_categories,
     )
 
     task.celery_task_id = celery_task.id
@@ -175,16 +169,12 @@ async def plugin_separate(
     db.refresh(task)
 
     # Submit task
-    from workers.download_tasks import download_and_process
+    from workers.download_tasks import download_file
 
-    celery_task = download_and_process.delay(
+    celery_task = download_file.delay(
         audio_url,
         str(task.id),
-        "separation",
         callback_url=callback_url,
-        model=model,
-        stems=stems,
-        text_prompt=text_prompt,
     )
 
     task.celery_task_id = celery_task.id
@@ -228,14 +218,12 @@ async def plugin_enhance(
     db.refresh(task)
 
     # Submit task
-    from workers.download_tasks import download_and_process
+    from workers.download_tasks import download_file
 
-    celery_task = download_and_process.delay(
+    celery_task = download_file.delay(
         audio_url,
         str(task.id),
-        "enhancement",
         callback_url=callback_url,
-        noise_reduction=noise_reduction,
     )
 
     task.celery_task_id = celery_task.id

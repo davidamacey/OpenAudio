@@ -132,11 +132,10 @@ export interface TimeMarker {
 
 export function generateTimeMarkers(
   duration: number,
-  containerWidth: number,
+  pixelsPerSecond: number,
   minSpacing = 80,
 ): TimeMarker[] {
   const markers: TimeMarker[] = [];
-  const pixelsPerSecond = containerWidth / duration;
 
   const intervals = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
   let interval =

@@ -225,7 +225,7 @@ async def retry_task(
             **task.parameters,
         )
     elif task.task_type == "enhancement":
-        from workers.gpu_tasks import enhance_audio
+        from workers.enhance_tasks import enhance_audio
 
         celery_task = enhance_audio.delay(
             str(task.file_id),

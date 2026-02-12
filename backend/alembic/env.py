@@ -5,26 +5,42 @@ Configuration for database migrations.
 """
 
 import os
-
-# Import application configuration and models
 import sys
 from logging.config import fileConfig
 
 from alembic import context  # type: ignore[attr-defined]
 from sqlalchemy import engine_from_config, pool
 
-# Add the backend directory to path
+# Add the backend directory to path for app imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.core.config import settings
 from app.db.base import Base
 
-# Import all models to ensure they are registered with Base
+# Import all models to ensure they are registered with Base.metadata
+# This is critical for autogenerate to detect all tables
+from app.db.models import (  # noqa: F401
+    AudioFile,
+    AudioMetrics,
+    Collection,
+    EmotionSegment,
+    Export,
+    OverlapRegion,
+    RefreshToken,
+    SeparationResult,
+    SoundEvent,
+    Speaker,
+    SpeakerSegment,
+    SystemSetting,
+    Task,
+    User,
+    VadSegment,
+)
 
 # Alembic Config object
 config = context.config
 
-# Set up logging
+# Set up logging from config file
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
@@ -32,8 +48,8 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
-def get_url():
-    """Get database URL from settings."""
+def get_url() -> str:
+    """Get database URL from application settings."""
     return settings.DATABASE_URL
 
 
@@ -68,7 +84,7 @@ def run_migrations_online() -> None:
     In this scenario we need to create an Engine
     and associate a connection with the context.
     """
-    configuration = config.get_section(config.config_ini_section)
+    configuration = config.get_section(config.config_ini_section) or {}
     configuration["sqlalchemy.url"] = get_url()
 
     connectable = engine_from_config(

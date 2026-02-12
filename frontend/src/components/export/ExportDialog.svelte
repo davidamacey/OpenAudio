@@ -4,28 +4,29 @@
     FileAudio,
     FileText,
     Package,
-    Loader2,
+    Users,
   } from "lucide-svelte";
   import Modal from "$components/common/Modal.svelte";
   import Button from "$components/common/Button.svelte";
   import ProgressBar from "$components/common/ProgressBar.svelte";
   import {
-    exportMixed,
-    exportStems,
-    exportTranscript,
-    getExportResult,
+    exportRegion,
+    exportCollection,
+    exportSpeaker,
     downloadExport,
-    getDefaultExportOptions,
     type ExportFormat,
-    type TranscriptExportOptions,
   } from "$lib/api/export";
-  import { tasksStore } from "$lib/stores/tasks";
+  import { tasksStore } from "$lib/stores/tasks.svelte";
+  import { selectionStore } from "$lib/stores/selection.svelte";
+  import { formatDuration } from "$lib/utils/time";
   import { TaskStatus } from "$lib/types/task";
 
   interface Props {
     open: boolean;
     collectionId: string;
     collectionName: string;
+    fileIds?: string[];
+    speakerIds?: string[];
     hasSpeakers?: boolean;
     hasTranscript?: boolean;
     onclose?: () => void;
@@ -35,20 +36,19 @@
     open = $bindable(false),
     collectionId,
     collectionName,
+    fileIds = [],
+    speakerIds = [],
     hasSpeakers = false,
     hasTranscript = false,
     onclose,
   }: Props = $props();
 
-  type ExportType = "mixed" | "stems" | "transcript";
+  type ExportType = "region" | "collection" | "speakers";
 
-  let exportType = $state<ExportType>("mixed");
+  const hasRegionSelection = $derived(selectionStore.hasSelection);
+
+  let exportType = $state<ExportType>("collection");
   let audioFormat = $state<ExportFormat>("wav");
-  let transcriptFormat = $state<TranscriptExportOptions["format"]>("srt");
-  let separateSpeakers = $state(false);
-  let includeSpeakerLabels = $state(true);
-  let includeTimestamps = $state(true);
-  let normalize = $state(true);
   let sampleRate = $state(44100);
 
   let isExporting = $state(false);
@@ -59,18 +59,7 @@
     { value: "wav", label: "WAV (Lossless)" },
     { value: "flac", label: "FLAC (Lossless)" },
     { value: "mp3", label: "MP3 (320kbps)" },
-    { value: "aac", label: "AAC (256kbps)" },
     { value: "ogg", label: "OGG (192kbps)" },
-  ];
-
-  const transcriptFormats: {
-    value: TranscriptExportOptions["format"];
-    label: string;
-  }[] = [
-    { value: "srt", label: "SRT (Subtitles)" },
-    { value: "vtt", label: "WebVTT (Web)" },
-    { value: "txt", label: "Plain Text" },
-    { value: "json", label: "JSON (Structured)" },
   ];
 
   const sampleRates = [22050, 44100, 48000, 96000];
@@ -81,39 +70,58 @@
     error = null;
 
     try {
-      let response;
+      let taskId: string;
 
-      if (exportType === "transcript") {
-        response = await exportTranscript(collectionId, {
-          format: transcriptFormat,
-          includeSpeakerLabels,
-          includeTimestamps,
-        });
-      } else if (exportType === "stems") {
-        response = await exportStems(collectionId, {
+      if (
+        exportType === "region" &&
+        selectionStore.start != null &&
+        selectionStore.end != null
+      ) {
+        // Region export: use selected track IDs or first file
+        const targetFileId =
+          selectionStore.trackIds.length > 0
+            ? selectionStore.trackIds[0]
+            : fileIds[0];
+
+        if (!targetFileId) {
+          error = "No file available for region export";
+          isExporting = false;
+          return;
+        }
+
+        const response = await exportRegion(targetFileId, {
+          startTime: selectionStore.start,
+          endTime: selectionStore.end,
           format: audioFormat,
           sampleRate,
-          normalize,
-          separateSpeakers,
         });
+        taskId = response.task_id;
+      } else if (exportType === "speakers" && speakerIds.length > 0) {
+        // Speaker export: export first speaker (TODO: batch)
+        const response = await exportSpeaker(speakerIds[0], {
+          format: audioFormat,
+          sampleRate,
+          mergeSegments: true,
+        });
+        taskId = response.task_id;
       } else {
-        const defaults = getDefaultExportOptions(audioFormat);
-        response = await exportMixed(collectionId, {
+        // Collection export
+        const response = await exportCollection(collectionId, {
           format: audioFormat,
-          sampleRate,
-          normalize,
-          ...defaults,
+          includeAnalysis: true,
         });
+        taskId = response.task_id;
       }
 
       // Poll for completion
-      const taskId = response.taskId;
       tasksStore.startPolling(taskId, async (task) => {
-        progress = task.progress;
+        progress = task.progress ?? 0;
 
         if (task.status === TaskStatus.COMPLETED) {
-          const result = await getExportResult(taskId);
-          downloadExport(result.url, result.filename);
+          const filename =
+            (task.result?.data?.filename as string) ??
+            `${collectionName}-export.${audioFormat}`;
+          downloadExport(taskId, filename);
           isExporting = false;
           open = false;
         } else if (task.status === TaskStatus.FAILED) {
@@ -147,171 +155,112 @@
     <div>
       <h3 class="text-sm font-medium text-gray-300 mb-3">Export Type</h3>
       <div class="grid grid-cols-3 gap-3">
+        <!-- Region Export (shown first if selection exists) -->
+        {#if hasRegionSelection}
+          <button
+            type="button"
+            class="flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors
+                   {exportType === 'region'
+              ? 'border-primary-500 bg-primary-500/10'
+              : 'border-amber-700/50 hover:border-amber-600'}"
+            onclick={() => (exportType = "region")}
+            disabled={isExporting}
+          >
+            <Download
+              class="w-6 h-6 {exportType === 'region'
+                ? 'text-primary-400'
+                : 'text-amber-400'}"
+            />
+            <span
+              class="text-sm {exportType === 'region'
+                ? 'text-white'
+                : 'text-amber-300'}">Selected Region</span
+            >
+            <span class="text-[10px] text-gray-500">
+              {formatDuration(selectionStore.start ?? 0)} - {formatDuration(selectionStore.end ?? 0)}
+            </span>
+          </button>
+        {/if}
+
         <button
           type="button"
           class="flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors
-					       {exportType === 'mixed'
+                 {exportType === 'collection'
             ? 'border-primary-500 bg-primary-500/10'
             : 'border-gray-700 hover:border-gray-600'}"
-          onclick={() => (exportType = "mixed")}
+          onclick={() => (exportType = "collection")}
           disabled={isExporting}
         >
           <FileAudio
-            class="w-6 h-6 {exportType === 'mixed'
+            class="w-6 h-6 {exportType === 'collection'
               ? 'text-primary-400'
               : 'text-gray-400'}"
           />
           <span
-            class="text-sm {exportType === 'mixed'
+            class="text-sm {exportType === 'collection'
               ? 'text-white'
-              : 'text-gray-300'}">Mixed Audio</span
+              : 'text-gray-300'}">Full Collection</span
           >
         </button>
 
         <button
           type="button"
           class="flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors
-					       {exportType === 'stems'
+                 {exportType === 'speakers'
             ? 'border-primary-500 bg-primary-500/10'
             : 'border-gray-700 hover:border-gray-600'}
-					       {!hasSpeakers ? 'opacity-50 cursor-not-allowed' : ''}"
-          onclick={() => hasSpeakers && (exportType = "stems")}
+                 {!hasSpeakers ? 'opacity-50 cursor-not-allowed' : ''}"
+          onclick={() => hasSpeakers && (exportType = "speakers")}
           disabled={isExporting || !hasSpeakers}
         >
-          <Package
-            class="w-6 h-6 {exportType === 'stems'
+          <Users
+            class="w-6 h-6 {exportType === 'speakers'
               ? 'text-primary-400'
               : 'text-gray-400'}"
           />
           <span
-            class="text-sm {exportType === 'stems'
+            class="text-sm {exportType === 'speakers'
               ? 'text-white'
-              : 'text-gray-300'}">Stems</span
-          >
-        </button>
-
-        <button
-          type="button"
-          class="flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors
-					       {exportType === 'transcript'
-            ? 'border-primary-500 bg-primary-500/10'
-            : 'border-gray-700 hover:border-gray-600'}
-					       {!hasTranscript ? 'opacity-50 cursor-not-allowed' : ''}"
-          onclick={() => hasTranscript && (exportType = "transcript")}
-          disabled={isExporting || !hasTranscript}
-        >
-          <FileText
-            class="w-6 h-6 {exportType === 'transcript'
-              ? 'text-primary-400'
-              : 'text-gray-400'}"
-          />
-          <span
-            class="text-sm {exportType === 'transcript'
-              ? 'text-white'
-              : 'text-gray-300'}">Transcript</span
+              : 'text-gray-300'}">By Speaker</span
           >
         </button>
       </div>
     </div>
 
     <!-- Format Options -->
-    {#if exportType !== "transcript"}
-      <div class="grid grid-cols-2 gap-4">
-        <div>
-          <label class="block text-sm text-gray-400 mb-2" for="audioFormat">
-            Audio Format
-          </label>
-          <select
-            id="audioFormat"
-            bind:value={audioFormat}
-            class="input"
-            disabled={isExporting}
-          >
-            {#each audioFormats as format}
-              <option value={format.value}>{format.label}</option>
-            {/each}
-          </select>
-        </div>
-
-        <div>
-          <label class="block text-sm text-gray-400 mb-2" for="sampleRate">
-            Sample Rate
-          </label>
-          <select
-            id="sampleRate"
-            bind:value={sampleRate}
-            class="input"
-            disabled={isExporting}
-          >
-            {#each sampleRates as rate}
-              <option value={rate}>{rate} Hz</option>
-            {/each}
-          </select>
-        </div>
-      </div>
-
-      <div class="space-y-3">
-        <label class="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            bind:checked={normalize}
-            class="w-4 h-4 rounded border-gray-600 bg-gray-700 text-primary-500"
-            disabled={isExporting}
-          />
-          <span class="text-sm text-gray-300">Normalize audio levels</span>
-        </label>
-
-        {#if exportType === "stems" && hasSpeakers}
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              bind:checked={separateSpeakers}
-              class="w-4 h-4 rounded border-gray-600 bg-gray-700 text-primary-500"
-              disabled={isExporting}
-            />
-            <span class="text-sm text-gray-300">Separate by speaker</span>
-          </label>
-        {/if}
-      </div>
-    {:else}
+    <div class="grid grid-cols-2 gap-4">
       <div>
-        <label class="block text-sm text-gray-400 mb-2" for="transcriptFormat">
-          Format
+        <label class="block text-sm text-gray-400 mb-2" for="audioFormat">
+          Audio Format
         </label>
         <select
-          id="transcriptFormat"
-          bind:value={transcriptFormat}
+          id="audioFormat"
+          bind:value={audioFormat}
           class="input"
           disabled={isExporting}
         >
-          {#each transcriptFormats as format}
+          {#each audioFormats as format}
             <option value={format.value}>{format.label}</option>
           {/each}
         </select>
       </div>
 
-      <div class="space-y-3">
-        <label class="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            bind:checked={includeSpeakerLabels}
-            class="w-4 h-4 rounded border-gray-600 bg-gray-700 text-primary-500"
-            disabled={isExporting}
-          />
-          <span class="text-sm text-gray-300">Include speaker labels</span>
+      <div>
+        <label class="block text-sm text-gray-400 mb-2" for="sampleRate">
+          Sample Rate
         </label>
-
-        <label class="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            bind:checked={includeTimestamps}
-            class="w-4 h-4 rounded border-gray-600 bg-gray-700 text-primary-500"
-            disabled={isExporting}
-          />
-          <span class="text-sm text-gray-300">Include timestamps</span>
-        </label>
+        <select
+          id="sampleRate"
+          bind:value={sampleRate}
+          class="input"
+          disabled={isExporting}
+        >
+          {#each sampleRates as rate}
+            <option value={rate}>{rate} Hz</option>
+          {/each}
+        </select>
       </div>
-    {/if}
+    </div>
 
     <!-- Progress -->
     {#if isExporting}

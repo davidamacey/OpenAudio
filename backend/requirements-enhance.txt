@@ -1,0 +1,10 @@
+# OpenAudio DeepFilterNet Worker Dependencies
+# Audio enhancement / noise reduction (Rust binary + numpy<2.0)
+
+-r requirements.txt
+
+# Pin numpy<2.0: deepfilterlib (Rust binary) is compiled against numpy 1.x ABI
+numpy>=1.26.0,<2.0
+
+# Audio enhancement (includes deepfilterlib Rust binary)
+deepfilternet>=0.5.6

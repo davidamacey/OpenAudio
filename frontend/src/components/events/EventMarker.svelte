@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { playbackStore } from "$lib/stores/playback";
+  import { playbackStore } from "$lib/stores/playback.svelte";
   import { formatTimestamp } from "$lib/utils/time";
   import type { AudioEvent } from "$lib/types/collection";
 
@@ -95,6 +95,11 @@
       {#if event.confidence < 1}
         <div class="text-gray-500 text-[10px]">
           Confidence: {Math.round(event.confidence * 100)}%
+        </div>
+      {/if}
+      {#if event.model}
+        <div class="text-gray-500 text-[10px]">
+          Model: {event.model}
         </div>
       {/if}
     </div>

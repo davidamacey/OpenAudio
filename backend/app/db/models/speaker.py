@@ -28,7 +28,7 @@ class Speaker(Base):
         collection_id: Collection for cross-file speakers
         embedding: Voice embedding vector (256-dim for PyAnnote v4)
         verified: Whether speaker identity is verified
-        metadata: Additional metadata as JSON
+        speaker_metadata: Additional metadata as JSON
     """
 
     __tablename__ = "speakers"
@@ -46,7 +46,7 @@ class Speaker(Base):
     segment_count = Column(Integer, default=0)
 
     # Additional data
-    metadata = Column(JSONB, nullable=True, default=dict)
+    speaker_metadata = Column(JSONB, nullable=True, default=dict)
 
     # Foreign keys
     file_id = Column(

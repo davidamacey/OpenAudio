@@ -6,41 +6,112 @@ Celery tasks that run on CPU.
 
 import logging
 import os
-from datetime import datetime
 
 from celery import shared_task
 
 from app.core.config import settings
 from app.core.constants import TaskStatus
+from workers.utils import update_task_status
 
 logger = logging.getLogger(__name__)
 
 
-def update_task_status(
+@shared_task(bind=True, queue="cpu")
+def detect_voice_activity(
+    self,
+    file_id: str,
     task_id: str,
-    status: str,
-    progress: float = 0,
-    result: dict | None = None,
-    error: str | None = None,
-):
-    """Update task status in database."""
-    from app.db.models.task import Task
-    from app.db.session import SessionManager
+    threshold: float = 0.5,
+    min_speech_duration_ms: int = 250,
+    min_silence_duration_ms: int = 100,
+) -> dict:
+    """
+    Run voice activity detection on an audio file using Silero VAD.
 
-    with SessionManager() as db:
-        task = db.query(Task).filter(Task.id == task_id).first()
-        if task:
-            task.status = status
-            task.progress = progress
-            if result:
-                task.result = result
-            if error:
-                task.error = error
-            if status == TaskStatus.PROCESSING and not task.started_at:
-                task.started_at = datetime.utcnow()
-            if status in [TaskStatus.COMPLETED, TaskStatus.FAILED]:
-                task.completed_at = datetime.utcnow()
+    Args:
+        file_id: Audio file UUID
+        task_id: Task UUID
+        threshold: Speech detection threshold
+        min_speech_duration_ms: Minimum speech duration in ms
+        min_silence_duration_ms: Minimum silence between speech in ms
+
+    Returns:
+        VAD results
+    """
+    import soundfile as sf
+
+    from app.db.models.audio_file import AudioFile
+    from app.db.models.vad_segment import VadSegment
+    from app.db.session import SessionManager
+    from app.ml.registry import model_registry
+    from app.services.minio_service import minio_service
+
+    update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
+
+    try:
+        with SessionManager() as db:
+            audio_file = db.query(AudioFile).filter(AudioFile.id == file_id).first()
+            if not audio_file:
+                raise ValueError(f"Audio file {file_id} not found")
+
+            temp_path = os.path.join(settings.UPLOAD_DIR, f"vad_{file_id}.tmp")
+            os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+            minio_service.download_file(
+                settings.MINIO_BUCKET_AUDIO,
+                os.path.basename(audio_file.storage_path),
+                temp_path,
+            )
+
+            update_task_status(task_id, TaskStatus.PROCESSING, progress=10)
+
+            audio, sr = sf.read(temp_path)
+            try:
+                vad = model_registry.get("silero_vad")
+            except Exception as e:
+                update_task_status(task_id, TaskStatus.FAILED,
+                    error=f"Failed to load model: {str(e)}")
+                return
+            segments = vad.detect_speech(
+                audio,
+                sr,
+                threshold=threshold,
+                min_speech_duration_ms=min_speech_duration_ms,
+                min_silence_duration_ms=min_silence_duration_ms,
+            )
+
+            update_task_status(task_id, TaskStatus.PROCESSING, progress=80)
+
+            for seg in segments:
+                db.add(
+                    VadSegment(
+                        file_id=file_id,
+                        start_time=seg["start"],
+                        end_time=seg["end"],
+                        confidence=seg["confidence"],
+                        is_speech=seg["is_speech"],
+                        model="silero_vad",
+                    )
+                )
             db.commit()
+
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+
+            speech_count = sum(1 for s in segments if s["is_speech"])
+            result = {
+                "file_id": str(file_id),
+                "model": "silero_vad",
+                "total_segments": len(segments),
+                "speech_segments": speech_count,
+                "silence_segments": len(segments) - speech_count,
+            }
+            update_task_status(task_id, TaskStatus.COMPLETED, progress=100, result=result)
+            return result
+
+    except Exception as e:
+        logger.error(f"VAD failed: {e}")
+        update_task_status(task_id, TaskStatus.FAILED, error=str(e))
+        raise
 
 
 @shared_task(bind=True, queue="cpu")
@@ -325,10 +396,10 @@ def cluster_speakers(
                 for speaker_id in cluster_speaker_ids:
                     speaker = db.query(Speaker).filter(Speaker.id == speaker_id).first()
                     if speaker:
-                        if speaker.metadata is None:
-                            speaker.metadata = {}
-                        speaker.metadata["cluster_id"] = cluster_id
-                        speaker.metadata["cluster_size"] = len(cluster_speaker_ids)
+                        if speaker.speaker_metadata is None:
+                            speaker.speaker_metadata = {}
+                        speaker.speaker_metadata["cluster_id"] = cluster_id
+                        speaker.speaker_metadata["cluster_size"] = len(cluster_speaker_ids)
 
             db.commit()
 

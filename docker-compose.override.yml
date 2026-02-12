@@ -4,47 +4,71 @@
 # Usage: Just run `docker compose up` - this file merges with docker-compose.yml
 #
 # This file contains ONLY development-specific settings:
-#   - Build from local Dockerfiles (instead of pulling images)
+#   - Build from local Dockerfile
 #   - Mount source code for live reloading
 #   - Development-specific commands
+#
+# GPU Runtime: To enable GPU acceleration, also load docker-compose.gpu.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.gpu.yml up
+#   OR use: ./openaudio.sh start gpu
 
 services:
-  # All backend services share the same image to save disk space
-  # Image is built once and reused by all backend-based services
   backend:
     image: openaudio-backend:latest
     build:
       context: ./backend
       dockerfile: Dockerfile
     volumes:
-      - ./backend:/app  # Mount source code for development
-      - ${MODEL_CACHE_DIR:-./models}/sentence-transformers:/home/appuser/.cache/sentence-transformers
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload  # Enable hot reload
+      - ./backend:/app
+      - ./samples:/app/samples:ro
+      - ${MODEL_CACHE_DIR:-./models}/sentence-transformers:/home/openaudio/.cache/sentence-transformers
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
     environment:
       - LOG_LEVEL=DEBUG
 
-  celery-worker:
-    image: openaudio-backend:latest
+  celery-torch-worker:
+    image: openaudio-torch:latest
     build:
       context: ./backend
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.torch
     volumes:
-      - ./backend:/app  # Mount source code for development
-      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/appuser/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./models}/torch:/home/appuser/.cache/torch
-      - ${MODEL_CACHE_DIR:-./models}/sentence-transformers:/home/appuser/.cache/sentence-transformers
+      - ./backend:/app
+      - ./samples:/app/samples:ro
+      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
+      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
+      - ${MODEL_CACHE_DIR:-./models}/sentence-transformers:/home/openaudio/.cache/sentence-transformers
+      - ${MODEL_CACHE_DIR:-./models}/clap:/home/openaudio/.cache/clap
+      - ${MODEL_CACHE_DIR:-./models}/beats:/home/openaudio/.cache/beats
+      - ${MODEL_CACHE_DIR:-./models}/modelscope:/home/openaudio/.cache/modelscope
+    environment:
+      - LOG_LEVEL=DEBUG
+      - HF_HUB_OFFLINE=1
+      - TRANSFORMERS_OFFLINE=1
+      - SKIP_MODEL_PRELOAD=true
+
+  celery-sam-worker:
+    image: openaudio-sam:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.sam
+    volumes:
+      - ./backend:/app
+      - ./samples:/app/samples:ro
+      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
+      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
     environment:
       - LOG_LEVEL=DEBUG
 
-  celery-download-worker:
-    image: openaudio-backend:latest
+  celery-enhance-worker:
+    image: openaudio-enhance:latest
     build:
       context: ./backend
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.enhance
     volumes:
-      - ./backend:/app  # Mount source code for development
-      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/appuser/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./models}/torch:/home/appuser/.cache/torch
+      - ./backend:/app
+      - ./samples:/app/samples:ro
+      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
+      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
     environment:
       - LOG_LEVEL=DEBUG
 
@@ -54,28 +78,10 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     volumes:
-      - ./backend:/app  # Mount source code for development
-    environment:
-      - LOG_LEVEL=DEBUG
-
-  celery-nlp-worker:
-    image: openaudio-backend:latest
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    volumes:
-      - ./backend:/app  # Mount source code for development
-    environment:
-      - LOG_LEVEL=DEBUG
-
-  celery-embedding-worker:
-    image: openaudio-backend:latest
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    volumes:
-      - ./backend:/app  # Mount source code for development
-      - ${MODEL_CACHE_DIR:-./models}/sentence-transformers:/home/appuser/.cache/sentence-transformers
+      - ./backend:/app
+      - ./samples:/app/samples:ro
+      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
+      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
     environment:
       - LOG_LEVEL=DEBUG
 
@@ -85,25 +91,24 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     volumes:
-      - ./backend:/app  # Mount source code for development
+      - ./backend:/app
     environment:
       - LOG_LEVEL=DEBUG
 
   frontend:
-    image: openaudio-frontend:latest
+    image: openaudio-frontend:dev
     build:
       context: ./frontend
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.dev
     volumes:
-      - ./frontend:/app  # Mount source code for development
-      - /app/node_modules  # Exclude node_modules from host mount
+      - ./frontend:/app
+      - /app/node_modules
     ports:
-      - "${FRONTEND_PORT:-5473}:5173"  # Dev Vite server port
+      - "${FRONTEND_PORT:-5473}:3000"
     environment:
-      - NODE_ENV=development  # Development mode
-    command: npm run dev -- --host 0.0.0.0  # Enable hot reload with network access
+      - NODE_ENV=development
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:5173"]
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -115,7 +120,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     volumes:
-      - ./backend:/app  # Mount source code for development
+      - ./backend:/app
       - flower_data:/app
     environment:
       - LOG_LEVEL=DEBUG

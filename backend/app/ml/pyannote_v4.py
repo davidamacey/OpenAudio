@@ -12,18 +12,9 @@ import torch
 
 from app.core.config import settings
 from app.core.constants import EMBEDDING_DIMENSION_V4, PYANNOTE_V4_MODEL, WESPEAKER_MODEL
+from app.ml.utils import get_device
 
 logger = logging.getLogger(__name__)
-
-
-def get_device() -> torch.device:
-    """Get the best available device."""
-    if torch.cuda.is_available():
-        return torch.device("cuda")
-    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-        return torch.device("mps")
-    else:
-        return torch.device("cpu")
 
 
 def load_diarization_pipeline():
@@ -38,13 +29,33 @@ def load_diarization_pipeline():
     device = get_device()
     token = settings.HF_TOKEN
 
+    if not token:
+        raise RuntimeError(
+            "HF_TOKEN is required for PyAnnote diarization. "
+            "Set HF_TOKEN in your .env file. "
+            "Get a token at: https://huggingface.co/settings/tokens"
+        )
+
     logger.info(f"Loading PyAnnote v4 pipeline: {PYANNOTE_V4_MODEL}")
 
+    def _load_pipeline(model_name: str):
+        """Try loading with token= first, fall back to use_auth_token=."""
+        try:
+            return Pipeline.from_pretrained(model_name, token=token)
+        except TypeError:
+            # Older pyannote versions use use_auth_token instead of token
+            return Pipeline.from_pretrained(model_name, use_auth_token=token)
+
     try:
-        pipeline = Pipeline.from_pretrained(
-            PYANNOTE_V4_MODEL,
-            token=token,
-        )
+        pipeline = _load_pipeline(PYANNOTE_V4_MODEL)
+
+        if isinstance(pipeline, str):
+            raise RuntimeError(
+                f"Pipeline.from_pretrained returned a string '{pipeline}' "
+                f"instead of a Pipeline object. Check HF_TOKEN has access "
+                f"to the model."
+            )
+
         pipeline = pipeline.to(device)
         logger.info(f"Loaded PyAnnote v4 pipeline on {device}")
         return pipeline
@@ -53,10 +64,15 @@ def load_diarization_pipeline():
         logger.warning(f"Failed to load v4 model: {e}, trying v3.1 fallback")
 
         try:
-            pipeline = Pipeline.from_pretrained(
-                "pyannote/speaker-diarization-3.1",
-                token=token,
-            )
+            pipeline = _load_pipeline("pyannote/speaker-diarization-3.1")
+
+            if isinstance(pipeline, str):
+                raise RuntimeError(
+                    f"Pipeline.from_pretrained returned a string '{pipeline}' "
+                    f"instead of a Pipeline object. Check HF_TOKEN has access "
+                    f"to the model."
+                )
+
             pipeline = pipeline.to(device)
             logger.info("Loaded PyAnnote v3.1 fallback pipeline")
             return pipeline
@@ -76,17 +92,18 @@ def load_embedding_model():
     Returns:
         PyAnnote Inference instance for embeddings
     """
-    from pyannote.audio import Inference
+    from pyannote.audio import Inference, Model
 
     device = get_device()
-    token = settings.HF_TOKEN
 
     logger.info(f"Loading WeSpeaker embedding model: {WESPEAKER_MODEL}")
 
     try:
+        # PyAnnote v4: Inference() expects a Model object, not a string.
+        # Load the model first, then wrap in Inference.
+        pretrained = Model.from_pretrained(WESPEAKER_MODEL)
         model = Inference(
-            WESPEAKER_MODEL,
-            token=token,
+            pretrained,
             device=device,
         )
         logger.info(f"Loaded WeSpeaker embedding model on {device}")
@@ -173,6 +190,7 @@ def run_diarization(
         "segments": segments,
         "speakers": list(speakers),
         "overlaps": overlaps,
+        "pipeline": pipeline,
     }
 
 
@@ -215,73 +233,43 @@ def _extract_overlaps(diarization) -> list[dict[str, float]]:
     return overlaps
 
 
-def extract_speaker_embedding(
-    audio_path: str,
-    start_time: float,
-    end_time: float,
-    model=None,
-) -> np.ndarray | None:
-    """
-    Extract speaker embedding for an audio segment.
-
-    Args:
-        audio_path: Path to audio file
-        start_time: Segment start time in seconds
-        end_time: Segment end time in seconds
-        model: WeSpeaker model (loaded if None)
-
-    Returns:
-        256-dimensional embedding vector or None on error
-    """
-    from pyannote.core import Segment
-
-    from app.ml.registry import model_registry
-
-    if model is None:
-        model = model_registry.get("wespeaker")
-
-    try:
-        segment = Segment(start_time, end_time)
-        embedding = model.crop(audio_path, segment)
-
-        # Ensure correct shape
-        if embedding is not None:
-            embedding = np.array(embedding).flatten()
-            if len(embedding) != EMBEDDING_DIMENSION_V4:
-                logger.warning(
-                    f"Unexpected embedding dimension: {len(embedding)}, "
-                    f"expected {EMBEDDING_DIMENSION_V4}"
-                )
-
-        return embedding
-
-    except Exception as e:
-        logger.error(f"Failed to extract embedding: {e}")
-        return None
-
-
-def extract_all_speaker_embeddings(
+def extract_embeddings_from_pipeline(
+    pipeline,
     audio_path: str,
     segments: list[dict],
-    model=None,
-    aggregate: str = "mean",
+    aggregate: str = "weighted",
 ) -> dict[str, np.ndarray]:
     """
-    Extract embeddings for all speakers based on their segments.
+    Extract speaker embeddings using the pipeline's own embedding model.
+
+    The pyannote pipeline already loads WeSpeaker internally for clustering.
+    This function reuses that model instead of loading a separate instance.
 
     Args:
+        pipeline: The pyannote Pipeline instance (already loaded)
         audio_path: Path to audio file
         segments: List of segment dicts with 'speaker', 'start', 'end'
-        model: WeSpeaker model (loaded if None)
-        aggregate: Aggregation method ('mean', 'median', 'weighted')
+        aggregate: Aggregation method ('mean', 'weighted')
 
     Returns:
         Dictionary mapping speaker name to embedding vector
     """
-    from app.ml.registry import model_registry
+    from pyannote.audio import Inference
+    from pyannote.core import Segment
 
-    if model is None:
-        model = model_registry.get("wespeaker")
+    # Access the pipeline's embedding model
+    embedding_model = getattr(pipeline, "_embedding", None)
+    if embedding_model is None:
+        embedding_model = getattr(pipeline, "embedding", None)
+    if embedding_model is None:
+        logger.warning("Could not access pipeline's embedding model")
+        return {}
+
+    # Wrap in Inference if needed
+    if not isinstance(embedding_model, Inference):
+        inference = Inference(embedding_model, window="whole")
+    else:
+        inference = embedding_model
 
     # Group segments by speaker
     speaker_segments: dict[str, list[dict]] = {}
@@ -291,7 +279,6 @@ def extract_all_speaker_embeddings(
             speaker_segments[speaker] = []
         speaker_segments[speaker].append(seg)
 
-    # Extract embeddings for each speaker
     speaker_embeddings: dict[str, np.ndarray] = {}
 
     for speaker, segs in speaker_segments.items():
@@ -300,19 +287,18 @@ def extract_all_speaker_embeddings(
 
         for seg in segs:
             duration = seg["end"] - seg["start"]
-            if duration < 0.5:  # Skip very short segments
+            if duration < 0.5:
                 continue
 
-            embedding = extract_speaker_embedding(
-                audio_path,
-                seg["start"],
-                seg["end"],
-                model=model,
-            )
-
-            if embedding is not None:
-                embeddings.append(embedding)
-                weights.append(duration)
+            try:
+                segment = Segment(seg["start"], seg["end"])
+                embedding = inference.crop(audio_path, segment)
+                if embedding is not None:
+                    embedding = np.array(embedding).flatten()
+                    embeddings.append(embedding)
+                    weights.append(duration)
+            except Exception as e:
+                logger.warning(f"Failed to extract embedding for {speaker} segment: {e}")
 
         if not embeddings:
             logger.warning(f"No valid embeddings for speaker {speaker}")
@@ -320,18 +306,12 @@ def extract_all_speaker_embeddings(
 
         embeddings_array = np.array(embeddings)
 
-        # Aggregate
-        if aggregate == "mean":
-            speaker_embedding = np.mean(embeddings_array, axis=0)
-        elif aggregate == "median":
-            speaker_embedding = np.median(embeddings_array, axis=0)
-        elif aggregate == "weighted":
+        if aggregate == "weighted" and weights:
             weights_array = np.array(weights) / sum(weights)
             speaker_embedding = np.average(embeddings_array, axis=0, weights=weights_array)
         else:
             speaker_embedding = np.mean(embeddings_array, axis=0)
 
-        # Normalize
         norm = np.linalg.norm(speaker_embedding)
         if norm > 0:
             speaker_embedding = speaker_embedding / norm

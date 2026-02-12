@@ -14,6 +14,7 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.db.models.audio_file import AudioFile
+    from app.db.models.emotion_segment import EmotionSegment
     from app.db.models.speaker import Speaker
 
 
@@ -28,7 +29,7 @@ class SpeakerSegment(Base):
         end_time: Segment end time in seconds
         confidence: Diarization confidence score
         is_overlap: Whether segment overlaps with other speakers
-        metadata: Additional metadata as JSON
+        segment_metadata: Additional metadata as JSON
     """
 
     __tablename__ = "speaker_segments"
@@ -42,7 +43,7 @@ class SpeakerSegment(Base):
     is_overlap = Column(Boolean, default=False, nullable=False)
 
     # Additional data
-    metadata = Column(JSONB, nullable=True, default=dict)
+    segment_metadata = Column(JSONB, nullable=True, default=dict)
 
     # Foreign keys
     file_id = Column(
@@ -68,6 +69,13 @@ class SpeakerSegment(Base):
     speaker: Mapped["Speaker"] = relationship(
         "Speaker",
         back_populates="segments",
+    )
+
+    emotion_segments: Mapped[list["EmotionSegment"]] = relationship(
+        "EmotionSegment",
+        back_populates="speaker_segment",
+        cascade="all, delete-orphan",
+        lazy="selectin",
     )
 
     @property

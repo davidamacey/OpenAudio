@@ -1,66 +1,101 @@
 """
-YAMNet Sound Event Detection
+YAMNet Sound Event Detection (PyTorch)
 
-TensorFlow Hub YAMNet model for 521-class sound event detection.
+Uses torch_audioset's PyTorch port of YAMNet for 521-class sound event detection.
+No TensorFlow dependency required.
+
+Model weights: https://github.com/w-hc/torch_audioset/releases/download/v0.1/yamnet.pth
 """
 
 import logging
+import os
+from pathlib import Path
 
 import numpy as np
-
-from app.core.constants import YAMNET_TOTAL_CLASSES
+import torch
 
 logger = logging.getLogger(__name__)
 
-# YAMNet class names (loaded lazily)
+# YAMNet class names (loaded lazily from torch_audioset metadata)
 _class_names: list[str] | None = None
+
+# Weight download URL
+YAMNET_WEIGHTS_URL = (
+    "https://github.com/w-hc/torch_audioset/releases/download/v0.1/yamnet.pth"
+)
+
+
+def get_weights_path() -> Path:
+    """Get path for cached YAMNet weights."""
+    cache_dir = Path(os.environ.get("TORCH_HOME", Path.home() / ".cache" / "torch"))
+    weights_dir = cache_dir / "hub" / "checkpoints"
+    weights_dir.mkdir(parents=True, exist_ok=True)
+    return weights_dir / "yamnet.pth"
+
+
+def ensure_weights() -> Path:
+    """Download YAMNet weights if not cached."""
+    weights_path = get_weights_path()
+    if weights_path.exists():
+        logger.info(f"YAMNet weights already cached at {weights_path}")
+        return weights_path
+
+    logger.info(f"Downloading YAMNet weights from {YAMNET_WEIGHTS_URL}")
+    torch.hub.download_url_to_file(YAMNET_WEIGHTS_URL, str(weights_path))
+    logger.info(f"YAMNet weights saved to {weights_path}")
+    return weights_path
 
 
 def get_class_names() -> list[str]:
-    """Get YAMNet class names."""
+    """Get YAMNet class names from torch_audioset metadata."""
     global _class_names
     if _class_names is None:
         try:
-            import csv
+            from torch_audioset.yamnet.model import yamnet_category_metadata
 
-            import tensorflow_hub as hub
-
-            # Load class map
-            model = hub.load("https://tfhub.dev/google/yamnet/1")
-            class_map_path = model.class_map_path().numpy().decode("utf-8")
-
-            with open(class_map_path) as f:
-                reader = csv.DictReader(f)
-                _class_names = [row["display_name"] for row in reader]
-
+            meta = yamnet_category_metadata()
+            _class_names = [entry["name"] for entry in meta]
             logger.info(f"Loaded {len(_class_names)} YAMNet class names")
-
         except Exception as e:
-            logger.error(f"Failed to load YAMNet class names: {e}")
-            _class_names = [f"class_{i}" for i in range(YAMNET_TOTAL_CLASSES)]
+            logger.warning(f"Failed to load class names from torch_audioset: {e}")
+            # Fallback: generate numbered class names
+            _class_names = [f"class_{i}" for i in range(521)]
 
     return _class_names
 
 
 class YAMNetWrapper:
     """
-    Wrapper for YAMNet sound event detection.
+    Wrapper for YAMNet sound event detection using PyTorch (torch_audioset).
     """
 
     def __init__(self):
         """Initialize YAMNet wrapper."""
         self.model = None
+        self.preprocessor = None
         self.sample_rate = 16000  # YAMNet requires 16kHz
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
 
     def load(self):
         """Load the YAMNet model."""
-        import tensorflow_hub as hub
+        from torch_audioset.data.torch_input_processing import WaveformToInput
+        from torch_audioset.yamnet.model import yamnet
 
-        logger.info("Loading YAMNet model from TF Hub")
+        logger.info("Loading PyTorch YAMNet model")
 
         try:
-            self.model = hub.load("https://tfhub.dev/google/yamnet/1")
-            logger.info("YAMNet model loaded")
+            # Ensure weights are downloaded
+            ensure_weights()
+
+            # Load pretrained model (uses torch.hub internally)
+            self.model = yamnet(pretrained=True)
+            self.model.to(self.device)
+            self.model.eval()
+
+            # Initialize preprocessor for mel spectrogram conversion
+            self.preprocessor = WaveformToInput()
+
+            logger.info(f"YAMNet model loaded on {self.device}")
 
         except Exception as e:
             logger.error(f"Failed to load YAMNet: {e}")
@@ -90,10 +125,13 @@ class YAMNetWrapper:
 
         # Resample to 16kHz if needed
         if sample_rate != self.sample_rate:
-            from scipy import signal
+            import torchaudio.functional as F
 
-            num_samples = int(len(audio) * self.sample_rate / sample_rate)
-            audio = signal.resample(audio, num_samples)
+            waveform = torch.from_numpy(audio).float()
+            if waveform.dim() == 1:
+                waveform = waveform.unsqueeze(0)
+            waveform = F.resample(waveform, sample_rate, self.sample_rate)
+            audio = waveform.squeeze(0).numpy()
             sample_rate = self.sample_rate
 
         # Convert to mono if stereo
@@ -105,16 +143,30 @@ class YAMNetWrapper:
         if np.max(np.abs(audio)) > 0:
             audio = audio / np.max(np.abs(audio))
 
-        # Run YAMNet
-        scores, embeddings, spectrogram = self.model(audio)
-        scores = scores.numpy()
+        # Convert to tensor and preprocess to mel spectrogram patches
+        waveform = torch.from_numpy(audio).float().unsqueeze(0)  # (1, samples)
+
+        with torch.no_grad():
+            # Preprocess: waveform -> mel spectrogram patches
+            patches = self.preprocessor(waveform, self.sample_rate)
+            # patches shape: (num_patches, 1, 96, 64) - mel spectrogram patches
+
+            if patches.dim() == 3:
+                patches = patches.unsqueeze(1)  # Add channel dim if missing
+
+            patches = patches.to(self.device)
+
+            # Run model on patches (batch inference)
+            scores = self.model(patches, to_prob=True)  # (num_patches, 521)
+            scores = scores.cpu().numpy()
 
         # Get class names
         class_names = get_class_names()
 
         # Process scores frame by frame
-        frame_duration = 0.48  # YAMNet uses 0.48s frames with 0.24s hop
-        frame_hop = 0.24
+        # torch_audioset uses 0.96s analysis windows with 1.0s hop (PATCH_HOP_SECONDS)
+        frame_duration = 0.96
+        frame_hop = 1.0
 
         events = []
         current_events: dict[str, dict] = {}
@@ -128,7 +180,10 @@ class YAMNetWrapper:
             # Update current events
             detected_classes = set()
             for class_idx in detections:
-                class_name = class_names[class_idx]
+                if class_idx < len(class_names):
+                    class_name = class_names[class_idx]
+                else:
+                    class_name = f"class_{class_idx}"
                 confidence = float(frame_scores[class_idx])
                 detected_classes.add(class_name)
 
@@ -146,7 +201,9 @@ class YAMNetWrapper:
                     current_events[class_name]["confidences"].append(confidence)
 
             # End events that are no longer detected
-            ended_events = [name for name in current_events if name not in detected_classes]
+            ended_events = [
+                name for name in current_events if name not in detected_classes
+            ]
 
             for name in ended_events:
                 event = current_events.pop(name)
@@ -179,12 +236,16 @@ class YAMNetWrapper:
         # Sort by start time
         events.sort(key=lambda x: x["start"])
 
+        # Clamp end times to audio duration
+        audio_duration = len(audio) / sample_rate
+        for event in events:
+            event["end"] = min(event["end"], audio_duration)
+
         logger.info(f"Detected {len(events)} events")
         return events
 
     def _get_category(self, label: str) -> str:
         """Get category for a YAMNet class."""
-        # Simple category mapping based on AudioSet ontology
         categories = {
             "Speech": "Human",
             "Music": "Music",
@@ -232,10 +293,13 @@ class YAMNetWrapper:
 
         # Resample if needed
         if sample_rate != self.sample_rate:
-            from scipy import signal
+            import torchaudio.functional as F
 
-            num_samples = int(len(audio) * self.sample_rate / sample_rate)
-            audio = signal.resample(audio, num_samples)
+            waveform = torch.from_numpy(audio).float()
+            if waveform.dim() == 1:
+                waveform = waveform.unsqueeze(0)
+            waveform = F.resample(waveform, sample_rate, self.sample_rate)
+            audio = waveform.squeeze(0).numpy()
 
         # Convert to mono if stereo
         if len(audio.shape) > 1:
@@ -246,9 +310,16 @@ class YAMNetWrapper:
         if np.max(np.abs(audio)) > 0:
             audio = audio / np.max(np.abs(audio))
 
-        # Run YAMNet
-        scores, _, _ = self.model(audio)
-        scores = scores.numpy()
+        waveform = torch.from_numpy(audio).float().unsqueeze(0)
+
+        with torch.no_grad():
+            patches = self.preprocessor(waveform, self.sample_rate)
+            if patches.dim() == 3:
+                patches = patches.unsqueeze(1)
+            patches = patches.to(self.device)
+
+            scores = self.model(patches, to_prob=True)
+            scores = scores.cpu().numpy()
 
         # Average scores across frames
         mean_scores = np.mean(scores, axis=0)
@@ -259,7 +330,8 @@ class YAMNetWrapper:
 
         results = []
         for idx in top_indices:
-            results.append((class_names[idx], float(mean_scores[idx])))
+            name = class_names[idx] if idx < len(class_names) else f"class_{idx}"
+            results.append((name, float(mean_scores[idx])))
 
         return results
 
@@ -268,6 +340,9 @@ class YAMNetWrapper:
         if self.model is not None:
             del self.model
             self.model = None
+            self.preprocessor = None
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
             logger.info("Unloaded YAMNet model")
 
 

@@ -13,34 +13,28 @@ Standard SAM Audio requires ~11GB VRAM. Lite mode reduces this to ~4-5GB by:
 5. Using bfloat16 precision by default
 
 This allows SAM Audio to run on 6GB GPUs like RTX 3060/4060.
+
+Processing approach based on AudioGhost (github.com/0x0funky/audioghost-ai).
 """
 
 import gc
 import logging
 import os
 import types
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 import torch
 
 from app.core.config import settings
+from app.ml.utils import get_device
 
 logger = logging.getLogger(__name__)
 
 # Global model cache to avoid reloading (keeps ONE model in memory)
 _model_cache: dict[str, Any] = {}
 _processor_cache: dict[str, Any] = {}
-
-
-def get_device() -> torch.device:
-    """Get the best available device."""
-    if torch.cuda.is_available():
-        return torch.device("cuda")
-    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-        return torch.device("mps")
-    else:
-        return torch.device("cpu")
 
 
 def get_gpu_memory_mb() -> float | None:
@@ -54,7 +48,7 @@ def log_gpu_memory(context: str = ""):
     """Log current GPU memory usage."""
     mem = get_gpu_memory_mb()
     if mem is not None:
-        logger.debug(f"GPU Memory {context}: {mem:.1f} MB ({mem/1024:.2f} GB)")
+        logger.info(f"GPU Memory {context}: {mem:.1f} MB ({mem/1024:.2f} GB)")
 
 
 def cleanup_gpu_memory():
@@ -71,6 +65,18 @@ class SAMAudioWrapper:
     Provides text-guided audio source separation using Meta's SAM Audio.
     Lite mode reduces VRAM from ~11GB to ~4-5GB.
     """
+
+    @staticmethod
+    def is_available(model_size: str = "base") -> bool:
+        """Check if SAM Audio model files are downloaded."""
+        try:
+            from huggingface_hub import model_info
+
+            model_name = f"facebook/sam-audio-{model_size}"
+            info = model_info(model_name, token=os.environ.get("HF_TOKEN"))
+            return info is not None
+        except Exception:
+            return False
 
     def __init__(
         self,
@@ -236,98 +242,150 @@ class SAMAudioWrapper:
         audio: np.ndarray,
         text_prompt: str,
         sample_rate: int = 44100,
+        progress_callback: Callable[[int, str], None] | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
         """
         Separate audio based on text description.
+
+        Uses SAMAudioProcessor to create batches (matching AudioGhost's proven approach).
 
         Args:
             audio: Input audio array
             text_prompt: Description of sound to extract
             sample_rate: Audio sample rate
+            progress_callback: Optional callback(progress_pct, message) for progress updates
 
         Returns:
             Tuple of (extracted_audio, residual_audio)
         """
+        import torchaudio
+
         if self.model is None:
             self.load()
 
-        # Resample if needed
+        # Resample to model's expected sample rate if needed
         if sample_rate != self.sample_rate:
-            from scipy import signal
-
-            num_samples = int(len(audio) * self.sample_rate / sample_rate)
-            audio = signal.resample(audio, num_samples)
+            audio_tensor = torch.from_numpy(audio).float()
+            if audio_tensor.ndim == 1:
+                audio_tensor = audio_tensor.unsqueeze(0)
+            resampler = torchaudio.transforms.Resample(sample_rate, self.sample_rate)
+            audio_tensor = resampler(audio_tensor)
+            audio_tensor = audio_tensor.squeeze(0)
+            audio = audio_tensor.numpy()
 
         # Convert to mono if stereo
         if len(audio.shape) > 1:
             audio = np.mean(audio, axis=1)
 
+        # Convert to tensor
+        audio_tensor = torch.from_numpy(audio).float()
+        if audio_tensor.ndim == 1:
+            audio_tensor = audio_tensor.unsqueeze(0)  # (1, samples)
+
         # Process in chunks for long audio
         chunk_samples = int(self.chunk_duration * self.sample_rate)
+        device = str(self.device)
 
-        if len(audio) <= chunk_samples:
-            return self._separate_chunk(audio, text_prompt)
+        if audio_tensor.shape[1] <= chunk_samples:
+            # Short audio: process as single batch
+            if progress_callback:
+                progress_callback(50, "Running separation...")
+            extracted, residual = self._separate_with_processor(
+                audio_tensor, text_prompt
+            )
+        else:
+            # Long audio: chunk and process with progress updates
+            audio_1d = audio_tensor.squeeze(0).to(self.device, self._dtype)
+            chunks = torch.split(audio_1d, chunk_samples, dim=-1)
+            total_chunks = len(chunks)
 
-        # Process chunks with memory cleanup between each
-        extracted_chunks = []
-        residual_chunks = []
-        total_chunks = (len(audio) + chunk_samples - 1) // chunk_samples
+            logger.info(f"Processing {total_chunks} chunks ({self.chunk_duration}s each)")
+            log_gpu_memory("before chunked separation")
 
-        logger.info(f"Processing {total_chunks} chunks ({self.chunk_duration}s each)")
-        log_gpu_memory("before chunked separation")
+            out_target = []
+            out_residual = []
 
-        for chunk_idx, i in enumerate(range(0, len(audio), chunk_samples)):
-            chunk = audio[i : i + chunk_samples]
+            for i, chunk in enumerate(chunks):
+                # Update progress (30-80% range for chunk processing)
+                chunk_progress = 30 + int((i / total_chunks) * 50)
+                if progress_callback:
+                    progress_callback(chunk_progress, f"Processing chunk {i+1}/{total_chunks}...")
 
-            # Skip very short final chunks (less than 1 second)
-            if len(chunk) < self.sample_rate:
-                logger.debug(f"Skipping chunk {chunk_idx + 1} (too short)")
-                break
+                # Skip very short final chunks (less than 1 second)
+                if chunk.shape[-1] < self.sample_rate:
+                    logger.debug(f"Skipping chunk {i + 1} (too short)")
+                    continue
 
-            logger.debug(f"Processing chunk {chunk_idx + 1}/{total_chunks}")
-            extracted, residual = self._separate_chunk(chunk, text_prompt)
-            extracted_chunks.append(extracted)
-            residual_chunks.append(residual)
+                logger.debug(f"Processing chunk {i + 1}/{total_chunks}")
 
-        # Concatenate chunks
-        extracted = np.concatenate(extracted_chunks)
-        residual = np.concatenate(residual_chunks)
+                # Use processor to create batch (AudioGhost approach)
+                batch = self.processor(
+                    audios=[chunk.unsqueeze(0)],
+                    descriptions=[text_prompt],
+                ).to(self.device)
+
+                with torch.inference_mode(), torch.cuda.amp.autocast(
+                    enabled=(device == "cuda")
+                ):
+                    result = self.model.separate(
+                        batch,
+                        predict_spans=False,
+                        reranking_candidates=1,
+                    )
+
+                out_target.append(result.target[0].cpu())
+                out_residual.append(result.residual[0].cpu())
+
+                # Clean up after each chunk
+                del batch, result
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+
+            # Concatenate chunks, clamp to valid range
+            extracted = torch.cat(out_target, dim=-1).clamp(-1, 1).float().numpy()
+            residual = torch.cat(out_residual, dim=-1).clamp(-1, 1).float().numpy()
+
+            del out_target, out_residual, chunks, audio_1d
+            cleanup_gpu_memory()
+
+            return extracted, residual
 
         return extracted, residual
 
-    def _separate_chunk(
+    def _separate_with_processor(
         self,
-        audio: np.ndarray,
+        audio_tensor: torch.Tensor,
         text_prompt: str,
     ) -> tuple[np.ndarray, np.ndarray]:
         """
-        Separate a single audio chunk.
+        Separate a single audio batch using the SAMAudioProcessor.
 
-        Uses torch.inference_mode() and autocast for optimal performance.
+        Uses processor to create properly formatted batches (proven AudioGhost approach).
         """
-        # Convert to tensor with appropriate dtype
-        audio_tensor = torch.from_numpy(audio).to(self.device, self._dtype)
-        if audio_tensor.ndim == 1:
-            audio_tensor = audio_tensor.unsqueeze(0).unsqueeze(0)
+        device = str(self.device)
 
-        # Use inference_mode (more efficient than no_grad) + autocast for mixed precision
-        with torch.inference_mode(), torch.cuda.amp.autocast(enabled=(self.device.type == "cuda")):
-            # Run separation with optimized settings
-            output = self.model.separate(
-                audio_tensor,
-                text_prompt,
-                sample_rate=self.sample_rate,
-                predict_spans=False,  # Disable span prediction (saves compute)
-                reranking_candidates=1,  # Minimal reranking (saves compute)
+        # Use processor to create batch
+        batch = self.processor(
+            audios=[audio_tensor.to(self.device, self._dtype)],
+            descriptions=[text_prompt],
+        ).to(self.device)
+
+        with torch.inference_mode(), torch.cuda.amp.autocast(
+            enabled=(device == "cuda")
+        ):
+            result = self.model.separate(
+                batch,
+                predict_spans=False,
+                reranking_candidates=1,
             )
 
-        # Extract results and move to CPU
-        extracted = output["extracted"].float().cpu().numpy().squeeze()
-        residual = output["residual"].float().cpu().numpy().squeeze()
+        # Extract results, clamp to valid range, move to CPU
+        extracted = result.target[0].clamp(-1, 1).float().cpu().numpy()
+        residual = result.residual[0].clamp(-1, 1).float().cpu().numpy()
 
-        # Clean up GPU memory after each chunk
-        del audio_tensor, output
-        if self.device.type == "cuda":
+        # Clean up
+        del batch, result
+        if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
         return extracted, residual
@@ -337,8 +395,6 @@ class SAMAudioWrapper:
         if self.model is not None:
             del self.model
             self.model = None
-
-            import gc
 
             gc.collect()
             if torch.cuda.is_available():

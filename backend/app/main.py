@@ -31,11 +31,39 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     Application lifespan manager.
 
     Handles startup and shutdown events:
-    - Startup: Ensure OpenSearch indices exist, initialize services
+    - Startup: Run database migrations, ensure OpenSearch indices exist, initialize services
     - Shutdown: Cleanup resources, close connections
     """
     # Startup
     logger.info("Starting OpenAudio Backend...")
+    logger.info(f"Authentication: {'ENABLED' if settings.AUTH_ENABLED else 'DISABLED (bypass mode)'}")
+
+    # Run database migrations
+    try:
+        from app.db.migrations import run_migrations
+
+        run_migrations()
+    except Exception as e:
+        logger.error(f"Failed to run database migrations: {e}")
+        raise
+
+    # Create first admin user if none exist (skip when auth disabled)
+    if settings.AUTH_ENABLED:
+        try:
+            from app.db.session import SessionLocal
+            from app.services.auth_service import AuthService
+
+            db = SessionLocal()
+            try:
+                auth_service = AuthService(db)
+                auth_service.create_first_admin()
+            finally:
+                db.close()
+        except Exception as e:
+            logger.warning(f"Failed to create first admin: {e}")
+
+    # Backend no longer pre-loads ML models - all models are loaded in Celery workers
+    # CLAP text embeddings are generated via Celery tasks on the embedding queue
 
     try:
         # Ensure OpenSearch indices exist
@@ -70,7 +98,7 @@ app = FastAPI(
     title="OpenAudio API",
     description="AI-powered audio analysis platform with speaker diarization, "
     "source separation, sound event detection, and audio enhancement.",
-    version="1.0.0",
+    version=settings.APP_VERSION,
     docs_url="/docs" if settings.DEBUG else None,
     redoc_url="/redoc" if settings.DEBUG else None,
     openapi_url="/openapi.json" if settings.DEBUG else None,
@@ -97,7 +125,7 @@ async def health_check() -> dict:
     health_status = {
         "status": "healthy",
         "service": "openaudio-api",
-        "version": "1.0.0",
+        "version": settings.APP_VERSION,
     }
 
     # Check database connection
@@ -156,6 +184,83 @@ async def health_check() -> dict:
     return health_status
 
 
+@app.get("/health/workers", tags=["Health"])
+async def worker_health() -> dict:
+    """
+    Get Celery worker health and queue information.
+
+    Returns which workers are online, their queues, and active task counts.
+    Used by the frontend to show system status indicators.
+    """
+    workers_info = {
+        "workers": [],
+        "queues": {},
+        "total_workers": 0,
+        "gpu_available": False,
+    }
+
+    try:
+        from app.core.celery import celery_app
+
+        # Inspect active workers (short timeout to avoid blocking frontend)
+        inspector = celery_app.control.inspect(timeout=1.0)
+
+        # Get active queues per worker
+        active_queues = inspector.active_queues() or {}
+        active_tasks = inspector.active() or {}
+        reserved_tasks = inspector.reserved() or {}
+        stats = inspector.stats() or {}
+
+        queue_summary = {}
+
+        for worker_name, queues in active_queues.items():
+            queue_names = [q["name"] for q in queues]
+            active_count = len(active_tasks.get(worker_name, []))
+            reserved_count = len(reserved_tasks.get(worker_name, []))
+            worker_stats = stats.get(worker_name, {})
+
+            # Check if this worker has GPU capabilities
+            has_gpu = any(q in ("gpu", "sam", "embedding") for q in queue_names)
+            if has_gpu:
+                workers_info["gpu_available"] = True
+
+            workers_info["workers"].append({
+                "name": worker_name,
+                "queues": queue_names,
+                "active_tasks": active_count,
+                "reserved_tasks": reserved_count,
+                "concurrency": worker_stats.get("pool", {}).get("max-concurrency", 0),
+                "has_gpu": has_gpu,
+                "status": "online",
+            })
+
+            for q in queue_names:
+                if q not in queue_summary:
+                    queue_summary[q] = {"workers": 0, "active": 0, "reserved": 0}
+                queue_summary[q]["workers"] += 1
+                queue_summary[q]["active"] += active_count
+                queue_summary[q]["reserved"] += reserved_count
+
+        workers_info["queues"] = queue_summary
+        workers_info["total_workers"] = len(active_queues)
+
+    except Exception as e:
+        logger.warning(f"Failed to inspect Celery workers: {e}")
+        workers_info["error"] = str(e)
+
+    return workers_info
+
+
+@app.get("/health/models", tags=["Health"])
+async def model_health() -> dict:
+    """Check which models are available and loadable."""
+    try:
+        from app.ml.registry import model_registry
+        return model_registry.get_stats()
+    except Exception as e:
+        return {"error": str(e)}
+
+
 @app.get("/", tags=["Root"])
 async def root() -> dict:
     """
@@ -165,7 +270,7 @@ async def root() -> dict:
     """
     return {
         "name": "OpenAudio API",
-        "version": "1.0.0",
+        "version": settings.APP_VERSION,
         "description": "AI-powered audio analysis platform",
         "docs": "/docs" if settings.DEBUG else "Documentation disabled in production",
     }

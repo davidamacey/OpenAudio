@@ -30,6 +30,7 @@ class DiarizationResponse(BaseModel):
 class EventDetectionRequest(BaseModel):
     """Schema for event detection request."""
 
+    model: str = Field("yamnet", description="Detection model: yamnet, beats, or ast")
     confidence_threshold: float = Field(0.3, ge=0.0, le=1.0)
     use_clap: bool = False
     custom_categories: list[str] | None = None
@@ -108,5 +109,37 @@ class SpeakerClusteringResponse(BaseModel):
     """Schema for speaker clustering response."""
 
     task_id: UUID
+    status: str
+    message: str
+
+
+class EmotionDetectionRequest(BaseModel):
+    """Schema for emotion detection request."""
+
+    use_diarization: bool = True
+
+
+class EmotionDetectionResponse(BaseModel):
+    """Schema for emotion detection response."""
+
+    task_id: UUID
+    file_id: UUID
+    status: str
+    message: str
+
+
+class VadRequest(BaseModel):
+    """Schema for VAD request."""
+
+    threshold: float = Field(0.5, ge=0.0, le=1.0)
+    min_speech_duration_ms: int = Field(250, ge=50, le=2000)
+    min_silence_duration_ms: int = Field(100, ge=50, le=2000)
+
+
+class VadResponse(BaseModel):
+    """Schema for VAD response."""
+
+    task_id: UUID
+    file_id: UUID
     status: str
     message: str

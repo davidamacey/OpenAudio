@@ -256,25 +256,38 @@ class MinioService:
         """
         Get a presigned URL for downloading.
 
+        Generates a presigned URL signed against the internal MinIO hostname,
+        then returns a relative path through the frontend's /minio proxy.
+        The proxy sets Host: minio:9000, so the signature matches and
+        the URL works from any client (localhost, LAN, etc.).
+
         Args:
             bucket: Bucket name
             object_name: Object name
             expires: URL expiration in seconds
 
         Returns:
-            Presigned URL
+            Relative presigned URL like /minio/bucket/object?X-Amz-...
         """
         if not self.client:
             raise RuntimeError("MinIO client not initialized")
 
         from datetime import timedelta
+        from urllib.parse import urlparse
 
         url = self.client.presigned_get_object(
             bucket,
             object_name,
             expires=timedelta(seconds=expires),
         )
-        return url
+
+        # Return relative URL through frontend /minio proxy.
+        # The proxy strips /minio prefix and sets Host: minio:9000,
+        # so the signature (signed against minio:9000) remains valid.
+        parsed = urlparse(url)
+        if parsed.query:
+            return f"/minio{parsed.path}?{parsed.query}"
+        return f"/minio{parsed.path}"
 
     def list_objects(
         self,

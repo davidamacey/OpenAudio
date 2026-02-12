@@ -15,10 +15,14 @@ from app.db.base import Base
 if TYPE_CHECKING:
     from app.db.models.audio_metrics import AudioMetrics
     from app.db.models.collection import Collection
+    from app.db.models.emotion_segment import EmotionSegment
+    from app.db.models.overlap_region import OverlapRegion
+    from app.db.models.separation_result import SeparationResult
     from app.db.models.sound_event import SoundEvent
     from app.db.models.speaker import Speaker
     from app.db.models.speaker_segment import SpeakerSegment
     from app.db.models.task import Task
+    from app.db.models.vad_segment import VadSegment
 
 
 class AudioFile(Base):
@@ -36,7 +40,7 @@ class AudioFile(Base):
         channels: Number of audio channels
         bit_depth: Audio bit depth
         collection_id: Optional parent collection
-        metadata: Additional metadata as JSON
+        file_metadata: Additional metadata as JSON
     """
 
     __tablename__ = "audio_files"
@@ -47,6 +51,7 @@ class AudioFile(Base):
     storage_path = Column(String(512), nullable=False)
     file_size = Column(BigInteger, nullable=False)
     file_format = Column(String(20), nullable=False)
+    file_hash = Column(String(64), nullable=True, index=True)  # SHA-256 hash for duplicate detection
 
     # Audio properties
     duration = Column(Float, nullable=True)
@@ -55,7 +60,7 @@ class AudioFile(Base):
     bit_depth = Column(Integer, nullable=True)
 
     # Additional data
-    metadata = Column(JSONB, nullable=True, default=dict)
+    file_metadata = Column(JSONB, nullable=True, default=dict)
 
     # Foreign keys
     collection_id = Column(
@@ -101,6 +106,34 @@ class AudioFile(Base):
 
     tasks: Mapped[list["Task"]] = relationship(
         "Task",
+        back_populates="file",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+    overlap_regions: Mapped[list["OverlapRegion"]] = relationship(
+        "OverlapRegion",
+        back_populates="file",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+    separation_results: Mapped[list["SeparationResult"]] = relationship(
+        "SeparationResult",
+        back_populates="file",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+    vad_segments: Mapped[list["VadSegment"]] = relationship(
+        "VadSegment",
+        back_populates="file",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+    emotion_segments: Mapped[list["EmotionSegment"]] = relationship(
+        "EmotionSegment",
         back_populates="file",
         cascade="all, delete-orphan",
         lazy="selectin",

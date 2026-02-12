@@ -1,7 +1,8 @@
 """
 CLAP Zero-Shot Audio Classification
 
-LAION CLAP model for zero-shot audio classification and embedding.
+HuggingFace Transformers CLAP model for zero-shot audio classification and embedding.
+Uses laion/larger_clap_music_and_speech (numpy 2.x compatible).
 """
 
 import logging
@@ -10,23 +11,25 @@ import numpy as np
 import torch
 
 from app.core.constants import CLAP_DEFAULT_CATEGORIES
+from app.ml.utils import get_device
 
 logger = logging.getLogger(__name__)
 
+CLAP_MODEL_ID = "laion/larger_clap_music_and_speech"
 
-def get_device() -> torch.device:
-    """Get the best available device."""
-    if torch.cuda.is_available():
-        return torch.device("cuda")
-    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-        return torch.device("mps")
-    else:
-        return torch.device("cpu")
+
+def _extract_features(raw_output):
+    """Extract tensor from model output, handling both raw tensor and BaseModelOutputWithPooling."""
+    if hasattr(raw_output, 'pooler_output'):
+        return raw_output.pooler_output
+    if hasattr(raw_output, 'last_hidden_state'):
+        return raw_output.last_hidden_state[:, 0, :]
+    return raw_output
 
 
 class CLAPWrapper:
     """
-    Wrapper for CLAP audio-text model.
+    Wrapper for CLAP audio-text model using HuggingFace Transformers.
 
     Provides zero-shot audio classification and embedding extraction.
     """
@@ -34,27 +37,52 @@ class CLAPWrapper:
     def __init__(self):
         """Initialize CLAP wrapper."""
         self.model = None
+        self.processor = None
         self.device = get_device()
         self.sample_rate = 48000  # CLAP uses 48kHz
 
     def load(self):
         """Load the CLAP model."""
         try:
-            import laion_clap
+            from transformers import ClapModel, ClapProcessor
 
-            logger.info("Loading CLAP model")
+            logger.info(f"Loading CLAP model: {CLAP_MODEL_ID}")
 
-            self.model = laion_clap.CLAP_Module(enable_fusion=False, device=self.device)
-            self.model.load_ckpt()  # Loads default checkpoint
+            self.processor = ClapProcessor.from_pretrained(CLAP_MODEL_ID)
+            self.model = ClapModel.from_pretrained(CLAP_MODEL_ID).to(self.device)
+            self.model.eval()
 
             logger.info(f"CLAP loaded on {self.device}")
 
-        except ImportError:
-            logger.error("laion-clap package not installed")
-            raise
         except Exception as e:
             logger.error(f"Failed to load CLAP: {e}")
             raise
+
+    def _ensure_loaded(self):
+        if self.model is None:
+            self.load()
+
+    def _prepare_audio(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
+        """Prepare audio for CLAP: mono, float32, resampled."""
+        # Convert to mono if stereo
+        if len(audio.shape) > 1:
+            audio = np.mean(audio, axis=1)
+
+        audio = audio.astype(np.float32)
+
+        # Resample if needed
+        if sample_rate != self.sample_rate:
+            from scipy import signal
+
+            num_samples = int(len(audio) * self.sample_rate / sample_rate)
+            audio = signal.resample(audio, num_samples)
+
+        # Normalize
+        peak = np.max(np.abs(audio))
+        if peak > 0:
+            audio = audio / peak
+
+        return audio
 
     def classify(
         self,
@@ -73,38 +101,32 @@ class CLAPWrapper:
         Returns:
             List of (category, probability) tuples sorted by probability
         """
-        if self.model is None:
-            self.load()
+        self._ensure_loaded()
 
         if categories is None:
             categories = CLAP_DEFAULT_CATEGORIES
 
-        # Resample if needed
-        if sample_rate != self.sample_rate:
-            from scipy import signal
-
-            num_samples = int(len(audio) * self.sample_rate / sample_rate)
-            audio = signal.resample(audio, num_samples)
-
-        # Convert to mono if stereo
-        if len(audio.shape) > 1:
-            audio = np.mean(audio, axis=1)
-
-        # Normalize
-        audio = audio.astype(np.float32)
-        if np.max(np.abs(audio)) > 0:
-            audio = audio / np.max(np.abs(audio))
+        audio = self._prepare_audio(audio, sample_rate)
 
         # Get embeddings
         with torch.no_grad():
-            audio_embed = self.model.get_audio_embedding_from_data(
-                x=[audio],
-                use_tensor=False,
-            )
-            text_embed = self.model.get_text_embedding(
-                categories,
-                use_tensor=False,
-            )
+            audio_inputs = self.processor(
+                audio=[audio],
+                return_tensors="pt",
+                sampling_rate=self.sample_rate,
+            ).to(self.device)
+            raw_audio = self.model.get_audio_features(**audio_inputs)
+            audio_embed = _extract_features(raw_audio)
+            audio_embed = audio_embed.cpu().numpy()
+
+            text_inputs = self.processor(
+                text=categories,
+                return_tensors="pt",
+                padding=True,
+            ).to(self.device)
+            raw_text = self.model.get_text_features(**text_inputs)
+            text_embed = _extract_features(raw_text)
+            text_embed = text_embed.cpu().numpy()
 
         # Compute similarities
         audio_embed = audio_embed / np.linalg.norm(audio_embed)
@@ -137,33 +159,20 @@ class CLAPWrapper:
         Returns:
             512-dimensional embedding vector
         """
-        if self.model is None:
-            self.load()
+        self._ensure_loaded()
 
-        # Resample if needed
-        if sample_rate != self.sample_rate:
-            from scipy import signal
+        audio = self._prepare_audio(audio, sample_rate)
 
-            num_samples = int(len(audio) * self.sample_rate / sample_rate)
-            audio = signal.resample(audio, num_samples)
-
-        # Convert to mono if stereo
-        if len(audio.shape) > 1:
-            audio = np.mean(audio, axis=1)
-
-        # Normalize
-        audio = audio.astype(np.float32)
-        if np.max(np.abs(audio)) > 0:
-            audio = audio / np.max(np.abs(audio))
-
-        # Get embedding
         with torch.no_grad():
-            embedding = self.model.get_audio_embedding_from_data(
-                x=[audio],
-                use_tensor=False,
-            )
+            inputs = self.processor(
+                audio=[audio],
+                return_tensors="pt",
+                sampling_rate=self.sample_rate,
+            ).to(self.device)
+            raw = self.model.get_audio_features(**inputs)
+            embedding = _extract_features(raw)
 
-        return embedding.flatten()
+        return embedding.cpu().numpy().flatten()
 
     def get_text_embedding(self, text: str) -> np.ndarray:
         """
@@ -175,16 +184,18 @@ class CLAPWrapper:
         Returns:
             512-dimensional embedding vector
         """
-        if self.model is None:
-            self.load()
+        self._ensure_loaded()
 
         with torch.no_grad():
-            embedding = self.model.get_text_embedding(
-                [text],
-                use_tensor=False,
-            )
+            inputs = self.processor(
+                text=[text],
+                return_tensors="pt",
+                padding=True,
+            ).to(self.device)
+            raw = self.model.get_text_features(**inputs)
+            embedding = _extract_features(raw)
 
-        return embedding.flatten()
+        return embedding.cpu().numpy().flatten()
 
     def compute_similarity(
         self,
@@ -226,6 +237,7 @@ class CLAPWrapper:
         threshold: float = 0.5,
         window_size: float = 2.0,
         hop_size: float = 0.5,
+        min_duration: float = 0.0,
     ) -> list[dict]:
         """
         Detect custom sound events using zero-shot classification.
@@ -237,28 +249,19 @@ class CLAPWrapper:
             threshold: Detection threshold
             window_size: Window size in seconds
             hop_size: Hop size in seconds
+            min_duration: Minimum event duration in seconds
 
         Returns:
             List of detected events
         """
-        if self.model is None:
-            self.load()
+        self._ensure_loaded()
 
-        # Convert to mono if stereo
-        if len(audio.shape) > 1:
-            audio = np.mean(audio, axis=1)
-
-        # Resample if needed
-        if sample_rate != self.sample_rate:
-            from scipy import signal
-
-            num_samples = int(len(audio) * self.sample_rate / sample_rate)
-            audio = signal.resample(audio, num_samples)
-            sample_rate = self.sample_rate
+        audio = self._prepare_audio(audio, sample_rate)
+        effective_sr = self.sample_rate
 
         # Process in windows
-        window_samples = int(window_size * sample_rate)
-        hop_samples = int(hop_size * sample_rate)
+        window_samples = int(window_size * effective_sr)
+        hop_samples = int(hop_size * effective_sr)
 
         events = []
         current_events: dict[str, dict] = {}
@@ -267,11 +270,11 @@ class CLAPWrapper:
             end_sample = start_sample + window_samples
             window = audio[start_sample:end_sample]
 
-            start_time = start_sample / sample_rate
-            end_time = end_sample / sample_rate
+            start_time = start_sample / effective_sr
+            end_time = end_sample / effective_sr
 
             # Classify window
-            results = self.classify(window, categories, sample_rate)
+            results = self.classify(window, categories, effective_sr)
 
             detected = set()
             for category, prob in results:
@@ -316,6 +319,10 @@ class CLAPWrapper:
                 }
             )
 
+        # Filter by minimum duration
+        if min_duration > 0:
+            events = [e for e in events if e["end"] - e["start"] >= min_duration]
+
         events.sort(key=lambda x: x["start"])
         logger.info(f"Detected {len(events)} custom events")
 
@@ -325,7 +332,9 @@ class CLAPWrapper:
         """Unload the model."""
         if self.model is not None:
             del self.model
+            del self.processor
             self.model = None
+            self.processor = None
 
             import gc
 

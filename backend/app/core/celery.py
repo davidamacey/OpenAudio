@@ -13,6 +13,17 @@ celery_app = Celery(
     "openaudio",
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_RESULT_BACKEND,
+    include=[
+        "workers.gpu_tasks",
+        "workers.cpu_tasks",
+        "workers.sam_tasks",
+        "workers.enhance_tasks",
+        "workers.embedding_tasks",
+        "workers.export_tasks",
+        "workers.download_tasks",
+        "workers.nlp_tasks",
+        "workers.utility_tasks",
+    ],
 )
 
 # Celery configuration
@@ -37,13 +48,20 @@ celery_app.conf.update(
     result_extended=True,
     # Task routing
     task_routes={
-        # GPU-intensive tasks
+        # GPU-intensive tasks (PyTorch)
         "workers.gpu_tasks.diarize_audio": {"queue": "gpu"},
         "workers.gpu_tasks.separate_sources": {"queue": "gpu"},
-        "workers.gpu_tasks.detect_sound_events": {"queue": "gpu"},
-        "workers.gpu_tasks.enhance_audio": {"queue": "gpu"},
+        # SAM Audio tasks (dedicated container)
+        "workers.sam_tasks.separate_with_sam": {"queue": "sam"},
+        # Enhancement tasks (dedicated container)
+        "workers.enhance_tasks.enhance_audio": {"queue": "enhance"},
         "workers.gpu_tasks.extract_speaker_embedding": {"queue": "gpu"},
+        # GPU tasks: BEATs, AST, Emotion2Vec+
+        "workers.gpu_tasks.detect_events_beats": {"queue": "gpu"},
+        "workers.gpu_tasks.detect_events_ast": {"queue": "gpu"},
+        "workers.gpu_tasks.detect_emotions": {"queue": "gpu"},
         # CPU-intensive tasks
+        "workers.cpu_tasks.detect_voice_activity": {"queue": "cpu"},
         "workers.cpu_tasks.align_audio": {"queue": "cpu"},
         "workers.cpu_tasks.extract_audio_features": {"queue": "cpu"},
         "workers.cpu_tasks.cluster_speakers": {"queue": "cpu"},
@@ -91,6 +109,14 @@ celery_app.conf.update(
             "exchange": "nlp",
             "routing_key": "nlp",
         },
+        "sam": {
+            "exchange": "sam",
+            "routing_key": "sam",
+        },
+        "enhance": {
+            "exchange": "enhance",
+            "routing_key": "enhance",
+        },
         "utility": {
             "exchange": "utility",
             "routing_key": "utility",
@@ -118,10 +144,40 @@ celery_app.conf.update(
     },
 )
 
-# Auto-discover tasks from workers module
-celery_app.autodiscover_tasks(["workers"])
+# Task modules are explicitly listed in the include parameter above.
+# autodiscover_tasks is not needed since worker modules don't follow
+# the default 'tasks.py' naming convention.
 
 
 def get_celery_app() -> Celery:
     """Get the Celery application instance."""
     return celery_app
+
+
+# ---------------------------------------------------------------------------
+# Automatic model download on worker startup
+# ---------------------------------------------------------------------------
+try:
+    from celery.signals import worker_ready
+
+    @worker_ready.connect
+    def _preload_models(sender=None, **kwargs):  # noqa: ARG001
+        """Download ML models required by this worker's queues on first start."""
+        try:
+            from app.ml.ensure_models import (
+                _parse_queues_from_argv,
+                ensure_models_for_queues,
+            )
+
+            queues = _parse_queues_from_argv()
+            if queues:
+                ensure_models_for_queues(queues)
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "Model pre-download failed (worker will continue)"
+            )
+
+except Exception:
+    pass

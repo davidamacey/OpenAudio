@@ -37,7 +37,11 @@ class Settings(BaseSettings):
 
     # CORS
     CORS_ORIGINS: list[str] = Field(
-        default_factory=lambda: ["http://localhost:3000", "http://localhost:8080"]
+        default_factory=lambda: [
+            "http://localhost:5473",
+            "http://localhost:3000",
+            "http://localhost:8080",
+        ]
     )
 
     @field_validator("CORS_ORIGINS", mode="before")
@@ -48,11 +52,19 @@ class Settings(BaseSettings):
         return v
 
     # Database (PostgreSQL)
-    DATABASE_URL: str = "postgresql://openaudio:openaudio@localhost:5432/openaudio"
+    POSTGRES_HOST: str = "localhost"
+    POSTGRES_PORT: int = 5432
+    POSTGRES_USER: str = "postgres"
+    POSTGRES_PASSWORD: str = "openaudio"
+    POSTGRES_DB: str = "openaudio"
     DATABASE_POOL_SIZE: int = 10
     DATABASE_MAX_OVERFLOW: int = 20
     DATABASE_POOL_TIMEOUT: int = 30
     DATABASE_ECHO: bool = False
+
+    @property
+    def DATABASE_URL(self) -> str:
+        return f"postgresql://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
 
     # Redis
     REDIS_HOST: str = "localhost"
@@ -103,13 +115,37 @@ class Settings(BaseSettings):
         return f"redis://{redis_host}:{redis_port}/1"
 
     # MinIO
-    MINIO_ENDPOINT: str = "localhost:9000"
-    MINIO_ACCESS_KEY: str = "minioadmin"
-    MINIO_SECRET_KEY: str = "minioadmin"
+    MINIO_HOST: str = "localhost"
+    MINIO_PORT: int = 9000
+    MINIO_ROOT_USER: str = "minioadmin"
+    MINIO_ROOT_PASSWORD: str = "minioadmin"
     MINIO_SECURE: bool = False
     MINIO_BUCKET_AUDIO: str = "openaudio-audio"
     MINIO_BUCKET_EXPORTS: str = "openaudio-exports"
     MINIO_BUCKET_TEMP: str = "openaudio-temp"
+    MINIO_PUBLIC_URL: str = ""  # Browser-accessible MinIO URL (e.g. http://localhost:5478)
+    MINIO_PUBLISHED_PORT: int = 5478  # Host port for MinIO API access
+
+    @property
+    def MINIO_ENDPOINT(self) -> str:
+        return f"{self.MINIO_HOST}:{self.MINIO_PORT}"
+
+    @property
+    def MINIO_ACCESS_KEY(self) -> str:
+        return self.MINIO_ROOT_USER
+
+    @property
+    def MINIO_SECRET_KEY(self) -> str:
+        return self.MINIO_ROOT_PASSWORD
+
+    @property
+    def MINIO_BROWSER_ENDPOINT(self) -> str:
+        """URL that browsers can use to access MinIO (for presigned URLs)."""
+        if self.MINIO_PUBLIC_URL:
+            return self.MINIO_PUBLIC_URL.rstrip("/")
+        # Default: localhost with published port
+        scheme = "https" if self.MINIO_SECURE else "http"
+        return f"{scheme}://localhost:{self.MINIO_PUBLISHED_PORT}"
 
     # OpenSearch
     OPENSEARCH_HOST: str = "localhost"
@@ -123,12 +159,12 @@ class Settings(BaseSettings):
 
     # HuggingFace
     HF_TOKEN: str | None = None
-    HF_HOME: str = "./checkpoints"
+    HF_HOME: str = "./models"
 
     # Model Cache
-    MODEL_CACHE_DIR: str = "./checkpoints"
-    TORCH_HOME: str = "./checkpoints"
-    TRANSFORMERS_CACHE: str = "./checkpoints"
+    MODEL_CACHE_DIR: str = "./models"
+    TORCH_HOME: str = "./models"
+    TRANSFORMERS_CACHE: str = "./models"
 
     # GPU Settings
     CUDA_VISIBLE_DEVICES: str | None = None
@@ -139,13 +175,23 @@ class Settings(BaseSettings):
     # File Storage
     UPLOAD_DIR: str = "./uploads"
     OUTPUT_DIR: str = "./outputs"
-    MAX_UPLOAD_SIZE_MB: int = 500
+    MAX_UPLOAD_SIZE_MB: int = 2048
     ALLOWED_AUDIO_EXTENSIONS: list[str] = Field(
         default_factory=lambda: [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".wma"]
     )
     ALLOWED_VIDEO_EXTENSIONS: list[str] = Field(
         default_factory=lambda: [".mp4", ".mkv", ".avi", ".mov", ".webm"]
     )
+
+    # Auto-Processing on Upload (hardcoded backend behavior)
+    # These are product features, not user preferences
+    AUTO_PROCESS_ON_UPLOAD: bool = True
+    AUTO_EXTRACT_CLAP_EMBEDDINGS: bool = True  # Required for SAM Audio text search
+    AUTO_DETECT_EVENTS: bool = True
+    AUTO_EVENT_DETECTION_MODEL: str = "yamnet"  # beats, yamnet, or ast
+    AUTO_DIARIZATION: bool = True
+    AUTO_EMOTION_DETECTION: bool = True
+    AUTO_VAD: bool = True  # Fast CPU-only processing
 
     # Audio Processing
     AUDIO_SAMPLE_RATE: int = 16000
@@ -168,8 +214,21 @@ class Settings(BaseSettings):
     # Sound Event Detection
     YAMNET_CONFIDENCE_THRESHOLD: float = 0.3
     CLAP_SIMILARITY_THRESHOLD: float = 0.5
+    CLAP_CHECKPOINT_PATH: str | None = None
     EVENT_MIN_DURATION: float = 0.1
     EVENT_MERGE_THRESHOLD: float = 0.3
+
+    # BEATs Model
+    BEATS_MODEL: str = "BEATs_iter3_plus_AS2M"
+
+    # AST Model
+    AST_MODEL: str = "MIT/ast-finetuned-audioset-10-10-0.4593"
+
+    # Emotion2Vec+ Model
+    EMOTION2VEC_MODEL: str = "iic/emotion2vec_plus_large"
+
+    # Silero VAD
+    SILERO_VAD_THRESHOLD: float = 0.5
 
     # Source Separation
     DEMUCS_MODEL: str = "htdemucs"
@@ -194,6 +253,35 @@ class Settings(BaseSettings):
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_REQUESTS_PER_MINUTE: int = 60
     RATE_LIMIT_BURST: int = 10
+
+    # Authentication
+    AUTH_ENABLED: bool = False
+
+    # JWT Authentication
+    JWT_SECRET_KEY: str = "CHANGE_ME_auto_generated_on_install"
+    JWT_ALGORITHM: str = "HS256"
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # Account Lockout (FedRAMP AC-7)
+    ACCOUNT_LOCKOUT_THRESHOLD: int = 5
+    ACCOUNT_LOCKOUT_DURATIONS: list[int] = Field(
+        default_factory=lambda: [15, 30, 60, 1440]  # Progressive: 15m, 30m, 1h, 24h
+    )
+
+    # Password Policy (FedRAMP IA-5)
+    PASSWORD_MIN_LENGTH: int = 12
+    PASSWORD_REQUIRE_UPPERCASE: bool = True
+    PASSWORD_REQUIRE_LOWERCASE: bool = True
+    PASSWORD_REQUIRE_DIGIT: bool = True
+    PASSWORD_REQUIRE_SPECIAL: bool = True
+
+    # First Admin Auto-Create
+    DEFAULT_ADMIN_EMAIL: str = "admin@openaudio.local"
+    DEFAULT_ADMIN_PASSWORD: str = "OpenAudio@2025!"  # Default dev password
+
+    # API Key Encryption
+    ENCRYPTION_KEY: str = "CHANGE_ME_auto_generated_on_install"
 
     # Plugin API (OpenTranscribe integration)
     PLUGIN_API_KEY: str | None = None

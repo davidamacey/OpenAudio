@@ -23,70 +23,48 @@ services:
     image: openaudio/openaudio-backend:latest
     pull_policy: never
     environment:
-      # Offline mode for HuggingFace (prevents network calls)
       - HF_HUB_OFFLINE=1
       - LOG_LEVEL=INFO
 
-  celery-worker:
-    image: openaudio/openaudio-backend:latest
+  celery-torch-worker:
+    image: openaudio/openaudio-torch:latest
     pull_policy: never
     volumes:
-      # Offline: Use absolute paths for airgapped systems
-      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/huggingface:/home/appuser/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/torch:/home/appuser/.cache/torch
-      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/sentence-transformers:/home/appuser/.cache/sentence-transformers
+      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/huggingface:/home/openaudio/.cache/huggingface
+      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/torch:/home/openaudio/.cache/torch
+      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/sentence-transformers:/home/openaudio/.cache/sentence-transformers
     environment:
-      # Offline mode for HuggingFace (prevents network calls)
       - HF_HUB_OFFLINE=1
       - LOG_LEVEL=INFO
 
-  celery-download-worker:
-    image: openaudio/openaudio-backend:latest
+  celery-sam-worker:
+    image: openaudio/openaudio-sam:latest
     pull_policy: never
     volumes:
-      # Offline: Use absolute paths for airgapped systems
-      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/huggingface:/home/appuser/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/torch:/home/appuser/.cache/torch
+      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/huggingface:/home/openaudio/.cache/huggingface
+      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/torch:/home/openaudio/.cache/torch
     environment:
-      # Offline mode for HuggingFace (prevents network calls)
+      - HF_HUB_OFFLINE=1
+      - LOG_LEVEL=INFO
+
+  celery-enhance-worker:
+    image: openaudio/openaudio-enhance:latest
+    pull_policy: never
+    environment:
       - HF_HUB_OFFLINE=1
       - LOG_LEVEL=INFO
 
   celery-cpu-worker:
     image: openaudio/openaudio-backend:latest
     pull_policy: never
-    # No volumes needed for CPU worker
     environment:
-      # Offline mode for HuggingFace (prevents network calls)
-      - HF_HUB_OFFLINE=1
-      - LOG_LEVEL=INFO
-
-  celery-nlp-worker:
-    image: openaudio/openaudio-backend:latest
-    pull_policy: never
-    # No volumes needed for NLP worker
-    environment:
-      # Offline mode for HuggingFace (prevents network calls)
-      - HF_HUB_OFFLINE=1
-      - LOG_LEVEL=INFO
-
-  celery-embedding-worker:
-    image: openaudio/openaudio-backend:latest
-    pull_policy: never
-    volumes:
-      # Offline: sentence-transformers model must be pre-cached
-      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/sentence-transformers:/home/appuser/.cache/sentence-transformers
-    environment:
-      # Offline mode for HuggingFace (prevents network calls)
       - HF_HUB_OFFLINE=1
       - LOG_LEVEL=INFO
 
   celery-beat:
     image: openaudio/openaudio-backend:latest
     pull_policy: never
-    # No volumes needed - scheduler state lives in container only
     environment:
-      # Offline mode for HuggingFace (prevents network calls)
       - HF_HUB_OFFLINE=1
       - LOG_LEVEL=INFO
 
@@ -94,7 +72,7 @@ services:
     image: openaudio/openaudio-frontend:latest
     pull_policy: never
     ports:
-      - "${FRONTEND_PORT:-5473}:8080"  # Production NGINX port
+      - "${FRONTEND_PORT:-5473}:8080"
     environment:
       - NODE_ENV=production
     healthcheck:
@@ -108,8 +86,7 @@ services:
     image: openaudio/openaudio-backend:latest
     pull_policy: never
     ports:
-      - "${FLOWER_PORT:-5475}:5555"  # Flower web UI
+      - "${FLOWER_PORT:-5475}:5555"
     environment:
-      # Offline mode for HuggingFace (prevents network calls)
       - HF_HUB_OFFLINE=1
       - LOG_LEVEL=INFO

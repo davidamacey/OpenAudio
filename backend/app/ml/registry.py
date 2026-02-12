@@ -10,7 +10,13 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
-import torch
+try:
+    import torch
+
+    HAS_TORCH = True
+except ImportError:
+    torch = None  # type: ignore[assignment]
+    HAS_TORCH = False
 
 from app.core.config import settings
 
@@ -64,8 +70,10 @@ class ModelRegistry:
         self._max_vram = max_vram_mb
         self._device = self._get_device()
 
-    def _get_device(self) -> torch.device:
+    def _get_device(self) -> Any:
         """Get the best available device."""
+        if not HAS_TORCH:
+            return "cpu"
         if torch.cuda.is_available():
             return torch.device("cuda")
         elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
@@ -75,6 +83,8 @@ class ModelRegistry:
 
     def _get_available_vram(self) -> int:
         """Get available VRAM in MB."""
+        if not HAS_TORCH:
+            return float("inf")
         if self._device.type != "cuda":
             return float("inf")
 
@@ -89,6 +99,8 @@ class ModelRegistry:
         if self._max_vram:
             return self._max_vram
 
+        if not HAS_TORCH:
+            return float("inf")
         if self._device.type != "cuda":
             return float("inf")
 
@@ -203,7 +215,7 @@ class ModelRegistry:
             del info.instance
             info.instance = None
             gc.collect()
-            if torch.cuda.is_available():
+            if HAS_TORCH and torch.cuda.is_available():
                 torch.cuda.empty_cache()
             logger.info(f"Unloaded model: {name}")
 
@@ -312,15 +324,52 @@ def _load_sam_audio_base():
     return wrapper
 
 
-# Register all models with estimated VRAM usage
-# VRAM estimates are for lite/optimized modes where applicable
-model_registry.register("pyannote", _load_pyannote, vram_mb=2000, priority=10)
-model_registry.register("wespeaker", _load_wespeaker, vram_mb=500, priority=9)
-model_registry.register("yamnet", _load_yamnet, vram_mb=100, priority=5)
-model_registry.register("demucs", _load_demucs, vram_mb=4000, priority=3)
-model_registry.register("clap", _load_clap, vram_mb=1500, priority=4)
-model_registry.register("deepfilter", _load_deepfilter, vram_mb=500, priority=6)
+def _load_beats():
+    """Load BEATs model."""
+    from app.ml.models.beats import load_beats
 
-# SAM Audio with lite mode optimization (11GB -> 4-5GB VRAM)
-model_registry.register("sam_audio_small", _load_sam_audio_small, vram_mb=3500, priority=2)
-model_registry.register("sam_audio_base", _load_sam_audio_base, vram_mb=5000, priority=1)
+    return load_beats()
+
+
+def _load_ast():
+    """Load AST model."""
+    from app.ml.models.ast_model import load_ast
+
+    return load_ast()
+
+
+def _load_emotion2vec():
+    """Load Emotion2Vec+ model."""
+    from app.ml.models.emotion2vec import load_emotion2vec
+
+    return load_emotion2vec()
+
+
+def _load_silero_vad():
+    """Load Silero VAD model."""
+    from app.ml.models.silero_vad import load_silero_vad
+
+    return load_silero_vad()
+
+
+# Register all models with estimated VRAM usage (only when PyTorch available)
+# VRAM estimates are for lite/optimized modes where applicable
+if HAS_TORCH:
+    model_registry.register("pyannote", _load_pyannote, vram_mb=2000, priority=10)
+    model_registry.register("wespeaker", _load_wespeaker, vram_mb=500, priority=9)
+    model_registry.register("yamnet", _load_yamnet, vram_mb=100, priority=5)
+    model_registry.register("demucs", _load_demucs, vram_mb=4000, priority=3)
+    model_registry.register("clap", _load_clap, vram_mb=1500, priority=4)
+    model_registry.register("deepfilter", _load_deepfilter, vram_mb=500, priority=6)
+
+    # SAM Audio with lite mode optimization (11GB -> 4-5GB VRAM)
+    model_registry.register("sam_audio_small", _load_sam_audio_small, vram_mb=3500, priority=2)
+    model_registry.register("sam_audio_base", _load_sam_audio_base, vram_mb=5000, priority=1)
+
+    # New models
+    model_registry.register("beats", _load_beats, vram_mb=400, priority=5)
+    model_registry.register("ast", _load_ast, vram_mb=1000, priority=5)
+    model_registry.register("emotion2vec", _load_emotion2vec, vram_mb=1000, priority=4)
+
+# Silero VAD: ONNX-based, CPU-only, no torch needed
+model_registry.register("silero_vad", _load_silero_vad, vram_mb=0, priority=7)

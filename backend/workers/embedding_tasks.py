@@ -368,3 +368,29 @@ def compute_similarity(
         logger.error(f"Similarity computation failed: {e}")
         update_task_status(task_id, TaskStatus.FAILED, error=str(e))
         raise
+
+
+@shared_task(queue="embedding")
+def get_clap_text_embedding(text: str) -> list[float]:
+    """
+    Generate CLAP text embedding for semantic audio search.
+
+    This task runs on the embedding worker where CLAP model is loaded.
+    Used by the search API to convert text queries to embeddings for
+    vector similarity search against audio embeddings in OpenSearch.
+
+    Args:
+        text: Text query to embed
+
+    Returns:
+        512-dimensional CLAP text embedding as a list
+    """
+    from app.ml.registry import model_registry
+
+    try:
+        clap = model_registry.get("clap")
+        embedding = clap.get_text_embedding(text)
+        return embedding.tolist()
+    except Exception as e:
+        logger.error(f"CLAP text embedding failed: {e}")
+        raise
