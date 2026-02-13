@@ -6,6 +6,7 @@ File upload and management operations.
 
 import logging
 import os
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import aiofiles
@@ -25,6 +26,216 @@ from app.schemas.file import (
 from app.services.minio_service import minio_service
 
 logger = logging.getLogger(__name__)
+
+
+def _extract_recording_timestamp(file_path: str, file_ext: str) -> dict | None:
+    """
+    Extract recording timestamp from audio file metadata.
+
+    Tries multiple sources in priority order:
+    1. WAV BWF bext chunk (origination_date + origination_time)
+    2. MP3 ID3 TDRC (recording time) tag
+    3. FLAC/OGG Vorbis comment DATE field
+    4. Filesystem modification time as fallback
+
+    Returns dict with recording_started_at (ISO string) and source field,
+    or None if no timestamp could be determined.
+    """
+    recording_time = None
+    source = None
+    ext = file_ext.lower().lstrip(".")
+
+    # Try mutagen for embedded metadata
+    try:
+        import mutagen
+        from mutagen.id3 import ID3
+
+        if ext == "wav":
+            # WAV files: try BWF bext chunk via mutagen
+            try:
+                from mutagen.wave import WAVE
+
+                wav = WAVE(file_path)
+                # Check for ID3 tags in WAV (some recorders embed these)
+                if wav.tags:
+                    tdrc = wav.tags.get("TDRC")
+                    if tdrc:
+                        recording_time = _parse_id3_timestamp(str(tdrc))
+                        source = "wav_id3_tdrc"
+            except Exception as e:
+                logger.debug(f"Could not read WAV ID3 tags: {e}")
+
+            # Also try parsing BWF bext chunk directly (mutagen doesn't expose it)
+            if recording_time is None:
+                bwf_time = _parse_bwf_bext(file_path)
+                if bwf_time:
+                    recording_time = bwf_time
+                    source = "wav_bwf_bext"
+
+        elif ext == "mp3":
+            try:
+                tags = ID3(file_path)
+                # TDRC = Recording time (ID3v2.4)
+                tdrc = tags.get("TDRC")
+                if tdrc:
+                    recording_time = _parse_id3_timestamp(str(tdrc))
+                    source = "mp3_id3_tdrc"
+                # Fallback: TDOR = Original release time
+                if recording_time is None:
+                    tdor = tags.get("TDOR")
+                    if tdor:
+                        recording_time = _parse_id3_timestamp(str(tdor))
+                        source = "mp3_id3_tdor"
+            except Exception as e:
+                logger.debug(f"Could not read MP3 ID3 tags: {e}")
+
+        elif ext in ("flac", "ogg", "opus"):
+            try:
+                audio = mutagen.File(file_path)
+                if audio and audio.tags:
+                    # Vorbis comments use DATE field
+                    date_val = audio.tags.get("DATE") or audio.tags.get("date")
+                    if date_val:
+                        date_str = date_val[0] if isinstance(date_val, list) else str(date_val)
+                        recording_time = _parse_date_string(date_str)
+                        source = f"{ext}_vorbis_date"
+            except Exception as e:
+                logger.debug(f"Could not read {ext} Vorbis tags: {e}")
+
+        elif ext in ("m4a", "aac", "mp4"):
+            try:
+                audio = mutagen.File(file_path)
+                if audio and audio.tags:
+                    # MP4 uses ©day atom
+                    date_val = audio.tags.get("©day")
+                    if date_val:
+                        date_str = date_val[0] if isinstance(date_val, list) else str(date_val)
+                        recording_time = _parse_date_string(date_str)
+                        source = "mp4_day"
+            except Exception as e:
+                logger.debug(f"Could not read MP4 tags: {e}")
+
+    except ImportError:
+        logger.debug("mutagen not installed, skipping embedded metadata extraction")
+    except Exception as e:
+        logger.debug(f"Failed to extract metadata with mutagen: {e}")
+
+    # Fallback: filesystem modification time
+    if recording_time is None:
+        try:
+            mtime = os.path.getmtime(file_path)
+            recording_time = datetime.fromtimestamp(mtime, tz=UTC)
+            source = "filesystem_mtime"
+        except Exception as e:
+            logger.debug(f"Could not read filesystem mtime: {e}")
+            return None
+
+    if recording_time:
+        return {
+            "recording_started_at": recording_time.isoformat(),
+            "recording_timestamp_source": source,
+        }
+    return None
+
+
+def _parse_bwf_bext(file_path: str) -> datetime | None:
+    """Parse BWF bext chunk from a WAV file for origination date/time."""
+    import struct
+
+    try:
+        with open(file_path, "rb") as f:
+            # Verify RIFF header
+            riff = f.read(4)
+            if riff != b"RIFF":
+                return None
+            f.read(4)  # file size
+            wave = f.read(4)
+            if wave != b"WAVE":
+                return None
+
+            # Scan chunks for bext
+            while True:
+                chunk_id = f.read(4)
+                if len(chunk_id) < 4:
+                    break
+                chunk_size_raw = f.read(4)
+                if len(chunk_size_raw) < 4:
+                    break
+                chunk_size = struct.unpack("<I", chunk_size_raw)[0]
+
+                if chunk_id == b"bext":
+                    # BWF bext chunk layout:
+                    # 256 bytes: Description
+                    # 32 bytes: Originator
+                    # 32 bytes: OriginatorReference
+                    # 10 bytes: OriginationDate (YYYY-MM-DD or YYYY:MM:DD)
+                    # 8 bytes: OriginationTime (HH:MM:SS or HH-MM-SS)
+                    # 8 bytes: TimeReference (uint64 sample count since midnight)
+                    data = f.read(min(chunk_size, 346))
+                    if len(data) >= 338:
+                        date_str = data[256:266].decode("ascii", errors="replace").strip("\x00 ")
+                        time_str = data[266:274].decode("ascii", errors="replace").strip("\x00 ")
+
+                        if date_str and len(date_str) >= 10:
+                            # Normalize separators
+                            date_str = date_str.replace(":", "-").replace("/", "-")
+                            time_str = time_str.replace("-", ":") if time_str else "00:00:00"
+                            try:
+                                dt = datetime.strptime(
+                                    f"{date_str} {time_str}", "%Y-%m-%d %H:%M:%S"
+                                )
+                                return dt.replace(tzinfo=UTC)
+                            except ValueError:
+                                pass
+                    break
+                else:
+                    # Skip this chunk (pad to even size)
+                    f.seek(chunk_size + (chunk_size % 2), 1)
+    except Exception as e:
+        logger.debug(f"Could not parse BWF bext chunk: {e}")
+    return None
+
+
+def _parse_id3_timestamp(ts_str: str) -> datetime | None:
+    """Parse an ID3 timestamp string into a datetime."""
+    # ID3v2.4 TDRC can be: YYYY, YYYY-MM, YYYY-MM-DD, YYYY-MM-DDTHH:MM:SS, etc.
+    ts_str = ts_str.strip()
+    formats = [
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d",
+        "%Y-%m",
+        "%Y",
+    ]
+    for fmt in formats:
+        try:
+            dt = datetime.strptime(ts_str, fmt)
+            return dt.replace(tzinfo=UTC)
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_date_string(date_str: str) -> datetime | None:
+    """Parse a generic date string from Vorbis/MP4 tags."""
+    date_str = date_str.strip()
+    formats = [
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d",
+        "%Y/%m/%d",
+        "%Y",
+    ]
+    for fmt in formats:
+        try:
+            dt = datetime.strptime(date_str, fmt)
+            return dt.replace(tzinfo=UTC)
+        except ValueError:
+            continue
+    return None
+
 
 router = APIRouter()
 
@@ -205,6 +416,9 @@ async def upload_file(
             # May fail for video files, that's ok
             logger.debug(f"Could not extract audio metadata: {e}")
 
+        # Extract recording timestamp from audio metadata
+        file_metadata = _extract_recording_timestamp(temp_path, file_ext)
+
         # Create database record with imohash
         audio_file = AudioFile(
             id=upload_file_id,
@@ -218,6 +432,7 @@ async def upload_file(
             channels=channels,
             collection_id=collection_id,
             file_hash=computed_hash,
+            file_metadata=file_metadata if file_metadata else None,
         )
         db.add(audio_file)
         db.commit()

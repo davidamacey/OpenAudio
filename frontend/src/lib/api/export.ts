@@ -167,6 +167,30 @@ export function downloadExport(taskId: string, filename?: string): void {
   }
 }
 
+/**
+ * Export a time region from multiple audio files.
+ * Backend: POST /export/multi-region
+ */
+export async function exportMultiRegion(
+  fileIds: string[],
+  options: {
+    startTime: number;
+    endTime: number;
+    format?: ExportFormat;
+    mode?: "separate" | "mix";
+    sampleRate?: number;
+  },
+): Promise<ExportResponse> {
+  return post<ExportResponse>("/export/multi-region", {
+    file_ids: fileIds,
+    start_time: options.startTime,
+    end_time: options.endTime,
+    format: options.format ?? "wav",
+    mode: options.mode ?? "separate",
+    sample_rate: options.sampleRate ?? 44100,
+  });
+}
+
 export function getDefaultExportOptions(
   format: ExportFormat,
 ): Partial<{ sampleRate: number; bitDepth: number; bitrate: number }> {

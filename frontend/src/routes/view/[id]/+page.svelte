@@ -38,6 +38,12 @@
     deleteSeparationResult,
     getEnhancementResults,
     deleteEnhancementResult,
+    startEnhancement,
+    startSeparation,
+    startDiarization,
+    startEventDetection,
+    startVad,
+    startEmotionDetection,
   } from "$lib/api/analysis";
   import { getSpeakerColor } from "$lib/types/speaker";
   import { post } from "$lib/api/client";
@@ -88,6 +94,13 @@
       : 0,
   );
   const fileIds = $derived(collection?.files?.map((f) => f.id) ?? []);
+
+  // In multi-track mode, collapse all timeline rows by default once analysis loads
+  $effect(() => {
+    if (collection.files.length > 1 && hasAnyAnalysis) {
+      timelineStore.collapseAll(["vad", "speakers", "events", "emotion"]);
+    }
+  });
 
   // Search results
   interface SearchMatch {
@@ -266,6 +279,72 @@
   async function handleAnalysisComplete() {
     await refreshCollection();
     toast.success("Analysis complete");
+  }
+
+  async function handleSyncComplete() {
+    await refreshCollection();
+  }
+
+  let separationPromptOpen = $state(false);
+  let separationPromptFileId = $state<string>("");
+  let separationPromptText = $state("");
+
+  async function handleTrackAction(action: string, fileId: string) {
+    switch (action) {
+      case "enhance":
+        try {
+          await startEnhancement(fileId, 0.5);
+          toast.success("Enhancement started", "Processing audio...");
+        } catch (err) {
+          toast.error(
+            "Enhancement failed",
+            err instanceof Error ? err.message : "Unknown error",
+          );
+        }
+        break;
+      case "separate":
+        separationPromptFileId = fileId;
+        separationPromptText = "";
+        separationPromptOpen = true;
+        break;
+      case "analyze":
+        try {
+          await Promise.all([
+            startDiarization(fileId),
+            startEventDetection(fileId),
+            startVad(fileId),
+            startEmotionDetection(fileId),
+          ]);
+          toast.success("Analysis started", "Running full analysis on file...");
+        } catch (err) {
+          toast.error(
+            "Analysis failed",
+            err instanceof Error ? err.message : "Unknown error",
+          );
+        }
+        break;
+      case "export":
+        exportDialogOpen = true;
+        break;
+    }
+  }
+
+  async function handleSeparationSubmit() {
+    if (!separationPromptFileId) return;
+    try {
+      await startSeparation(
+        separationPromptFileId,
+        "sam_audio",
+        separationPromptText || undefined,
+      );
+      toast.success("Separation started", "Processing audio...");
+    } catch (err) {
+      toast.error(
+        "Separation failed",
+        err instanceof Error ? err.message : "Unknown error",
+      );
+    }
+    separationPromptOpen = false;
   }
 
   async function refreshCollection() {
@@ -487,8 +566,14 @@
           <MultiTrackEditor
             {collection}
             {pixelsPerSecond}
+            speakers={collection.speakers}
+            events={collection.events}
+            vadSegments={collection.vadSegments}
+            emotionSegments={collection.emotionSegments}
             onalignmentchange={handleAlignmentChange}
             onzoomchange={(pps) => (pixelsPerSecond = pps)}
+            onsynccomplete={handleSyncComplete}
+            onactionmenu={handleTrackAction}
           >
             {#snippet children()}
               <!-- Analysis Timeline -->
@@ -807,6 +892,7 @@
           <AnalysisPanel
             collectionId={collection.id}
             files={collection.files}
+            speakers={collection.speakers}
             mode={isSingleFile ? "file" : "collection"}
             onAnalysisComplete={handleAnalysisComplete}
           />
@@ -823,11 +909,38 @@
   </Modal>
 {/if}
 
+<!-- Separation Prompt Modal -->
+<Modal bind:open={separationPromptOpen} title="Source Separation" size="md">
+  <div class="space-y-4">
+    <p class="text-sm text-gray-400">
+      Enter a text prompt describing the sound source to isolate (e.g., "vocals", "drums", "background noise").
+      Leave empty for default separation.
+    </p>
+    <input
+      type="text"
+      class="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white text-sm
+             placeholder-gray-500 focus:outline-none focus:border-primary-500"
+      placeholder="e.g. vocals, drums, speech..."
+      bind:value={separationPromptText}
+      onkeydown={(e) => { if (e.key === "Enter") handleSeparationSubmit(); }}
+    />
+    <div class="flex justify-end gap-2">
+      <Button variant="ghost" size="sm" onclick={() => (separationPromptOpen = false)}>
+        Cancel
+      </Button>
+      <Button size="sm" onclick={handleSeparationSubmit}>
+        Start Separation
+      </Button>
+    </div>
+  </div>
+</Modal>
+
 <!-- Export Dialog -->
 <ExportDialog
   bind:open={exportDialogOpen}
   collectionId={collection.id}
   collectionName={collection.name}
+  files={collection.files}
   fileIds={collection.files?.map((f) => f.id) ?? []}
   speakerIds={collection.speakers?.map((s) => s.speakerId) ?? []}
   {hasSpeakers}

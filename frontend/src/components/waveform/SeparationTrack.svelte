@@ -11,6 +11,7 @@
     track: SeparationTrackState;
     pixelsPerSecond?: number;
     offsetSeconds?: number;
+    regionStartSeconds?: number;
     onremove?: () => void;
   }
 
@@ -18,8 +19,12 @@
     track,
     pixelsPerSecond = 100,
     offsetSeconds = 0,
+    regionStartSeconds = 0,
     onremove,
   }: Props = $props();
+
+  // Effective offset includes both the track alignment offset and the region start position
+  const effectiveOffset = $derived(offsetSeconds + regionStartSeconds);
 
   let containerElement: HTMLDivElement;
   let wavesurfer: WaveSurfer | null = null;
@@ -294,7 +299,7 @@
     <!-- Waveform -->
     <div
       class="flex-1 h-full relative"
-      style="height: 64px; padding-left: {offsetSeconds * pixelsPerSecond}px"
+      style="height: 64px; padding-left: {effectiveOffset * pixelsPerSecond}px"
     >
       {#if loadError}
         <div

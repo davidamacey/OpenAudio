@@ -182,6 +182,7 @@ function createSelectionStore() {
     removeTrack,
     toggleTrack,
     selectAllTracks,
+    setTrackIds: selectAllTracks,
     toggleSpeaker,
     clearSpeakers,
     clear,

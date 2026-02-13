@@ -9,6 +9,8 @@
     Heart,
     CheckCircle2,
     AlertCircle,
+    Sparkles,
+    Link,
   } from "lucide-svelte";
   import ModelSelector from "./ModelSelector.svelte";
   import Button from "$components/common/Button.svelte";
@@ -19,33 +21,44 @@
     startEmotionDetection,
     startFullAnalysis,
     startCollectionAnalysis,
+    startEnhancement,
+    startSpeakerClustering,
     type AnalysisOptions,
   } from "$lib/api/analysis";
   import { settingsStore } from "$lib/stores/settings.svelte";
 
-  import type { AudioFile } from "$lib/types/collection";
+  import type { AudioFile, SpeakerData } from "$lib/types/collection";
 
   interface Props {
     collectionId: string;
     files?: AudioFile[];
+    speakers?: SpeakerData[];
     mode?: "file" | "collection";
     onAnalysisComplete?: () => void;
   }
 
-  let { collectionId, files = [], mode = "collection", onAnalysisComplete }: Props = $props();
+  let { collectionId, files = [], speakers = [], mode = "collection", onAnalysisComplete }: Props = $props();
 
   let selectedAnalysis = $state<
-    "diarization" | "events" | "vad" | "emotion" | "full"
+    "diarization" | "events" | "vad" | "emotion" | "enhancement" | "full"
   >("full");
   let selectedModel = $state("");
   let isRunning = $state(false);
+  let isClustering = $state(false);
   let error = $state<string | null>(null);
   let successMessage = $state<string | null>(null);
 
   // Options
   let numSpeakers = $state<number | undefined>(undefined);
+  let clusterThreshold = $state(0.7);
 
   const fileIds = $derived(files.map((f) => f.id));
+
+  // Show "Match Speakers" when collection has 2+ files with speakers
+  const filesWithSpeakers = $derived(
+    new Set(speakers.flatMap((s) => s.segments.map((seg) => seg.fileId))).size,
+  );
+  const canMatchSpeakers = $derived(files.length >= 2 && filesWithSpeakers >= 2);
 
   const analysisTypes = [
     {
@@ -77,6 +90,12 @@
       label: "Emotion Detection",
       icon: Heart,
       description: "Detect emotions in speech",
+    },
+    {
+      id: "enhancement" as const,
+      label: "Enhancement",
+      icon: Sparkles,
+      description: "DeepFilterNet noise reduction",
     },
   ];
 
@@ -112,6 +131,27 @@
         } else {
           const response = await startFullAnalysis(collectionId, options);
           successMessage = `${response.message} (${response.task_ids.length} tasks queued)`;
+        }
+      } else if (selectedAnalysis === "enhancement") {
+        // Enhancement: run on each file individually
+        let taskCount = 0;
+        const errors: string[] = [];
+        const noiseReduction = settingsStore.analysisModels.enhancement.noiseReduction;
+        for (const fileId of fileIds) {
+          try {
+            await startEnhancement(fileId, noiseReduction);
+            taskCount++;
+          } catch (err) {
+            errors.push(
+              `File ${fileId}: ${err instanceof Error ? err.message : "Unknown error"}`,
+            );
+          }
+        }
+        if (errors.length > 0) {
+          error = `${errors.length} file(s) failed: ${errors[0]}`;
+        }
+        if (taskCount > 0) {
+          successMessage = `${taskCount} enhancement task(s) submitted`;
         }
       } else {
         // Individual analysis type across all files in collection
@@ -151,6 +191,23 @@
       return () => clearTimeout(timer);
     }
   });
+
+  async function matchSpeakers() {
+    if (isClustering) return;
+    isClustering = true;
+    error = null;
+    successMessage = null;
+
+    try {
+      await startSpeakerClustering(collectionId, clusterThreshold);
+      successMessage = "Speaker matching started — results will appear when complete";
+      onAnalysisComplete?.();
+    } catch (err) {
+      error = err instanceof Error ? err.message : "Speaker matching failed";
+    } finally {
+      isClustering = false;
+    }
+  }
 </script>
 
 <div class="space-y-6">
@@ -281,4 +338,49 @@
       {/if}
     </Button>
   </div>
+
+  <!-- Match Speakers Across Files -->
+  {#if canMatchSpeakers}
+    <div class="border-t border-gray-700 pt-4 space-y-3">
+      <h3 class="text-sm font-medium text-gray-300 flex items-center gap-2">
+        <Link class="w-4 h-4 text-primary-400" />
+        Match Speakers Across Files
+      </h3>
+      <p class="text-xs text-gray-500">
+        Cluster speaker embeddings to find the same person across different recordings.
+      </p>
+
+      <div>
+        <label class="block text-sm text-gray-400 mb-1" for="clusterThreshold">
+          Matching Threshold
+        </label>
+        <select
+          id="clusterThreshold"
+          bind:value={clusterThreshold}
+          class="input"
+          disabled={isClustering}
+        >
+          <option value={0.55}>Loose (0.55)</option>
+          <option value={0.7}>Normal (0.70)</option>
+          <option value={0.85}>Strict (0.85)</option>
+        </select>
+      </div>
+
+      <Button
+        variant="secondary"
+        onclick={matchSpeakers}
+        class="w-full"
+        disabled={isClustering}
+      >
+        {#snippet icon()}
+          {#if isClustering}
+            <Loader2 class="w-4 h-4 animate-spin" />
+          {:else}
+            <Users class="w-4 h-4" />
+          {/if}
+        {/snippet}
+        {isClustering ? "Matching..." : "Match Speakers"}
+      </Button>
+    </div>
+  {/if}
 </div>

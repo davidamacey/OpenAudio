@@ -8,11 +8,24 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.constants import EXPORT_BIT_DEPTHS, EXPORT_SAMPLE_RATES, ExportFormat, TaskStatus
 from app.db.session import get_db
+
+
+class MultiRegionExportRequest(BaseModel):
+    """Request body for multi-file region export."""
+
+    file_ids: list[UUID]
+    start_time: float
+    end_time: float
+    format: str = "wav"
+    mode: str = "separate"
+    sample_rate: int = 44100
+
 
 router = APIRouter()
 
@@ -287,6 +300,118 @@ async def export_collection(
         "collection_id": str(collection_id),
         "status": TaskStatus.PENDING,
         "message": "Collection export task submitted",
+    }
+
+
+@router.post("/multi-region", status_code=status.HTTP_202_ACCEPTED)
+async def export_multi_region(
+    request: MultiRegionExportRequest,
+    db: Session = Depends(get_db),
+) -> dict:
+    """
+    Export a time region from multiple files simultaneously.
+
+    Supports two modes:
+    - "separate": exports each file's region individually, bundled in a ZIP
+    - "mix": mixes all regions into a single audio file
+    """
+    from app.db.models.audio_file import AudioFile
+    from app.db.models.collection import Collection
+    from app.db.models.task import Task
+    from workers.export_tasks import export_multi_region as export_task
+
+    # Validate parameters
+    if request.end_time <= request.start_time:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="end_time must be greater than start_time",
+        )
+
+    if request.format not in [
+        ExportFormat.WAV,
+        ExportFormat.MP3,
+        ExportFormat.FLAC,
+        ExportFormat.OGG,
+    ]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid format. Supported: wav, mp3, flac, ogg",
+        )
+
+    if request.sample_rate not in EXPORT_SAMPLE_RATES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid sample rate. Supported: {EXPORT_SAMPLE_RATES}",
+        )
+
+    if request.mode not in ("separate", "mix"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid mode. Supported: separate, mix",
+        )
+
+    if not request.file_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="file_ids must not be empty",
+        )
+
+    # Verify all files exist
+    audio_files = db.query(AudioFile).filter(AudioFile.id.in_(request.file_ids)).all()
+    if len(audio_files) != len(request.file_ids):
+        found_ids = {str(f.id) for f in audio_files}
+        missing = [str(fid) for fid in request.file_ids if str(fid) not in found_ids]
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Files not found: {missing}",
+        )
+
+    # Look up alignment offsets from the first file's collection
+    alignments = []
+    first_file = audio_files[0]
+    if first_file.collection_id:
+        collection = db.query(Collection).filter(Collection.id == first_file.collection_id).first()
+        if collection and collection.collection_metadata:
+            alignments = collection.collection_metadata.get("alignments", [])
+
+    # Create task record
+    task = Task(
+        task_type="export_multi_region",
+        status=TaskStatus.PENDING,
+        parameters={
+            "file_ids": [str(fid) for fid in request.file_ids],
+            "start_time": request.start_time,
+            "end_time": request.end_time,
+            "format": request.format,
+            "mode": request.mode,
+            "sample_rate": request.sample_rate,
+        },
+    )
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+
+    # Submit Celery task
+    celery_task = export_task.delay(
+        [str(fid) for fid in request.file_ids],
+        str(task.id),
+        start_time=request.start_time,
+        end_time=request.end_time,
+        format=request.format,
+        mode=request.mode,
+        sample_rate=request.sample_rate,
+        alignments=alignments,
+    )
+
+    # Update task with Celery task ID
+    task.celery_task_id = celery_task.id
+    db.commit()
+
+    return {
+        "task_id": str(task.id),
+        "file_ids": [str(fid) for fid in request.file_ids],
+        "status": TaskStatus.PENDING,
+        "message": "Multi-region export task submitted",
     }
 
 

@@ -49,6 +49,12 @@ class SeparationRequest(BaseModel):
 
     model: str = Field("sam_audio", description="Model to use: sam_audio")
     text_prompt: str | None = Field(None, description="Text prompt for SAM Audio separation")
+    start_time: float | None = Field(
+        None, ge=0, description="Start time in seconds for region-scoped separation"
+    )
+    end_time: float | None = Field(
+        None, gt=0, description="End time in seconds for region-scoped separation"
+    )
 
 
 class SeparationResponse(BaseModel):

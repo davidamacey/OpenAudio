@@ -119,10 +119,14 @@ export async function startSeparation(
   fileId: string,
   model: "sam_audio",
   textPrompt?: string,
+  startTime?: number,
+  endTime?: number,
 ): Promise<AnalysisTaskResponse> {
   return post<AnalysisTaskResponse>(`/analysis/separate/${fileId}`, {
     model,
     text_prompt: textPrompt,
+    start_time: startTime ?? null,
+    end_time: endTime ?? null,
   });
 }
 
@@ -190,14 +194,32 @@ export async function startCollectionAnalysis(
 
 export async function startAutoAlignment(
   collectionId: string,
+  method: string = "correlation",
+  maxLagSeconds: number = 10.0,
 ): Promise<AnalysisTaskResponse> {
   const params = new URLSearchParams({
     collection_id: collectionId,
+    method,
+    max_lag_seconds: String(maxLagSeconds),
   });
   return post<AnalysisTaskResponse>(
     `/analysis/alignment?${params.toString()}`,
     undefined,
   );
+}
+
+/**
+ * Start speaker clustering across files in a collection.
+ * Backend: POST /analysis/cluster-speakers
+ */
+export async function startSpeakerClustering(
+  collectionId: string,
+  threshold: number = 0.7,
+): Promise<AnalysisTaskResponse> {
+  return post<AnalysisTaskResponse>(`/analysis/cluster-speakers`, {
+    collection_id: collectionId,
+    threshold,
+  });
 }
 
 export async function getAnalysisResult(

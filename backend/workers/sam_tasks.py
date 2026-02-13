@@ -78,6 +78,8 @@ def separate_with_sam(
     use_lite: bool = True,
     use_float32: bool = False,
     chunk_duration: float = 25.0,
+    start_time: float | None = None,
+    end_time: float | None = None,
 ) -> dict:
     """
     Run SAM Audio source separation on an audio file.
@@ -138,8 +140,21 @@ def separate_with_sam(
 
             # Load audio
             audio, sr = sf.read(temp_path)
+            full_duration = len(audio) / sr
+            logger.info(f"Audio duration: {full_duration:.2f}s, sample rate: {sr}")
+
+            # Extract region if start_time/end_time provided
+            region_start = None
+            region_end = None
+            if start_time is not None and end_time is not None:
+                region_start = max(0.0, start_time)
+                region_end = min(full_duration, end_time)
+                start_sample = int(region_start * sr)
+                end_sample = int(region_end * sr)
+                audio = audio[start_sample:end_sample]
+                logger.info(f"Extracted region {region_start:.2f}s - {region_end:.2f}s")
+
             audio_duration = len(audio) / sr
-            logger.info(f"Audio duration: {audio_duration:.2f}s, sample rate: {sr}")
 
             # Clean up before loading model
             cleanup_gpu_memory()
@@ -240,6 +255,8 @@ def separate_with_sam(
                 "output_paths": uploaded_paths,
                 "audio_duration": round(audio_duration, 2),
                 "processing_time": round(processing_time, 2),
+                "region_start": region_start,
+                "region_end": region_end,
             }
 
             update_task_status(

@@ -52,10 +52,17 @@ function toCollection(raw: Record<string, unknown>): Collection {
   const rawSpeakers = Array.isArray(data.speakers) ? data.speakers : [];
   const speakers = rawSpeakers.map((s: Record<string, unknown>) => {
     const rawSegments = Array.isArray(s.segments) ? s.segments : [];
+    const metadata = (s.speakerMetadata ?? s.speaker_metadata ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const clusterId =
+      metadata.cluster_id != null ? Number(metadata.cluster_id) : undefined;
     return {
       speakerId: String(s.id ?? s.speakerId ?? ""),
       label: String(s.name ?? s.label ?? ""),
       color: String(s.color ?? ""),
+      clusterId,
       segments: rawSegments.map((seg: Record<string, unknown>) => ({
         id: String(seg.id ?? ""),
         fileId: String(seg.fileId ?? seg.file_id ?? ""),

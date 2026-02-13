@@ -2,9 +2,9 @@
   import {
     Download,
     FileAudio,
-    FileText,
     Package,
     Users,
+    Layers,
   } from "lucide-svelte";
   import Modal from "$components/common/Modal.svelte";
   import Button from "$components/common/Button.svelte";
@@ -13,6 +13,7 @@
     exportRegion,
     exportCollection,
     exportSpeaker,
+    exportMultiRegion,
     downloadExport,
     type ExportFormat,
   } from "$lib/api/export";
@@ -20,11 +21,13 @@
   import { selectionStore } from "$lib/stores/selection.svelte";
   import { formatDuration } from "$lib/utils/time";
   import { TaskStatus } from "$lib/types/task";
+  import type { AudioFile } from "$lib/types/collection";
 
   interface Props {
     open: boolean;
     collectionId: string;
     collectionName: string;
+    files?: AudioFile[];
     fileIds?: string[];
     speakerIds?: string[];
     hasSpeakers?: boolean;
@@ -36,6 +39,7 @@
     open = $bindable(false),
     collectionId,
     collectionName,
+    files = [],
     fileIds = [],
     speakerIds = [],
     hasSpeakers = false,
@@ -46,10 +50,26 @@
   type ExportType = "region" | "collection" | "speakers";
 
   const hasRegionSelection = $derived(selectionStore.hasSelection);
+  const selectedTrackIds = $derived(selectionStore.trackIds);
+  const hasMultiTrackSelection = $derived(
+    hasRegionSelection && selectedTrackIds.length > 1,
+  );
 
   let exportType = $state<ExportType>("collection");
   let audioFormat = $state<ExportFormat>("wav");
   let sampleRate = $state(44100);
+  let multiTrackMode = $state<"separate" | "mix">("separate");
+
+  // Track selection for multi-track export
+  let selectedFileIds = $state<Set<string>>(new Set());
+
+  // Initialize selected files from selection store when dialog opens
+  $effect(() => {
+    if (open && hasMultiTrackSelection) {
+      selectedFileIds = new Set(selectedTrackIds);
+      exportType = "region";
+    }
+  });
 
   let isExporting = $state(false);
   let progress = $state(0);
@@ -64,6 +84,20 @@
 
   const sampleRates = [22050, 44100, 48000, 96000];
 
+  const effectiveFileIds = $derived(
+    fileIds.length > 0 ? fileIds : files.map((f) => f.id),
+  );
+
+  function toggleFileSelection(fileId: string) {
+    const next = new Set(selectedFileIds);
+    if (next.has(fileId)) {
+      next.delete(fileId);
+    } else {
+      next.add(fileId);
+    }
+    selectedFileIds = next;
+  }
+
   async function startExport() {
     isExporting = true;
     progress = 0;
@@ -77,27 +111,40 @@
         selectionStore.start != null &&
         selectionStore.end != null
       ) {
-        // Region export: use selected track IDs or first file
-        const targetFileId =
-          selectionStore.trackIds.length > 0
-            ? selectionStore.trackIds[0]
-            : fileIds[0];
+        const regionFileIds = selectedFileIds.size > 0
+          ? Array.from(selectedFileIds)
+          : selectedTrackIds.length > 0
+            ? selectedTrackIds
+            : [effectiveFileIds[0]];
 
-        if (!targetFileId) {
-          error = "No file available for region export";
-          isExporting = false;
-          return;
+        if (regionFileIds.length > 1) {
+          // Multi-track region export
+          const response = await exportMultiRegion(regionFileIds, {
+            startTime: selectionStore.start,
+            endTime: selectionStore.end,
+            format: audioFormat,
+            mode: multiTrackMode,
+            sampleRate,
+          });
+          taskId = response.task_id;
+        } else {
+          // Single-track region export
+          const targetFileId = regionFileIds[0];
+          if (!targetFileId) {
+            error = "No file available for region export";
+            isExporting = false;
+            return;
+          }
+
+          const response = await exportRegion(targetFileId, {
+            startTime: selectionStore.start,
+            endTime: selectionStore.end,
+            format: audioFormat,
+            sampleRate,
+          });
+          taskId = response.task_id;
         }
-
-        const response = await exportRegion(targetFileId, {
-          startTime: selectionStore.start,
-          endTime: selectionStore.end,
-          format: audioFormat,
-          sampleRate,
-        });
-        taskId = response.task_id;
       } else if (exportType === "speakers" && speakerIds.length > 0) {
-        // Speaker export: export first speaker (TODO: batch)
         const response = await exportSpeaker(speakerIds[0], {
           format: audioFormat,
           sampleRate,
@@ -105,7 +152,6 @@
         });
         taskId = response.task_id;
       } else {
-        // Collection export
         const response = await exportCollection(collectionId, {
           format: audioFormat,
           includeAnalysis: true,
@@ -226,6 +272,64 @@
         </button>
       </div>
     </div>
+
+    <!-- Multi-track options (only for region export with multiple files) -->
+    {#if exportType === "region" && files.length > 1}
+      <div class="space-y-3">
+        <h3 class="text-sm font-medium text-gray-300">Tracks to Export</h3>
+        <div class="space-y-1 max-h-32 overflow-y-auto">
+          {#each files as file (file.id)}
+            <label
+              class="flex items-center gap-2 px-3 py-1.5 rounded hover:bg-gray-800/50 cursor-pointer"
+            >
+              <input
+                type="checkbox"
+                checked={selectedFileIds.has(file.id)}
+                onchange={() => toggleFileSelection(file.id)}
+                class="rounded border-gray-600"
+                disabled={isExporting}
+              />
+              <FileAudio class="w-3.5 h-3.5 text-gray-500" />
+              <span class="text-sm text-gray-300 truncate">{file.filename}</span>
+            </label>
+          {/each}
+        </div>
+
+        {#if selectedFileIds.size > 1}
+          <div>
+            <label class="block text-sm text-gray-400 mb-2" for="multiTrackMode">
+              Export Mode
+            </label>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                class="flex items-center justify-center gap-2 p-2.5 rounded-lg border text-sm transition-colors
+                       {multiTrackMode === 'separate'
+                  ? 'border-primary-500 bg-primary-500/10 text-white'
+                  : 'border-gray-700 text-gray-400 hover:border-gray-600'}"
+                onclick={() => (multiTrackMode = "separate")}
+                disabled={isExporting}
+              >
+                <Package class="w-4 h-4" />
+                Individual Files (ZIP)
+              </button>
+              <button
+                type="button"
+                class="flex items-center justify-center gap-2 p-2.5 rounded-lg border text-sm transition-colors
+                       {multiTrackMode === 'mix'
+                  ? 'border-primary-500 bg-primary-500/10 text-white'
+                  : 'border-gray-700 text-gray-400 hover:border-gray-600'}"
+                onclick={() => (multiTrackMode = "mix")}
+                disabled={isExporting}
+              >
+                <Layers class="w-4 h-4" />
+                Mixed Together
+              </button>
+            </div>
+          </div>
+        {/if}
+      </div>
+    {/if}
 
     <!-- Format Options -->
     <div class="grid grid-cols-2 gap-4">

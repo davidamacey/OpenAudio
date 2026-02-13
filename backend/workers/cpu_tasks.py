@@ -120,6 +120,8 @@ def align_audio(
     task_id: str,
     reference_index: int = 0,
     max_lag_seconds: float = 10.0,
+    method: str = "correlation",
+    collection_id: str | None = None,
 ) -> dict:
     """
     Align multiple audio files to a reference.
@@ -129,6 +131,8 @@ def align_audio(
         task_id: Task UUID
         reference_index: Index of reference file
         max_lag_seconds: Maximum lag to search
+        method: Alignment method ('correlation' or 'clap')
+        collection_id: Collection UUID to save results to
 
     Returns:
         Alignment results with offsets
@@ -164,27 +168,90 @@ def align_audio(
                     task_id, TaskStatus.PROCESSING, progress=10 + (i / len(file_ids)) * 30
                 )
 
-            # Run alignment
-            results = align_audio_files(
-                file_paths,
-                reference_index=reference_index,
-                max_lag_seconds=max_lag_seconds,
-            )
+            # Run alignment with selected method
+            if method == "timestamp":
+                from app.services.alignment_service import align_by_timestamps
+
+                # Collect recording timestamps and durations from DB
+                recording_timestamps = []
+                durations = []
+                for fid in file_ids:
+                    af = db.query(AudioFile).filter(AudioFile.id == fid).first()
+                    ts = None
+                    if af and af.file_metadata:
+                        ts = af.file_metadata.get("recording_started_at")
+                    recording_timestamps.append(ts)
+                    durations.append(af.duration or 0.0 if af else 0.0)
+
+                results = align_by_timestamps(
+                    recording_timestamps,
+                    durations,
+                    reference_index=reference_index,
+                )
+            elif method == "clap":
+                from app.services.alignment_service import align_audio_files_by_transients
+
+                results = align_audio_files_by_transients(
+                    file_paths,
+                    reference_index=reference_index,
+                    max_lag_seconds=max_lag_seconds,
+                )
+            else:
+                results = align_audio_files(
+                    file_paths,
+                    reference_index=reference_index,
+                    max_lag_seconds=max_lag_seconds,
+                )
 
             update_task_status(task_id, TaskStatus.PROCESSING, progress=80)
 
-            # Cleanup
+            # Cleanup temp files
             for path in file_paths:
                 if os.path.exists(path):
                     os.remove(path)
             if os.path.exists(temp_dir):
                 os.rmdir(temp_dir)
 
+            # Build per-file alignment entries with confidence
+            offsets = results["offsets"]
+            confidences = results.get("confidences", [1.0] * len(offsets))
+            alignments = []
+            for i, file_id in enumerate(file_ids):
+                conf = confidences[i] if i < len(confidences) else 1.0
+                entry = {
+                    "file_id": file_id,
+                    "offset": offsets[i],
+                    "gain": 1.0,
+                    "muted": False,
+                    "solo": False,
+                    "confidence": conf,
+                }
+                if conf < 0.3:
+                    entry["warning"] = "Low correlation - files may not be from the same event"
+                alignments.append(entry)
+
+            # Save to collection metadata if collection_id provided
+            if collection_id:
+                from app.db.models.collection import Collection
+
+                coll = db.query(Collection).filter(Collection.id == collection_id).first()
+                if coll:
+                    if coll.collection_metadata is None:
+                        coll.collection_metadata = {}
+                    coll.collection_metadata["alignments"] = alignments
+                    from sqlalchemy.orm.attributes import flag_modified
+
+                    flag_modified(coll, "collection_metadata")
+                    db.commit()
+
             result = {
                 "file_ids": file_ids,
-                "offsets": results["offsets"],
+                "offsets": offsets,
+                "confidences": confidences,
+                "alignments": alignments,
                 "reference_index": reference_index,
                 "common_region": results["common_region"],
+                "method": method,
             }
 
             update_task_status(task_id, TaskStatus.COMPLETED, progress=100, result=result)

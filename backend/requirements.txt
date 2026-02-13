@@ -43,6 +43,7 @@ scipy>=1.15.0
 
 # Audio Processing
 soundfile>=0.12.1
+mutagen>=1.47.0
 librosa>=0.10.1
 numba>=0.60.0
 pydub>=0.25.1

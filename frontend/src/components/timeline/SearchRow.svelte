@@ -3,7 +3,9 @@
   import { startSeparation, startEnhancement } from "$lib/api/analysis";
   import { separationsStore } from "$lib/stores/separations.svelte";
   import { enhancementsStore } from "$lib/stores/enhancements.svelte";
+  import { selectionStore } from "$lib/stores/selection.svelte";
   import { settingsStore } from "$lib/stores/settings.svelte";
+  import { formatDuration } from "$lib/utils/time";
   import { toast } from "$components/common/Toast.svelte";
 
   interface FileOption {
@@ -49,6 +51,10 @@
     }
   }
 
+  const hasSelection = $derived(selectionStore.hasSelection);
+  const selectionStart = $derived(selectionStore.start);
+  const selectionEnd = $derived(selectionStore.end);
+
   async function handleSeparate() {
     const trimmed = query.trim();
     if (!trimmed || !selectedFileId) return;
@@ -59,10 +65,15 @@
         selectedFileId,
         "sam_audio",
         trimmed,
+        hasSelection ? (selectionStart ?? undefined) : undefined,
+        hasSelection ? (selectionEnd ?? undefined) : undefined,
       );
       separationsStore.addPending(response.task_id, trimmed, selectedFileId);
       query = "";
-      toast.success("Separation started", `Separating "${trimmed}"...`);
+      const regionInfo = hasSelection
+        ? ` (${formatDuration(selectionStart ?? 0)} - ${formatDuration(selectionEnd ?? 0)})`
+        : "";
+      toast.success("Separation started", `Separating "${trimmed}"${regionInfo}...`);
     } catch (err) {
       toast.error(
         "Separation failed",
@@ -122,11 +133,19 @@
       </select>
     {/if}
 
+    {#if hasSelection}
+      <span class="text-[10px] text-amber-400/80 flex-shrink-0">
+        {formatDuration(selectionStart ?? 0)}-{formatDuration(selectionEnd ?? 0)}
+      </span>
+    {/if}
+
     <input
       type="text"
       bind:value={query}
       onkeydown={handleKeyDown}
-      placeholder='Search audio or separate a sound (e.g. "speech", "drums")...'
+      placeholder={hasSelection
+        ? `Separate selected region (${formatDuration(selectionStart ?? 0)}-${formatDuration(selectionEnd ?? 0)})...`
+        : 'Search audio or separate a sound (e.g. "speech", "drums")...'}
       class="flex-1 bg-gray-700/50 border border-gray-600 rounded px-2 py-0.5 text-sm text-white
              placeholder-gray-500 focus:outline-none focus:border-primary-500"
       disabled={isDisabled}

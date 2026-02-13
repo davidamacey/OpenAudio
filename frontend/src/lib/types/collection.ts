@@ -62,6 +62,7 @@ export interface SpeakerData {
   label: string;
   color: string;
   segments: SpeakerSegment[];
+  clusterId?: number;
 }
 
 // SpeakerSegment is defined in speaker.ts

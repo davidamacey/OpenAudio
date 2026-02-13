@@ -425,6 +425,19 @@ async def separate_sources(
             detail=f"File {file_id} not found",
         )
 
+    # Validate region bounds
+    if request.start_time is not None and request.end_time is not None:
+        if request.end_time <= request.start_time:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="end_time must be greater than start_time",
+            )
+        if request.end_time - request.start_time < 1.0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Region must be at least 1 second long for separation",
+            )
+
     # Create task record
     task = Task(
         file_id=file_id,
@@ -433,6 +446,8 @@ async def separate_sources(
         parameters={
             "model": request.model,
             "text_prompt": request.text_prompt,
+            "start_time": request.start_time,
+            "end_time": request.end_time,
         },
     )
     db.add(task)
@@ -446,6 +461,8 @@ async def separate_sources(
         str(file_id),
         str(task.id),
         text_prompt=request.text_prompt or "",
+        start_time=request.start_time,
+        end_time=request.end_time,
     )
 
     # Update task with Celery task ID
@@ -919,7 +936,9 @@ async def get_vad_results(
 async def auto_align_tracks(
     collection_id: UUID = Query(..., description="Collection to align"),
     reference_index: int = Query(0, description="Index of reference track"),
-    method: str = Query("correlation", description="Alignment method: correlation, manual"),
+    method: str = Query(
+        "correlation", description="Alignment method: correlation, clap, timestamp, manual"
+    ),
     max_lag_seconds: float = Query(10.0, description="Maximum alignment lag in seconds"),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -964,12 +983,14 @@ async def auto_align_tracks(
     db.refresh(task)
 
     # Submit Celery task
+    file_ids = [str(f.id) for f in collection.files]
     celery_task = align_audio.delay(
-        str(collection_id),
+        file_ids,
         str(task.id),
         reference_index=reference_index,
-        method=method,
         max_lag_seconds=max_lag_seconds,
+        method=method,
+        collection_id=str(collection_id),
     )
 
     task.celery_task_id = celery_task.id

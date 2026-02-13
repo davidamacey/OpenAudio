@@ -7,6 +7,8 @@
     ZoomIn,
     ZoomOut,
     Scissors,
+    ChevronsDown,
+    ChevronsUp,
   } from "lucide-svelte";
   import WaveformTrack from "./WaveformTrack.svelte";
   import TimeRuler from "./TimeRuler.svelte";
@@ -17,26 +19,54 @@
   import { selectionStore } from "$lib/stores/selection.svelte";
   import { formatDuration } from "$lib/utils/time";
   import { clampZoom } from "$lib/utils/waveform";
-  import type { Collection, TrackAlignment } from "$lib/types/collection";
+  import type {
+    Collection,
+    TrackAlignment,
+    SpeakerData,
+    AudioEvent,
+    VadSegmentData,
+    EmotionSegmentData,
+  } from "$lib/types/collection";
   import { SPEAKER_COLORS } from "$lib/types/speaker";
 
   interface Props {
     collection: Collection;
     pixelsPerSecond?: number;
+    speakers?: SpeakerData[];
+    events?: AudioEvent[];
+    vadSegments?: VadSegmentData[];
+    emotionSegments?: EmotionSegmentData[];
     onalignmentchange?: (
       fileId: string,
       alignment: Partial<TrackAlignment>,
     ) => void;
     onzoomchange?: (pps: number) => void;
     onscroll?: (scrollLeft: number) => void;
-    children?: import('svelte').Snippet;
+    onsynccomplete?: () => void;
+    onactionmenu?: (action: string, fileId: string) => void;
+    children?: import("svelte").Snippet;
   }
 
-  let { collection, pixelsPerSecond: pixelsPerSecondProp = 100, onalignmentchange, onzoomchange, onscroll, children }: Props = $props();
+  let {
+    collection,
+    pixelsPerSecond: pixelsPerSecondProp = 100,
+    speakers = [],
+    events = [],
+    vadSegments = [],
+    emotionSegments = [],
+    onalignmentchange,
+    onzoomchange,
+    onscroll,
+    onsynccomplete,
+    onactionmenu,
+    children,
+  }: Props = $props();
 
   let pixelsPerSecond = $state(100);
   let syncDialogOpen = $state(false);
   let trackScrollLeft = $state(0);
+  let expandedTracks = $state<Set<string>>(new Set());
+  let selectedExportTracks = $state<Set<string>>(new Set());
 
   // Sync from parent prop
   $effect(() => {
@@ -47,7 +77,9 @@
   const maxDuration = $derived(
     Math.max(
       ...collection.files.map((f) => {
-        const alignment = collection.alignments.find((a) => a.fileId === f.id);
+        const alignment = collection.alignments.find(
+          (a) => a.fileId === f.id,
+        );
         return f.duration + (alignment?.offset || 0);
       }),
       0,
@@ -56,6 +88,56 @@
 
   const isPlaying = $derived(playbackStore.isPlaying);
   const currentTime = $derived(playbackStore.currentTime);
+
+  // Compute per-file analysis data
+  function getFileSpeakers(fileId: string): SpeakerData[] {
+    const allSpeakers = speakers.length > 0 ? speakers : collection.speakers;
+    return allSpeakers.filter((s) =>
+      s.segments.some((seg) => seg.fileId === fileId),
+    );
+  }
+
+  function getFileEvents(fileId: string): AudioEvent[] {
+    const allEvents = events.length > 0 ? events : collection.events;
+    return allEvents.filter((e) => e.fileId === fileId);
+  }
+
+  function getFileVad(fileId: string): VadSegmentData[] {
+    const allVad =
+      vadSegments.length > 0 ? vadSegments : collection.vadSegments ?? [];
+    return allVad.filter((v) => v.fileId === fileId);
+  }
+
+  function getFileEmotions(fileId: string): EmotionSegmentData[] {
+    const allEmotions =
+      emotionSegments.length > 0
+        ? emotionSegments
+        : collection.emotionSegments ?? [];
+    return allEmotions.filter((e) => e.fileId === fileId);
+  }
+
+  // Compute track height for RegionSelector overlay
+  const totalTrackHeight = $derived.by(() => {
+    let total = 0;
+    for (const file of collection.files) {
+      // Base waveform height (80px) + possible speaker strip (6px)
+      total += 86;
+      // If expanded, add analysis panel height (~80px max)
+      if (expandedTracks.has(file.id)) {
+        const fileSpeakers = getFileSpeakers(file.id);
+        const fileEvents = getFileEvents(file.id);
+        const fileVad = getFileVad(file.id);
+        const fileEmotions = getFileEmotions(file.id);
+        const rowCount =
+          (fileSpeakers.length > 0 ? 1 : 0) +
+          (fileEvents.length > 0 ? 1 : 0) +
+          (fileVad.length > 0 ? 1 : 0) +
+          (fileEmotions.length > 0 ? 1 : 0);
+        total += rowCount * 20;
+      }
+    }
+    return total;
+  });
 
   function togglePlayback() {
     playbackStore.togglePlay();
@@ -92,6 +174,39 @@
     changes: Partial<TrackAlignment>,
   ) {
     onalignmentchange?.(fileId, changes);
+  }
+
+  function toggleTrackExpand(fileId: string) {
+    const next = new Set(expandedTracks);
+    if (next.has(fileId)) {
+      next.delete(fileId);
+    } else {
+      next.add(fileId);
+    }
+    expandedTracks = next;
+  }
+
+  function expandAllTracks() {
+    expandedTracks = new Set(collection.files.map((f) => f.id));
+  }
+
+  function collapseAllTracks() {
+    expandedTracks = new Set();
+  }
+
+  function toggleExportTrack(fileId: string) {
+    const next = new Set(selectedExportTracks);
+    if (next.has(fileId)) {
+      next.delete(fileId);
+    } else {
+      next.add(fileId);
+    }
+    selectedExportTracks = next;
+    selectionStore.setTrackIds(Array.from(next));
+  }
+
+  function handleSyncComplete() {
+    onsynccomplete?.();
   }
 
   function handleKeyDown(event: KeyboardEvent) {
@@ -133,7 +248,7 @@
 >
   <!-- Toolbar -->
   <div
-    class="flex items-center justify-between px-4 py-3 border-b border-gray-800 bg-gray-800/50"
+    class="flex items-center justify-between px-4 py-2 border-b border-gray-800 bg-gray-800/50"
   >
     <!-- Playback Controls -->
     <div class="flex items-center gap-2">
@@ -192,6 +307,28 @@
         </button>
       {/if}
 
+      <!-- Expand/Collapse All -->
+      <button
+        type="button"
+        class="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs
+               bg-gray-700/50 hover:bg-gray-600 text-gray-400 hover:text-white transition-colors"
+        onclick={expandAllTracks}
+        title="Expand all tracks"
+      >
+        <ChevronsDown class="w-3.5 h-3.5" />
+        Expand
+      </button>
+      <button
+        type="button"
+        class="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs
+               bg-gray-700/50 hover:bg-gray-600 text-gray-400 hover:text-white transition-colors"
+        onclick={collapseAllTracks}
+        title="Collapse all tracks"
+      >
+        <ChevronsUp class="w-3.5 h-3.5" />
+        Collapse
+      </button>
+
       {#if collection.files.length > 1}
         <button
           type="button"
@@ -231,13 +368,21 @@
   </div>
 
   <!-- Time Ruler (scroll-synced with tracks) -->
-  <TimeRuler duration={maxDuration} {pixelsPerSecond} scrollLeft={trackScrollLeft} />
+  <TimeRuler
+    duration={maxDuration}
+    {pixelsPerSecond}
+    scrollLeft={trackScrollLeft}
+  />
 
   <!-- Tracks Container -->
-  <div bind:this={scrollContainer} class="flex-1 overflow-auto" onscroll={() => {
-    trackScrollLeft = scrollContainer?.scrollLeft ?? 0;
-    onscroll?.(trackScrollLeft);
-  }}>
+  <div
+    bind:this={scrollContainer}
+    class="flex-1 overflow-auto"
+    onscroll={() => {
+      trackScrollLeft = scrollContainer?.scrollLeft ?? 0;
+      onscroll?.(trackScrollLeft);
+    }}
+  >
     <div
       class="relative"
       style="min-width: {maxDuration * pixelsPerSecond + 200}px"
@@ -249,7 +394,7 @@
         <RegionSelector
           duration={maxDuration}
           {pixelsPerSecond}
-          height={collection.files.length * 96}
+          height={totalTrackHeight}
         />
       </div>
 
@@ -272,7 +417,16 @@
             color={getTrackColor(index)}
             {pixelsPerSecond}
             isPrimaryTrack={index === 0}
-            onalignmentchange={(changes) =>
+            expanded={expandedTracks.has(file.id)}
+            selectedForExport={selectedExportTracks.has(file.id)}
+            onexpandtoggle={() => toggleTrackExpand(file.id)}
+            onexportselect={() => toggleExportTrack(file.id)}
+            onactionmenu={onactionmenu}
+            fileSpeakers={getFileSpeakers(file.id)}
+            fileEvents={getFileEvents(file.id)}
+            fileVad={getFileVad(file.id)}
+            fileEmotions={getFileEmotions(file.id)}
+            onalignmentchange={(changes: Partial<TrackAlignment>) =>
               handleAlignmentChange(file.id, changes)}
           />
         {/each}
@@ -296,6 +450,11 @@
           : "s"}</span
       >
       <span>Duration: {formatDuration(maxDuration)}</span>
+      {#if selectedExportTracks.size > 0}
+        <span class="text-primary-400"
+          >{selectedExportTracks.size} selected for export</span
+        >
+      {/if}
     </div>
     <div>
       <span>Press Space to play/pause | Arrow keys to seek</span>
@@ -303,4 +462,8 @@
   </div>
 </div>
 
-<SyncDialog bind:open={syncDialogOpen} collectionId={collection.id ?? ""} />
+<SyncDialog
+  bind:open={syncDialogOpen}
+  collectionId={collection.id ?? ""}
+  oncomplete={handleSyncComplete}
+/>
