@@ -2,7 +2,13 @@ import type { PageLoad } from "./$types";
 import { getCollection } from "$lib/api/collections";
 import { getFileWithAnalysis } from "$lib/api/files";
 import { error } from "@sveltejs/kit";
-import type { Collection, SpeakerData, AudioEvent, VadSegmentData, EmotionSegmentData } from "$lib/types/collection";
+import type {
+  Collection,
+  SpeakerData,
+  AudioEvent,
+  VadSegmentData,
+  EmotionSegmentData,
+} from "$lib/types/collection";
 import { getSpeakerColor } from "$lib/types/speaker";
 
 export interface ViewPageData {
@@ -163,8 +169,7 @@ export const load: PageLoad = async ({ params, url }) => {
       return { mode: "collection" as const, collection };
     } catch (err: unknown) {
       const status = (err as { status?: number })?.status ?? 500;
-      const message =
-        (err as { message?: string })?.message ?? "Not found";
+      const message = (err as { message?: string })?.message ?? "Not found";
       if (status === 404) {
         throw error(404, { message: "File or collection not found" });
       }

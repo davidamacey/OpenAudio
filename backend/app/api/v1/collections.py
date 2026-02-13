@@ -113,19 +113,21 @@ async def get_collection(
                     logger.warning(f"Failed to generate presigned URL for {f.id}: {e}")
                     url = ""
 
-                file_list.append({
-                    "id": f.id,
-                    "name": f.name,
-                    "original_filename": f.original_filename,
-                    "file_format": f.file_format,
-                    "file_size": f.file_size,
-                    "duration": f.duration,
-                    "sample_rate": f.sample_rate,
-                    "channels": f.channels,
-                    "url": url,
-                    "created_at": f.created_at,
-                    "updated_at": f.updated_at,
-                })
+                file_list.append(
+                    {
+                        "id": f.id,
+                        "name": f.name,
+                        "original_filename": f.original_filename,
+                        "file_format": f.file_format,
+                        "file_size": f.file_size,
+                        "duration": f.duration,
+                        "sample_rate": f.sample_rate,
+                        "channels": f.channels,
+                        "url": url,
+                        "created_at": f.created_at,
+                        "updated_at": f.updated_at,
+                    }
+                )
 
         # Build speakers with segments (single batch query instead of N+1)
         speaker_list = []
@@ -144,25 +146,27 @@ async def get_collection(
 
             for s in collection.speakers:
                 segs = segments_by_speaker.get(s.id, [])
-                speaker_list.append({
-                    "id": s.id,
-                    "name": s.name,
-                    "verified": s.verified,
-                    "file_id": s.file_id,
-                    "total_speaking_time": s.total_speaking_time or 0.0,
-                    "segment_count": s.segment_count or 0,
-                    "segments": [
-                        {
-                            "id": seg.id,
-                            "speaker_id": seg.speaker_id,
-                            "file_id": seg.file_id,
-                            "start_time": seg.start_time,
-                            "end_time": seg.end_time,
-                            "confidence": seg.confidence,
-                        }
-                        for seg in segs
-                    ],
-                })
+                speaker_list.append(
+                    {
+                        "id": s.id,
+                        "name": s.name,
+                        "verified": s.verified,
+                        "file_id": s.file_id,
+                        "total_speaking_time": s.total_speaking_time or 0.0,
+                        "segment_count": s.segment_count or 0,
+                        "segments": [
+                            {
+                                "id": seg.id,
+                                "speaker_id": seg.speaker_id,
+                                "file_id": seg.file_id,
+                                "start_time": seg.start_time,
+                                "end_time": seg.end_time,
+                                "confidence": seg.confidence,
+                            }
+                            for seg in segs
+                        ],
+                    }
+                )
 
         # Collect events from all files in the collection
         file_ids = [f.id for f in collection.files] if collection.files else []
@@ -243,13 +247,15 @@ async def get_collection(
         if collection.collection_metadata and "alignments" in collection.collection_metadata:
             raw_alignments = collection.collection_metadata["alignments"]
             for a in raw_alignments:
-                alignments.append({
-                    "file_id": a.get("file_id") or a.get("fileId", ""),
-                    "offset": a.get("offset", 0),
-                    "gain": a.get("gain", 1),
-                    "muted": a.get("muted", False),
-                    "solo": a.get("solo", False),
-                })
+                alignments.append(
+                    {
+                        "file_id": a.get("file_id") or a.get("fileId", ""),
+                        "offset": a.get("offset", 0),
+                        "gain": a.get("gain", 1),
+                        "muted": a.get("muted", False),
+                        "solo": a.get("solo", False),
+                    }
+                )
 
         return CollectionWithFiles(
             id=collection.id,
@@ -364,6 +370,7 @@ async def remove_file_from_collection(
 
 class AlignmentUpdateRequest(BaseModel):
     """Request body for updating track alignments."""
+
     alignments: list[dict]
 
 
@@ -390,13 +397,15 @@ async def update_alignments(
     # Normalize alignment keys to snake_case before storing
     normalized = []
     for a in request.alignments:
-        normalized.append({
-            "file_id": a.get("file_id") or a.get("fileId", ""),
-            "offset": a.get("offset", 0),
-            "gain": a.get("gain", 1),
-            "muted": a.get("muted", False),
-            "solo": a.get("solo", False),
-        })
+        normalized.append(
+            {
+                "file_id": a.get("file_id") or a.get("fileId", ""),
+                "offset": a.get("offset", 0),
+                "gain": a.get("gain", 1),
+                "muted": a.get("muted", False),
+                "solo": a.get("solo", False),
+            }
+        )
 
     metadata = collection.collection_metadata or {}
     metadata["alignments"] = normalized
@@ -404,6 +413,7 @@ async def update_alignments(
 
     # Force SQLAlchemy to detect the change on JSONB column
     from sqlalchemy.orm.attributes import flag_modified
+
     flag_modified(collection, "collection_metadata")
 
     db.commit()

@@ -11,8 +11,6 @@ WESPEAKER_MODEL = "pyannote/wespeaker-voxceleb-resnet34-LM"
 # Embedding dimensions
 EMBEDDING_DIMENSION_V4 = 256  # WeSpeaker embeddings (PyAnnote v4)
 EMBEDDING_DIMENSION_V3 = 512  # Legacy pyannote/embedding (PyAnnote v3)
-SENTENCE_TRANSFORMER_DIMENSION = 384  # all-MiniLM-L6-v2
-CLAP_EMBEDDING_DIMENSION = 512  # CLAP audio embeddings
 
 # Audio processing
 DEFAULT_SAMPLE_RATE = 16000
@@ -133,23 +131,6 @@ EXPORT_SAMPLE_RATES = [8000, 16000, 22050, 44100, 48000, 96000]
 # Supported export bit depths
 EXPORT_BIT_DEPTHS = [8, 16, 24, 32]
 
-# Demucs stems
-DEMUCS_STEMS = ["drums", "bass", "vocals", "other"]
-
-# CLAP zero-shot categories (common audio categories for classification)
-CLAP_DEFAULT_CATEGORIES = [
-    "speech",
-    "music",
-    "environmental sounds",
-    "noise",
-    "silence",
-    "animal sounds",
-    "vehicle sounds",
-    "human activity",
-    "nature sounds",
-    "mechanical sounds",
-]
-
 # Speaker clustering thresholds
 SPEAKER_CLUSTERING_THRESHOLD_STRICT = 0.85
 SPEAKER_CLUSTERING_THRESHOLD_NORMAL = 0.70
@@ -188,27 +169,4 @@ VIDEO_MIME_TYPES = {
     ".avi": "video/x-msvideo",
     ".mov": "video/quicktime",
     ".webm": "video/webm",
-}
-
-# OpenSearch index settings
-OPENSEARCH_SPEAKER_INDEX_SETTINGS = {
-    "settings": {
-        "index": {
-            "number_of_shards": 1,
-            "number_of_replicas": 0,
-            "knn": True,
-        }
-    }
-}
-
-OPENSEARCH_KNN_SETTINGS = {
-    "method": {
-        "name": "hnsw",
-        "space_type": "cosinesimil",
-        "engine": "lucene",
-        "parameters": {
-            "ef_construction": 128,
-            "m": 24,
-        },
-    }
 }

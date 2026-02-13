@@ -142,9 +142,7 @@ class TestSpeakerSegmentModel:
         speaker = Speaker(name="S1", file_id=af.id)
         db.add(speaker)
         db.flush()
-        seg = SpeakerSegment(
-            file_id=af.id, speaker_id=speaker.id, start_time=0, end_time=1
-        )
+        seg = SpeakerSegment(file_id=af.id, speaker_id=speaker.id, start_time=0, end_time=1)
         db.add(seg)
         db.flush()
         seg_id = seg.id
@@ -171,9 +169,7 @@ class TestSoundEventModel:
 
     def test_cascade_delete_with_file(self, db, create_audio_file):
         af = create_audio_file()
-        event = SoundEvent(
-            file_id=af.id, label="Cat", start_time=0, end_time=1
-        )
+        event = SoundEvent(file_id=af.id, label="Cat", start_time=0, end_time=1)
         db.add(event)
         db.flush()
         event_id = event.id

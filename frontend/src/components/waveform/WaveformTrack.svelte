@@ -16,10 +16,33 @@
     pixelsPerSecond?: number;
     isPrimaryTrack?: boolean;
     onalignmentchange?: (alignment: Partial<TrackAlignment>) => void;
-    speakerSegments?: Array<{ id: string; start: number; end: number; speakerLabel: string; color: string }>;
-    vadSegments?: Array<{ id: string; start: number; end: number; isSpeech: boolean }>;
-    emotionSegments?: Array<{ id: string; start: number; end: number; emotion: string; confidence: number }>;
-    soundEvents?: Array<{ id: string; start: number; end: number; label: string; confidence: number }>;
+    speakerSegments?: Array<{
+      id: string;
+      start: number;
+      end: number;
+      speakerLabel: string;
+      color: string;
+    }>;
+    vadSegments?: Array<{
+      id: string;
+      start: number;
+      end: number;
+      isSpeech: boolean;
+    }>;
+    emotionSegments?: Array<{
+      id: string;
+      start: number;
+      end: number;
+      emotion: string;
+      confidence: number;
+    }>;
+    soundEvents?: Array<{
+      id: string;
+      start: number;
+      end: number;
+      label: string;
+      confidence: number;
+    }>;
   }
 
   let {
@@ -208,7 +231,9 @@
           id: `vad-${seg.id}`,
           start: seg.start,
           end: seg.end,
-          color: seg.isSpeech ? "rgba(34, 197, 94, 0.08)" : "rgba(107, 114, 128, 0.08)",
+          color: seg.isSpeech
+            ? "rgba(34, 197, 94, 0.08)"
+            : "rgba(107, 114, 128, 0.08)",
           drag: false,
           resize: false,
         });
@@ -264,33 +289,33 @@
         {file.originalFilename}
       </p>
 
-      <div class="flex items-center gap-1.5">
+      <div class="flex items-center gap-1">
         <!-- Mute Button -->
         <button
           type="button"
-          class="p-1 rounded transition-colors {isMuted
+          class="p-0.5 rounded transition-colors {isMuted
             ? 'bg-red-500/20 text-red-400'
             : 'hover:bg-gray-700 text-gray-400 hover:text-white'}"
           onclick={toggleMute}
           title={isMuted ? "Unmute" : "Mute"}
         >
           {#if isMuted}
-            <VolumeX class="w-3 h-3" />
+            <VolumeX class="w-3.5 h-3.5" />
           {:else}
-            <Volume2 class="w-3 h-3" />
+            <Volume2 class="w-3.5 h-3.5" />
           {/if}
         </button>
 
         <!-- Solo Button -->
         <button
           type="button"
-          class="p-1 rounded transition-colors {isSolo
+          class="p-0.5 rounded transition-colors {isSolo
             ? 'bg-yellow-500/20 text-yellow-400'
             : 'hover:bg-gray-700 text-gray-400 hover:text-white'}"
           onclick={toggleSolo}
           title={isSolo ? "Unsolo" : "Solo"}
         >
-          <Headphones class="w-3 h-3" />
+          <Headphones class="w-3.5 h-3.5" />
         </button>
 
         <!-- Volume Slider -->
@@ -301,18 +326,24 @@
           step="0.01"
           value={localVolume}
           oninput={handleVolumeChange}
-          class="flex-1 h-0.5 bg-gray-700 rounded-full appearance-none cursor-pointer
-					       [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-2 [&::-webkit-slider-thumb]:h-2
-					       [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
+          class="w-14 h-0.5 bg-gray-700 rounded-full appearance-none cursor-pointer
+                 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-1.5 [&::-webkit-slider-thumb]:h-1.5
+                 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
           disabled={isMuted}
         />
       </div>
     </div>
 
     <!-- Waveform -->
-    <div class="flex-1 h-full relative" style="height: {height}px; padding-left: {(alignment.offset || 0) * pixelsPerSecond}px">
+    <div
+      class="flex-1 h-full relative"
+      style="height: {height}px; padding-left: {(alignment.offset || 0) *
+        pixelsPerSecond}px"
+    >
       {#if loadError}
-        <div class="absolute inset-0 flex items-center justify-center z-10 bg-gray-800/80">
+        <div
+          class="absolute inset-0 flex items-center justify-center z-10 bg-gray-800/80"
+        >
           <div class="text-center">
             <p class="text-red-400 text-sm mb-2">{loadError}</p>
             {#if retryCount < MAX_RETRIES}
@@ -324,7 +355,9 @@
                 Retry ({MAX_RETRIES - retryCount} left)
               </button>
             {:else}
-              <p class="text-gray-500 text-xs">Check that the file exists and services are running</p>
+              <p class="text-gray-500 text-xs">
+                Check that the file exists and services are running
+              </p>
             {/if}
           </div>
         </div>
@@ -332,8 +365,19 @@
         <div class="absolute inset-0 flex items-center justify-center z-10">
           <div class="flex items-center gap-2 text-gray-400">
             <svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
-              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+              <circle
+                class="opacity-25"
+                cx="12"
+                cy="12"
+                r="10"
+                stroke="currentColor"
+                stroke-width="4"
+              ></circle>
+              <path
+                class="opacity-75"
+                fill="currentColor"
+                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+              ></path>
             </svg>
             <span class="text-sm">Loading waveform...</span>
           </div>

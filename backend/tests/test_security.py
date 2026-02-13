@@ -1,6 +1,5 @@
 """Tests for security module - password hashing and JWT tokens."""
 
-import time
 import uuid
 from datetime import timedelta
 

@@ -70,8 +70,6 @@
         return "#F59E0B";
       case "emotion":
         return "#EC4899";
-      case "clap":
-        return "#A855F7";
       case "separation":
         return "#14B8A6";
       default:

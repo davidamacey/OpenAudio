@@ -43,8 +43,7 @@ function createCollectionsStore() {
       state.collections = response.collections;
       state.total = response.total;
     } catch (err) {
-      state.error =
-        getErrorMessage(err, "Failed to load collections");
+      state.error = getErrorMessage(err, "Failed to load collections");
     } finally {
       state.isLoading = false;
     }
@@ -61,8 +60,7 @@ function createCollectionsStore() {
     try {
       state.currentCollection = await getCollection(id);
     } catch (err) {
-      state.error =
-        getErrorMessage(err, "Failed to load collection");
+      state.error = getErrorMessage(err, "Failed to load collection");
       state.currentCollection = null;
     } finally {
       state.isLoading = false;
@@ -81,8 +79,7 @@ function createCollectionsStore() {
       state.total += 1;
       return collection;
     } catch (err) {
-      state.error =
-        getErrorMessage(err, "Failed to create collection");
+      state.error = getErrorMessage(err, "Failed to create collection");
       return null;
     } finally {
       state.isLoading = false;
@@ -102,8 +99,7 @@ function createCollectionsStore() {
       }
       return true;
     } catch (err) {
-      state.error =
-        getErrorMessage(err, "Failed to delete collection");
+      state.error = getErrorMessage(err, "Failed to delete collection");
       return false;
     } finally {
       state.isLoading = false;

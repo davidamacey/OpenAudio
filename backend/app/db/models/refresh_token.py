@@ -19,9 +19,7 @@ class RefreshToken(Base):
 
     __tablename__ = "refresh_tokens"
 
-    token_jti: Mapped[str] = mapped_column(
-        String(36), unique=True, index=True, nullable=False
-    )
+    token_jti: Mapped[str] = mapped_column(String(36), unique=True, index=True, nullable=False)
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),

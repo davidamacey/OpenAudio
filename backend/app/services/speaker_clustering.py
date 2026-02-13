@@ -262,7 +262,6 @@ def _do_cluster_collection(
 ) -> dict:
     """Internal function to perform clustering."""
     from app.db.models.speaker import Speaker
-    from app.services.opensearch_service import get_speaker_embedding
 
     # Get all speakers in collection
     speakers = db.query(Speaker).filter(Speaker.collection_id == collection_id).all()
@@ -270,14 +269,13 @@ def _do_cluster_collection(
     if not speakers:
         return {"clusters": {}, "speaker_count": 0}
 
-    # Collect embeddings
+    # Collect embeddings directly from speaker models
     embeddings = []
     speaker_ids = []
 
     for speaker in speakers:
-        embedding = get_speaker_embedding(str(speaker.id))
-        if embedding is not None:
-            embeddings.append(embedding)
+        if speaker.embedding is not None:
+            embeddings.append(list(speaker.embedding))
             speaker_ids.append(str(speaker.id))
 
     if not embeddings:

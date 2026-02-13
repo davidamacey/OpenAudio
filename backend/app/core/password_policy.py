@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 @dataclass
 class PasswordValidationResult:
     """Result of password validation."""
+
     is_valid: bool
     errors: list[str] = field(default_factory=list)
 

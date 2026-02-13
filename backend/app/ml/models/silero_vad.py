@@ -143,31 +143,37 @@ class SileroVADWrapper:
 
             # Add silence segment before speech (if gap exists)
             if start > prev_end + 0.01:
-                segments.append({
-                    "start": prev_end,
-                    "end": start,
-                    "confidence": 1.0 - used_threshold,
-                    "is_speech": False,
-                })
+                segments.append(
+                    {
+                        "start": prev_end,
+                        "end": start,
+                        "confidence": 1.0 - used_threshold,
+                        "is_speech": False,
+                    }
+                )
 
             # Add speech segment
-            segments.append({
-                "start": start,
-                "end": end,
-                "confidence": used_threshold,
-                "is_speech": True,
-            })
+            segments.append(
+                {
+                    "start": start,
+                    "end": end,
+                    "confidence": used_threshold,
+                    "is_speech": True,
+                }
+            )
 
             prev_end = end
 
         # Add trailing silence
         if prev_end < total_duration - 0.01:
-            segments.append({
-                "start": prev_end,
-                "end": total_duration,
-                "confidence": 1.0 - used_threshold,
-                "is_speech": False,
-            })
+            segments.append(
+                {
+                    "start": prev_end,
+                    "end": total_duration,
+                    "confidence": 1.0 - used_threshold,
+                    "is_speech": False,
+                }
+            )
 
         logger.info(
             f"Silero VAD detected {sum(1 for s in segments if s['is_speech'])} speech segments, "

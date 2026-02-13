@@ -7,9 +7,8 @@ Create Date: 2025-01-01 00:00:00.000000
 """
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import UUID
-
 from alembic import op
+from sqlalchemy.dialects.postgresql import UUID
 
 # revision identifiers
 revision = "003_users_auth"
@@ -30,7 +29,9 @@ def upgrade() -> None:
         ),
         sa.Column("role", sa.String(20), nullable=False, server_default="user"),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("true")),
-        sa.Column("failed_login_attempts", sa.Integer(), nullable=False, server_default=sa.text("0")),
+        sa.Column(
+            "failed_login_attempts", sa.Integer(), nullable=False, server_default=sa.text("0")
+        ),
         sa.Column("locked_until", sa.DateTime(timezone=True), nullable=True),
         sa.Column("lockout_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
         sa.Column("last_login_at", sa.DateTime(timezone=True), nullable=True),

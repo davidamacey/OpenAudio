@@ -63,9 +63,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Create non-root user
 RUN groupadd -r openaudio && \
     useradd -r -g openaudio -u 1000 -m -s /bin/bash openaudio && \
-    mkdir -p /app/uploads /app/outputs /app/checkpoints /app/temp && \
+    mkdir -p /app/data/uploads /app/data/outputs /app/data/temp && \
     chown -R openaudio:openaudio /app && \
-    mkdir -p /home/openaudio/.cache/huggingface && \
+    mkdir -p /home/openaudio/.cache/huggingface \
+             /home/openaudio/.cache/torch \
+             /home/openaudio/.cache/modelscope && \
     chown -R openaudio:openaudio /home/openaudio/.cache
 
 # Copy Python venv from builder stage
@@ -78,8 +80,9 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     HF_HOME=/home/openaudio/.cache/huggingface \
-    SENTENCE_TRANSFORMERS_HOME=/home/openaudio/.cache/sentence-transformers \
-    TORCH_HOME=/home/openaudio/.cache/torch
+    TRANSFORMERS_CACHE=/home/openaudio/.cache/huggingface/transformers \
+    TORCH_HOME=/home/openaudio/.cache/torch \
+    MODELSCOPE_CACHE=/home/openaudio/.cache/modelscope
 
 # Copy application code
 COPY --chown=openaudio:openaudio . .

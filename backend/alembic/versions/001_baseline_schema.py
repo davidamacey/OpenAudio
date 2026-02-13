@@ -8,9 +8,9 @@ Complete database schema generated from ORM models.
 """
 
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
-
 from alembic import op
+from pgvector.sqlalchemy import Vector
+from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = "001_baseline"
@@ -21,20 +21,36 @@ depends_on = None
 
 def upgrade():
     """Create all tables."""
-    # Enable UUID extension
+    # Enable required extensions
     op.execute('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"')
+    op.execute('CREATE EXTENSION IF NOT EXISTS "vector"')
 
     # ========================================
     # COLLECTIONS TABLE
     # ========================================
     op.create_table(
         "collections",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False, default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            nullable=False,
+            default=sa.text("gen_random_uuid()"),
+        ),
         sa.Column("name", sa.String(255), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("collection_metadata", postgresql.JSONB(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_collections_name"), "collections", ["name"])
@@ -44,7 +60,12 @@ def upgrade():
     # ========================================
     op.create_table(
         "audio_files",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False, default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            nullable=False,
+            default=sa.text("gen_random_uuid()"),
+        ),
         sa.Column("name", sa.String(255), nullable=False),
         sa.Column("original_filename", sa.String(255), nullable=False),
         sa.Column("storage_path", sa.String(512), nullable=False),
@@ -61,8 +82,18 @@ def upgrade():
             sa.ForeignKey("collections.id", ondelete="SET NULL"),
             nullable=True,
         ),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_audio_files_name"), "audio_files", ["name"])
@@ -73,7 +104,12 @@ def upgrade():
     # ========================================
     op.create_table(
         "tasks",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False, default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            nullable=False,
+            default=sa.text("gen_random_uuid()"),
+        ),
         sa.Column("task_type", sa.String(50), nullable=False),
         sa.Column("status", sa.String(20), nullable=False, server_default="pending"),
         sa.Column("progress", sa.Float(), nullable=True),
@@ -89,8 +125,18 @@ def upgrade():
             sa.ForeignKey("audio_files.id", ondelete="CASCADE"),
             nullable=True,
         ),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
         sa.CheckConstraint(
             "status IN ('pending', 'queued', 'processing', 'completed', 'failed', 'cancelled')",
@@ -107,10 +153,15 @@ def upgrade():
     # ========================================
     op.create_table(
         "speakers",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False, default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            nullable=False,
+            default=sa.text("gen_random_uuid()"),
+        ),
         sa.Column("name", sa.String(255), nullable=False),
         sa.Column("verified", sa.Boolean(), nullable=False, server_default="false"),
-        sa.Column("embedding", postgresql.ARRAY(sa.Float()), nullable=True),
+        sa.Column("embedding", Vector(256), nullable=True),
         sa.Column("embedding_model", sa.String(100), nullable=True),
         sa.Column("total_speaking_time", sa.Float(), nullable=True),
         sa.Column("segment_count", sa.Integer(), nullable=True),
@@ -127,20 +178,44 @@ def upgrade():
             sa.ForeignKey("collections.id", ondelete="SET NULL"),
             nullable=True,
         ),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_speakers_name"), "speakers", ["name"])
     op.create_index(op.f("ix_speakers_file_id"), "speakers", ["file_id"])
     op.create_index(op.f("ix_speakers_collection_id"), "speakers", ["collection_id"])
 
+    # HNSW index for cosine similarity search on speaker embeddings
+    op.execute(
+        """
+        CREATE INDEX ix_speakers_embedding_cosine ON speakers
+        USING hnsw (embedding vector_cosine_ops)
+        WITH (m = 24, ef_construction = 128)
+        """
+    )
+
     # ========================================
     # SPEAKER SEGMENTS TABLE
     # ========================================
     op.create_table(
         "speaker_segments",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False, default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            nullable=False,
+            default=sa.text("gen_random_uuid()"),
+        ),
         sa.Column("start_time", sa.Float(), nullable=False),
         sa.Column("end_time", sa.Float(), nullable=False),
         sa.Column("confidence", sa.Float(), nullable=True),
@@ -158,8 +233,18 @@ def upgrade():
             sa.ForeignKey("speakers.id", ondelete="CASCADE"),
             nullable=False,
         ),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_speaker_segments_start_time"), "speaker_segments", ["start_time"])
@@ -172,7 +257,12 @@ def upgrade():
     # ========================================
     op.create_table(
         "overlap_regions",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False, default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            nullable=False,
+            default=sa.text("gen_random_uuid()"),
+        ),
         sa.Column(
             "file_id",
             postgresql.UUID(as_uuid=True),
@@ -182,8 +272,18 @@ def upgrade():
         sa.Column("start_time", sa.Float(), nullable=False),
         sa.Column("end_time", sa.Float(), nullable=False),
         sa.Column("speaker_ids", postgresql.ARRAY(postgresql.UUID(as_uuid=True)), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_overlap_regions_file_id"), "overlap_regions", ["file_id"])
@@ -193,7 +293,12 @@ def upgrade():
     # ========================================
     op.create_table(
         "audio_metrics",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False, default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            nullable=False,
+            default=sa.text("gen_random_uuid()"),
+        ),
         sa.Column("rms", sa.Float(), nullable=True),
         sa.Column("peak", sa.Float(), nullable=True),
         sa.Column("lufs", sa.Float(), nullable=True),
@@ -215,8 +320,18 @@ def upgrade():
             nullable=False,
             unique=True,
         ),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_audio_metrics_file_id"), "audio_metrics", ["file_id"])
@@ -226,13 +341,17 @@ def upgrade():
     # ========================================
     op.create_table(
         "sound_events",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False, default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            nullable=False,
+            default=sa.text("gen_random_uuid()"),
+        ),
         sa.Column("label", sa.String(255), nullable=False),
         sa.Column("category", sa.String(100), nullable=True),
         sa.Column("start_time", sa.Float(), nullable=False),
         sa.Column("end_time", sa.Float(), nullable=False),
         sa.Column("confidence", sa.Float(), nullable=True),
-        sa.Column("embedding", postgresql.ARRAY(sa.Float()), nullable=True),
         sa.Column("event_metadata", postgresql.JSONB(), nullable=True),
         sa.Column(
             "file_id",
@@ -240,8 +359,18 @@ def upgrade():
             sa.ForeignKey("audio_files.id", ondelete="CASCADE"),
             nullable=False,
         ),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_sound_events_label"), "sound_events", ["label"])
@@ -255,7 +384,12 @@ def upgrade():
     # ========================================
     op.create_table(
         "separation_results",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False, default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            nullable=False,
+            default=sa.text("gen_random_uuid()"),
+        ),
         sa.Column(
             "task_id",
             postgresql.UUID(as_uuid=True),
@@ -270,11 +404,23 @@ def upgrade():
         ),
         sa.Column("model_name", sa.String(100), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
-        sa.Column("stems", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
+        sa.Column(
+            "stems", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")
+        ),
         sa.Column("start_time", sa.Float(), nullable=True),
         sa.Column("end_time", sa.Float(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_separation_results_task_id"), "separation_results", ["task_id"])
@@ -286,7 +432,12 @@ def upgrade():
     # ========================================
     op.create_table(
         "exports",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False, default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            nullable=False,
+            default=sa.text("gen_random_uuid()"),
+        ),
         sa.Column(
             "collection_id",
             postgresql.UUID(as_uuid=True),
@@ -297,8 +448,18 @@ def upgrade():
         sa.Column("export_type", sa.String(50), nullable=False),
         sa.Column("params", postgresql.JSONB(), nullable=True),
         sa.Column("minio_key", sa.String(500), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_exports_collection_id"), "exports", ["collection_id"])
@@ -313,7 +474,12 @@ def upgrade():
         sa.Column("key", sa.String(100), nullable=False, unique=True),
         sa.Column("value", sa.Text(), nullable=True),
         sa.Column("description", sa.Text(), nullable=True),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_system_settings_key"), "system_settings", ["key"])
@@ -329,9 +495,7 @@ def upgrade():
             ('analysis.yamnet_threshold', '0.5', 'Confidence threshold for YAMNet sound event detection'),
             ('analysis.enable_bpm', 'true', 'Enable BPM detection for audio files'),
             ('analysis.enable_key', 'true', 'Enable musical key detection for audio files'),
-            ('storage.default_bucket', 'openaudio', 'Default MinIO bucket for file storage'),
-            ('search.embedding_model', 'all-MiniLM-L6-v2', 'Embedding model for semantic search'),
-            ('search.embedding_dimension', '384', 'Embedding vector dimension')
+            ('storage.default_bucket', 'openaudio', 'Default MinIO bucket for file storage')
         ON CONFLICT (key) DO NOTHING
         """
     )
@@ -408,3 +572,6 @@ def downgrade():
     op.drop_table("tasks")
     op.drop_table("audio_files")
     op.drop_table("collections")
+
+    # Drop extensions
+    op.execute('DROP EXTENSION IF EXISTS "vector"')

@@ -6,9 +6,7 @@ Covers: list, get status, cancel, retry, delete, stats summary.
 
 from unittest.mock import MagicMock, patch
 
-import pytest
-
-from app.db.models import AudioFile, Task
+from app.db.models import Task
 
 
 class TestListTasks:
@@ -175,9 +173,7 @@ class TestCancelTask:
         assert resp.status_code == 400
 
     def test_cancel_not_found(self, client):
-        resp = client.post(
-            "/api/v1/tasks/00000000-0000-0000-0000-000000000000/cancel"
-        )
+        resp = client.post("/api/v1/tasks/00000000-0000-0000-0000-000000000000/cancel")
         assert resp.status_code == 404
 
 
@@ -211,9 +207,7 @@ class TestRetryTask:
         assert resp.status_code == 400
 
     def test_retry_not_found(self, client):
-        resp = client.post(
-            "/api/v1/tasks/00000000-0000-0000-0000-000000000000/retry"
-        )
+        resp = client.post("/api/v1/tasks/00000000-0000-0000-0000-000000000000/retry")
         assert resp.status_code == 404
 
 
@@ -268,9 +262,7 @@ class TestDeleteTask:
         assert resp.status_code == 400
 
     def test_delete_not_found(self, client):
-        resp = client.delete(
-            "/api/v1/tasks/00000000-0000-0000-0000-000000000000"
-        )
+        resp = client.delete("/api/v1/tasks/00000000-0000-0000-0000-000000000000")
         assert resp.status_code == 404
 
 
@@ -287,11 +279,13 @@ class TestTaskStats:
     def test_stats_with_tasks(self, client, db, create_audio_file):
         af = create_audio_file()
         db.flush()
-        db.add_all([
-            Task(task_type="diarization", status="pending", file_id=af.id),
-            Task(task_type="diarization", status="completed", file_id=af.id),
-            Task(task_type="separation", status="pending", file_id=af.id),
-        ])
+        db.add_all(
+            [
+                Task(task_type="diarization", status="pending", file_id=af.id),
+                Task(task_type="diarization", status="completed", file_id=af.id),
+                Task(task_type="separation", status="pending", file_id=af.id),
+            ]
+        )
         db.flush()
 
         resp = client.get("/api/v1/tasks/stats/summary")

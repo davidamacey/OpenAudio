@@ -7,14 +7,12 @@
 
 import type {
   AnalysisResultRow,
+  AnalysisRowType,
   TimelineSegment,
   VadSegment,
   EmotionSegment,
 } from "$lib/types/analysis";
-import type {
-  SpeakerData,
-  AudioEvent,
-} from "$lib/types/collection";
+import type { SpeakerData, AudioEvent } from "$lib/types/collection";
 import { SPEAKER_COLORS } from "$lib/types/speaker";
 
 // Emotion colors
@@ -66,7 +64,8 @@ export function normalizeSpeakers(speakers: SpeakerData[]): AnalysisResultRow {
   // Overlapping segments from different speakers are rendered with opacity
   // so both are visible.
   const allSegments: TimelineSegment[] = speakers.flatMap((speaker, index) => {
-    const color = speaker.color || SPEAKER_COLORS[index % SPEAKER_COLORS.length];
+    const color =
+      speaker.color || SPEAKER_COLORS[index % SPEAKER_COLORS.length];
     return speaker.segments.map((seg) => ({
       id: `${speaker.speakerId}-${seg.start}`,
       start: seg.start,
@@ -132,7 +131,9 @@ export function normalizeEvents(events: AudioEvent[]): AnalysisResultRow {
   };
 }
 
-export function normalizeEmotion(segments: EmotionSegment[]): AnalysisResultRow {
+export function normalizeEmotion(
+  segments: EmotionSegment[],
+): AnalysisResultRow {
   const timelineSegments: TimelineSegment[] = segments.map((s) => ({
     id: s.id,
     start: s.start,
@@ -186,7 +187,8 @@ export interface BuildTimelineRowsOptions {
 export function buildTimelineRows(
   options: BuildTimelineRowsOptions,
 ): AnalysisResultRow[] {
-  const { speakers, events, timelineData, vadSegments, emotionSegments } = options;
+  const { speakers, events, timelineData, vadSegments, emotionSegments } =
+    options;
   const rows: AnalysisResultRow[] = [];
 
   // 1. VAD (voice activity)
@@ -211,7 +213,10 @@ export function buildTimelineRows(
   }
 
   // 3. Emotion (how speakers sound)
-  if (timelineData?.emotionSegments && timelineData.emotionSegments.length > 0) {
+  if (
+    timelineData?.emotionSegments &&
+    timelineData.emotionSegments.length > 0
+  ) {
     rows.push(normalizeEmotion(timelineData.emotionSegments));
   } else if (emotionSegments && emotionSegments.length > 0) {
     // Convert EmotionSegmentInput to EmotionSegment format

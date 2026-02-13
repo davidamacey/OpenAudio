@@ -19,16 +19,26 @@
   import FileDropzone from "$components/upload/FileDropzone.svelte";
   import ProcessingStatus from "$components/common/ProcessingStatus.svelte";
   import SearchRow from "$components/timeline/SearchRow.svelte";
+  import SeparationTrack from "$components/waveform/SeparationTrack.svelte";
+  import EnhanceTrack from "$components/waveform/EnhanceTrack.svelte";
   import Button from "$components/common/Button.svelte";
   import Modal from "$components/common/Modal.svelte";
   import { timelineStore } from "$lib/stores/timeline.svelte";
   import { collectionsStore } from "$lib/stores/collections.svelte";
   import { playbackStore } from "$lib/stores/playback.svelte";
+  import { separationsStore } from "$lib/stores/separations.svelte";
+  import { enhancementsStore } from "$lib/stores/enhancements.svelte";
   import {
     uploadFileToCollection,
     updateTrackAlignments,
   } from "$lib/api/collections";
   import { getFileWithAnalysis } from "$lib/api/files";
+  import {
+    getSeparationResults,
+    deleteSeparationResult,
+    getEnhancementResults,
+    deleteEnhancementResult,
+  } from "$lib/api/analysis";
   import { getSpeakerColor } from "$lib/types/speaker";
   import { post } from "$lib/api/client";
   import { toast } from "$components/common/Toast.svelte";
@@ -101,14 +111,78 @@
   let vadSegments = $derived(collection?.vadSegments ?? []);
   let emotionSegments = $derived(collection?.emotionSegments ?? []);
 
+  async function refreshSeparationResults() {
+    for (const file of collection.files) {
+      try {
+        const results = await getSeparationResults(file.id);
+        for (const result of results) {
+          separationsStore.addResult(result);
+        }
+      } catch {
+        // ignore - file may not have any separation results
+      }
+    }
+  }
+
+  async function refreshEnhancementResults() {
+    for (const file of collection.files) {
+      try {
+        const results = await getEnhancementResults(file.id);
+        for (const result of results) {
+          enhancementsStore.addResult(result);
+        }
+      } catch {
+        // ignore - file may not have any enhancement results
+      }
+    }
+  }
+
+  async function handleRemoveEnhancement(taskId: string) {
+    try {
+      await deleteEnhancementResult(taskId);
+      enhancementsStore.removeTrack(taskId);
+      toast.success("Enhancement removed");
+    } catch (err) {
+      toast.error(
+        "Failed to remove",
+        err instanceof Error ? err.message : "Unknown error",
+      );
+    }
+  }
+
+  async function handleRemoveSeparation(taskId: string) {
+    try {
+      await deleteSeparationResult(taskId);
+      separationsStore.removeTrack(taskId);
+      toast.success("Separation removed");
+    } catch (err) {
+      toast.error(
+        "Failed to remove",
+        err instanceof Error ? err.message : "Unknown error",
+      );
+    }
+  }
+
+  const separationTracks = $derived(
+    collection.files.flatMap((f) => separationsStore.tracksForFile(f.id)),
+  );
+
+  const enhancementTracks = $derived(
+    collection.files.flatMap((f) => enhancementsStore.tracksForFile(f.id)),
+  );
+
   onMount(() => {
     if (!isSingleFile) {
       collectionsStore.updateCurrent(collection);
     }
+    refreshSeparationResults();
+    refreshEnhancementResults();
   });
 
   onDestroy(() => {
     playbackStore.reset();
+    separationsStore.reset();
+    enhancementsStore.reset();
   });
 
   async function handleUpload(files: File[]) {
@@ -151,7 +225,6 @@
     fileId: string,
     changes: Partial<TrackAlignment>,
   ) {
-    if (isSingleFile) return;
     const currentAlignment = collection.alignments.find(
       (a) => a.fileId === fileId,
     );
@@ -170,6 +243,12 @@
 
     if (!currentAlignment) {
       updatedAlignments.push(newAlignment);
+    }
+
+    if (isSingleFile) {
+      // In single-file mode, update locally without API call
+      collection = { ...collection, alignments: updatedAlignments };
+      return;
     }
 
     try {
@@ -331,11 +410,15 @@
 
   async function handleProcessingComplete() {
     await refreshCollection();
+    await refreshSeparationResults();
+    await refreshEnhancementResults();
     toast.success("Processing complete", "All analysis tasks finished");
   }
 
   async function handleTaskComplete() {
     await refreshCollection();
+    await refreshSeparationResults();
+    await refreshEnhancementResults();
   }
 </script>
 
@@ -450,13 +533,64 @@
                   />
                 </div>
               {/if}
+
+              <!-- Separation Tracks -->
+              {#if separationTracks.length > 0}
+                <div class="border-t border-gray-800">
+                  <div
+                    class="flex items-center justify-between px-4 py-1.5 bg-teal-900/10 sticky left-0"
+                  >
+                    <span class="text-xs font-medium text-teal-400 uppercase"
+                      >Source Separation
+                      <span class="text-gray-500 normal-case">({separationTracks.length})</span>
+                    </span>
+                  </div>
+                  {#each separationTracks as track (track.result.taskId)}
+                    {@const fileAlignment = collection.alignments?.find((a) => a.fileId === track.result.fileId)}
+                    <SeparationTrack
+                      {track}
+                      {pixelsPerSecond}
+                      offsetSeconds={fileAlignment?.offset ?? 0}
+                      onremove={() => handleRemoveSeparation(track.result.taskId)}
+                    />
+                  {/each}
+                </div>
+              {/if}
+
+              <!-- Enhancement Tracks -->
+              {#if enhancementTracks.length > 0}
+                <div class="border-t border-gray-800">
+                  <div
+                    class="flex items-center justify-between px-4 py-1.5 bg-amber-900/10 sticky left-0"
+                  >
+                    <span class="text-xs font-medium text-amber-400 uppercase"
+                      >Enhanced Audio
+                      <span class="text-gray-500 normal-case">({enhancementTracks.length})</span>
+                    </span>
+                  </div>
+                  {#each enhancementTracks as track (track.result.taskId)}
+                    {@const fileAlignment = collection.alignments?.find((a) => a.fileId === track.result.fileId)}
+                    <EnhanceTrack
+                      {track}
+                      {pixelsPerSecond}
+                      offsetSeconds={fileAlignment?.offset ?? 0}
+                      onremove={() => handleRemoveEnhancement(track.result.taskId)}
+                    />
+                  {/each}
+                </div>
+              {/if}
             {/snippet}
           </MultiTrackEditor>
         </div>
 
-        <!-- Search Row -->
+        <!-- Search & Separation Row -->
         <SearchRow
           collectionId={collection.id}
+          files={collection.files.map((f) => ({
+            id: f.id,
+            filename: f.originalFilename || f.filename,
+          }))}
+          defaultFileId={collection.files[0]?.id}
           onsearch={handleSearch}
         />
 
@@ -498,7 +632,7 @@
                       {/if}
                     </div>
                   </div>
-                  <span class="text-[10px] text-gray-600">CLAP</span>
+                  <span class="text-[10px] text-gray-600">Audio</span>
                 </button>
               {/each}
 

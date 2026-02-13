@@ -226,7 +226,7 @@ health_check() {
 
     # Backend
     echo -n "Backend API: "
-    if docker compose exec -T backend curl -sf http://localhost:8000/health > /dev/null 2>&1; then
+    if docker compose exec -T backend curl -sf http://localhost:8080/health > /dev/null 2>&1; then
         echo -e "${GREEN}Healthy${NC}"
     else
         echo -e "${RED}Unhealthy${NC}"
@@ -251,15 +251,6 @@ health_check() {
         ALL_HEALTHY=false
     fi
 
-    # OpenSearch
-    echo -n "OpenSearch: "
-    if docker compose exec -T opensearch curl -sf http://localhost:9200 > /dev/null 2>&1; then
-        echo -e "${GREEN}Healthy${NC}"
-    else
-        echo -e "${RED}Unhealthy${NC}"
-        ALL_HEALTHY=false
-    fi
-
     # MinIO
     echo -n "MinIO: "
     if docker compose exec -T minio curl -sf http://localhost:9000/minio/health/live > /dev/null 2>&1; then
@@ -269,9 +260,18 @@ health_check() {
         ALL_HEALTHY=false
     fi
 
-    # Celery Worker
-    echo -n "Celery Worker: "
-    if docker compose ps celery-worker 2>/dev/null | grep -q "Up"; then
+    # Celery Torch Worker
+    echo -n "Celery Torch Worker: "
+    if docker compose ps celery-torch-worker 2>/dev/null | grep -q "Up"; then
+        echo -e "${GREEN}Running${NC}"
+    else
+        echo -e "${RED}Not Running${NC}"
+        ALL_HEALTHY=false
+    fi
+
+    # Celery CPU Worker
+    echo -n "Celery CPU Worker: "
+    if docker compose ps celery-cpu-worker 2>/dev/null | grep -q "Up"; then
         echo -e "${GREEN}Running${NC}"
     else
         echo -e "${RED}Not Running${NC}"
@@ -351,7 +351,7 @@ download_models() {
     log_header "Downloading ML Models"
 
     if [ -f "./scripts/download-models.sh" ]; then
-        ./scripts/download-models.sh
+        ./scripts/download-models.sh --docker
     else
         log_error "Model download script not found"
         exit 1
@@ -449,11 +449,11 @@ purge_all() {
 print_access_info() {
     echo ""
     log_header "Access Information"
-    echo -e "  Frontend:           ${CYAN}http://localhost:3000${NC}"
-    echo -e "  Backend API:        ${CYAN}http://localhost:8000${NC}"
-    echo -e "  API Documentation:  ${CYAN}http://localhost:8000/docs${NC}"
-    echo -e "  MinIO Console:      ${CYAN}http://localhost:9001${NC}"
-    echo -e "  Flower Dashboard:   ${CYAN}http://localhost:5555${NC}"
+    echo -e "  Frontend:           ${CYAN}http://localhost:${FRONTEND_PORT:-5473}${NC}"
+    echo -e "  Backend API:        ${CYAN}http://localhost:${BACKEND_PORT:-5474}${NC}"
+    echo -e "  API Documentation:  ${CYAN}http://localhost:${BACKEND_PORT:-5474}/docs${NC}"
+    echo -e "  MinIO Console:      ${CYAN}http://localhost:${MINIO_CONSOLE_PORT:-5479}${NC}"
+    echo -e "  Flower Dashboard:   ${CYAN}http://localhost:${FLOWER_PORT:-5475}${NC}"
     echo ""
 }
 

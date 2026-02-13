@@ -12,17 +12,17 @@ RUN apk add --no-cache \
     g++ \
     git
 
-# Copy package files
+# Copy package files and install dependencies.
+# These are baked into the image; the entrypoint re-installs if the bind mount
+# shadows them (i.e. host ./frontend:/app has no node_modules/).
 COPY package.json package-lock.json ./
-
-# Install dependencies
 RUN npm install
 
 # Copy application code
 COPY . .
 
-# Expose port 5173 for Vite dev server
-EXPOSE 5173
+# Expose port 3000 for Vite dev server (configured in vite.config.ts)
+EXPOSE 3000
 
-# Start the development server
-CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+# Install deps if missing (bind mount may shadow image node_modules), then start dev server
+CMD ["sh", "-c", "[ -d node_modules ] || npm install && exec npm run dev -- --host 0.0.0.0"]

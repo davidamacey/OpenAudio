@@ -9,7 +9,6 @@ export type AnalysisRowType =
   | "speakers"
   | "events"
   | "emotion"
-  | "clap"
   | "separation";
 
 export interface TimelineSegment {

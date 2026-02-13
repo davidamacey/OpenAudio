@@ -4,6 +4,7 @@ OpenAudio Configuration Module
 Pydantic Settings class for managing all environment variables and configuration.
 """
 
+import os
 from functools import lru_cache
 
 from pydantic import Field, field_validator
@@ -147,24 +148,17 @@ class Settings(BaseSettings):
         scheme = "https" if self.MINIO_SECURE else "http"
         return f"{scheme}://localhost:{self.MINIO_PUBLISHED_PORT}"
 
-    # OpenSearch
-    OPENSEARCH_HOST: str = "localhost"
-    OPENSEARCH_PORT: int = 9200
-    OPENSEARCH_USER: str = "admin"
-    OPENSEARCH_PASSWORD: str = "admin"
-    OPENSEARCH_VERIFY_CERTS: bool = False
-    OPENSEARCH_SPEAKER_INDEX: str = "openaudio-speakers"
-    OPENSEARCH_EVENT_INDEX: str = "openaudio-events"
-    OPENSEARCH_AUDIO_INDEX: str = "openaudio-audio"
-
     # HuggingFace
     HF_TOKEN: str | None = None
-    HF_HOME: str = "./models"
+    HF_HOME: str = os.path.expanduser("~/.cache/huggingface")
 
-    # Model Cache
-    MODEL_CACHE_DIR: str = "./models"
-    TORCH_HOME: str = "./models"
-    TRANSFORMERS_CACHE: str = "./models"
+    # Model Cache - default to ~/.cache subdirectories (matches Dockerfile ENV).
+    # In Docker containers these are overridden by Dockerfile ENV vars and mounted
+    # as host bind-mounts (e.g. ./models/torch:/home/openaudio/.cache/torch).
+    # Outside Docker these create user-local caches that don't pollute the repo.
+    MODEL_CACHE_DIR: str = os.path.expanduser("~/.cache/openaudio/models")
+    TORCH_HOME: str = os.path.expanduser("~/.cache/torch")
+    TRANSFORMERS_CACHE: str = os.path.expanduser("~/.cache/huggingface/transformers")
 
     # GPU Settings
     CUDA_VISIBLE_DEVICES: str | None = None
@@ -173,8 +167,9 @@ class Settings(BaseSettings):
     USE_BF16: bool = False
 
     # File Storage
-    UPLOAD_DIR: str = "./uploads"
-    OUTPUT_DIR: str = "./outputs"
+    UPLOAD_DIR: str = "./data/uploads"
+    OUTPUT_DIR: str = "./data/outputs"
+    TEMP_DIR: str = "./data/temp"
     MAX_UPLOAD_SIZE_MB: int = 2048
     ALLOWED_AUDIO_EXTENSIONS: list[str] = Field(
         default_factory=lambda: [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".wma"]
@@ -186,7 +181,6 @@ class Settings(BaseSettings):
     # Auto-Processing on Upload (hardcoded backend behavior)
     # These are product features, not user preferences
     AUTO_PROCESS_ON_UPLOAD: bool = True
-    AUTO_EXTRACT_CLAP_EMBEDDINGS: bool = True  # Required for SAM Audio text search
     AUTO_DETECT_EVENTS: bool = True
     AUTO_EVENT_DETECTION_MODEL: str = "yamnet"  # beats, yamnet, or ast
     AUTO_DIARIZATION: bool = True
@@ -213,8 +207,6 @@ class Settings(BaseSettings):
 
     # Sound Event Detection
     YAMNET_CONFIDENCE_THRESHOLD: float = 0.3
-    CLAP_SIMILARITY_THRESHOLD: float = 0.5
-    CLAP_CHECKPOINT_PATH: str | None = None
     EVENT_MIN_DURATION: float = 0.1
     EVENT_MERGE_THRESHOLD: float = 0.3
 
@@ -229,11 +221,6 @@ class Settings(BaseSettings):
 
     # Silero VAD
     SILERO_VAD_THRESHOLD: float = 0.5
-
-    # Source Separation
-    DEMUCS_MODEL: str = "htdemucs"
-    DEMUCS_SHIFTS: int = 1
-    DEMUCS_OVERLAP: float = 0.25
 
     # Audio Enhancement
     DEEPFILTER_ATTEN_LIMIT: float = 100.0

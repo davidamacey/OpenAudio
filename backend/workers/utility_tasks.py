@@ -27,8 +27,8 @@ def cleanup_temp_files(self) -> dict:
     Returns:
         Cleanup results
     """
-    temp_dir = getattr(settings, "TEMP_DIR", "/app/temp")
-    upload_dir = getattr(settings, "UPLOAD_DIR", "/app/uploads")
+    temp_dir = settings.TEMP_DIR
+    upload_dir = settings.UPLOAD_DIR
     max_age_seconds = 24 * 3600  # 24 hours
     now = time.time()
     removed_count = 0
@@ -71,9 +71,7 @@ def cleanup_temp_files(self) -> dict:
         "timestamp": datetime.utcnow().isoformat(),
     }
 
-    logger.info(
-        f"Temp cleanup: removed {removed_count} files, freed {result['freed_mb']}MB"
-    )
+    logger.info(f"Temp cleanup: removed {removed_count} files, freed {result['freed_mb']}MB")
     return result
 
 

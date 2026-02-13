@@ -8,8 +8,6 @@ Tests API key authentication in both development mode and with key set.
 
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from app.db.models import Task
 
 
@@ -219,9 +217,7 @@ class TestPluginTaskStatus:
         assert data["error"] == "Model not found"
 
     def test_status_not_found(self, client):
-        resp = client.get(
-            "/api/v1/plugin/status/00000000-0000-0000-0000-000000000000"
-        )
+        resp = client.get("/api/v1/plugin/status/00000000-0000-0000-0000-000000000000")
         assert resp.status_code == 404
 
 

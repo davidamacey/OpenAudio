@@ -6,8 +6,9 @@ Represents a detected or identified speaker in audio files.
 
 from typing import TYPE_CHECKING, Optional
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import Boolean, Column, Float, ForeignKey, Integer, String
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, relationship
 
 from app.db.base import Base
@@ -38,7 +39,7 @@ class Speaker(Base):
     verified = Column(Boolean, default=False, nullable=False)
 
     # Voice embedding (256-dim for WeSpeaker/PyAnnote v4)
-    embedding = Column(ARRAY(Float), nullable=True)
+    embedding = Column(Vector(256), nullable=True)
     embedding_model = Column(String(100), nullable=True)
 
     # Statistics
@@ -84,7 +85,7 @@ class Speaker(Base):
     @property
     def has_embedding(self) -> bool:
         """Check if speaker has an embedding."""
-        return self.embedding is not None and len(self.embedding) > 0
+        return self.embedding is not None
 
     @property
     def average_segment_duration(self) -> float:

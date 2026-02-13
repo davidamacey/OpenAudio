@@ -41,11 +41,12 @@ def detect_sound_events(
     from app.db.models.audio_file import AudioFile
     from app.db.models.sound_event import SoundEvent
     from app.db.session import SessionManager
-    from app.ml.models.yamnet import load_yamnet
+    from app.ml.registry import model_registry
     from app.services.minio_service import minio_service
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
 
+    temp_path = os.path.join(settings.UPLOAD_DIR, f"events_{file_id}.tmp")
     try:
         with SessionManager() as db:
             # Get audio file
@@ -54,7 +55,6 @@ def detect_sound_events(
                 raise ValueError(f"Audio file {file_id} not found")
 
             # Download file
-            temp_path = os.path.join(settings.UPLOAD_DIR, f"events_{file_id}.tmp")
             os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
             minio_service.download_file(
@@ -68,8 +68,8 @@ def detect_sound_events(
             # Load audio
             audio, sr = sf.read(temp_path)
 
-            # Run YAMNet (PyTorch)
-            yamnet = load_yamnet()
+            # Run YAMNet (PyTorch) via model registry for VRAM management
+            yamnet = model_registry.get("yamnet")
             events = yamnet.detect_events(
                 audio,
                 sample_rate=sr,
@@ -78,6 +78,12 @@ def detect_sound_events(
             )
 
             update_task_status(task_id, TaskStatus.PROCESSING, progress=60)
+
+            # Delete existing events from this model for this file (prevents duplicates on re-run)
+            db.query(SoundEvent).filter(
+                SoundEvent.file_id == file_id,
+                SoundEvent.model == "yamnet",
+            ).delete()
 
             # Store events
             for event in events:
@@ -94,12 +100,9 @@ def detect_sound_events(
 
             db.commit()
 
-            # Cleanup
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
-
             result = {
                 "file_id": str(file_id),
+                "model": "yamnet",
                 "event_count": len(events),
                 "categories": list({e.get("category", "Unknown") for e in events}),
             }
@@ -111,6 +114,9 @@ def detect_sound_events(
         logger.error(f"Event detection failed: {e}")
         update_task_status(task_id, TaskStatus.FAILED, error=str(e))
         raise
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 @shared_task(bind=True, queue="gpu")
@@ -143,7 +149,6 @@ def diarize_audio(
     from app.db.session import SessionManager
     from app.ml.pyannote_v4 import extract_embeddings_from_pipeline, run_diarization
     from app.services.minio_service import minio_service
-    from app.services.opensearch_service import add_speaker_embedding
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
 
@@ -235,22 +240,6 @@ def diarize_audio(
                             emb_speaker.embedding = embedding.tolist()
                             emb_speaker.embedding_model = "pyannote"
 
-                            # Index in OpenSearch
-                            try:
-                                add_speaker_embedding(
-                                    speaker_id=str(emb_speaker.id),
-                                    file_id=str(file_id),
-                                    name=emb_speaker.name,
-                                    embedding=embedding.tolist(),
-                                    collection_id=str(audio_file.collection_id)
-                                    if audio_file.collection_id
-                                    else None,
-                                    segment_count=emb_speaker.segment_count,
-                                    total_duration=emb_speaker.total_speaking_time,
-                                )
-                            except Exception as os_err:
-                                logger.warning(f"OpenSearch indexing failed: {os_err}")
-
                     db.commit()
                 except Exception as emb_err:
                     logger.warning(f"Embedding extraction failed (non-blocking): {emb_err}")
@@ -276,119 +265,13 @@ def diarize_audio(
 
 
 @shared_task(bind=True, queue="gpu")
-def separate_sources(
-    self,
-    file_id: str,
-    task_id: str,
-    model: str = "demucs",
-    stems: list[str] | None = None,
-    text_prompt: str | None = None,
-) -> dict:
-    """
-    Run source separation on an audio file.
-
-    Args:
-        file_id: Audio file UUID
-        task_id: Task UUID
-        model: Model to use (demucs or sam_audio)
-        stems: Stems to extract (for demucs)
-        text_prompt: Text prompt (for sam_audio)
-
-    Returns:
-        Separation results
-    """
-
-    from app.db.models.audio_file import AudioFile
-    from app.db.session import SessionManager
-    from app.ml.registry import model_registry
-    from app.services.minio_service import minio_service
-
-    update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
-
-    try:
-        with SessionManager() as db:
-            # Get audio file
-            audio_file = db.query(AudioFile).filter(AudioFile.id == file_id).first()
-            if not audio_file:
-                raise ValueError(f"Audio file {file_id} not found")
-
-            # Download file
-            temp_path = os.path.join(settings.UPLOAD_DIR, f"separate_{file_id}.tmp")
-            output_dir = os.path.join(settings.OUTPUT_DIR, str(task_id))
-            os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-            os.makedirs(output_dir, exist_ok=True)
-
-            minio_service.download_file(
-                settings.MINIO_BUCKET_AUDIO,
-                os.path.basename(audio_file.storage_path),
-                temp_path,
-            )
-
-            update_task_status(task_id, TaskStatus.PROCESSING, progress=10)
-
-            output_paths = {}
-
-            if model == "demucs":
-                # Use Demucs
-                try:
-                    demucs = model_registry.get("demucs")
-                except Exception as e:
-                    update_task_status(task_id, TaskStatus.FAILED,
-                        error=f"Failed to load model: {str(e)}")
-                    return
-                output_paths = demucs.separate_file(temp_path, output_dir, stems)
-
-            elif model == "sam_audio":
-                # SAM Audio runs in a dedicated container - see workers/sam_tasks.py
-                raise ValueError(
-                    "SAM Audio separation should be dispatched to "
-                    "workers.sam_tasks.separate_with_sam (queue: sam)"
-                )
-
-            update_task_status(task_id, TaskStatus.PROCESSING, progress=80)
-
-            # Upload outputs to MinIO
-            uploaded_paths = {}
-            for stem_name, path in output_paths.items():
-                minio_path = f"{task_id}/{stem_name}.wav"
-                minio_service.upload_file(
-                    path,
-                    settings.MINIO_BUCKET_EXPORTS,
-                    minio_path,
-                )
-                uploaded_paths[stem_name] = minio_path
-
-            # Cleanup
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
-            for path in output_paths.values():
-                if os.path.exists(path):
-                    os.remove(path)
-
-            result = {
-                "file_id": str(file_id),
-                "model": model,
-                "stems": list(uploaded_paths.keys()),
-                "output_paths": uploaded_paths,
-            }
-
-            update_task_status(task_id, TaskStatus.COMPLETED, progress=100, result=result)
-            return result
-
-    except Exception as e:
-        logger.error(f"Separation failed: {e}")
-        update_task_status(task_id, TaskStatus.FAILED, error=str(e))
-        raise
-
-
-@shared_task(bind=True, queue="gpu")
 def detect_events_beats(
     self,
     file_id: str,
     task_id: str,
     confidence_threshold: float = 0.5,
     min_duration: float = 0.1,
-) -> dict:
+) -> dict | None:
     """
     Run BEATs sound event detection on an audio file.
 
@@ -411,13 +294,13 @@ def detect_events_beats(
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
 
+    temp_path = os.path.join(settings.UPLOAD_DIR, f"beats_{file_id}.tmp")
     try:
         with SessionManager() as db:
             audio_file = db.query(AudioFile).filter(AudioFile.id == file_id).first()
             if not audio_file:
                 raise ValueError(f"Audio file {file_id} not found")
 
-            temp_path = os.path.join(settings.UPLOAD_DIR, f"beats_{file_id}.tmp")
             os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
             minio_service.download_file(
                 settings.MINIO_BUCKET_AUDIO,
@@ -431,9 +314,8 @@ def detect_events_beats(
             try:
                 beats = model_registry.get("beats")
             except Exception as e:
-                update_task_status(task_id, TaskStatus.FAILED,
-                    error=f"Failed to load model: {str(e)}")
-                return
+                update_task_status(task_id, TaskStatus.FAILED, error=f"Failed to load model: {e!s}")
+                return None
             events = beats.detect_events(
                 audio,
                 sr,
@@ -443,27 +325,31 @@ def detect_events_beats(
 
             update_task_status(task_id, TaskStatus.PROCESSING, progress=80)
 
+            # Delete existing events from this model for this file (prevents duplicates on re-run)
+            db.query(SoundEvent).filter(
+                SoundEvent.file_id == file_id,
+                SoundEvent.model == "beats",
+            ).delete()
+
             for event in events:
                 db.add(
                     SoundEvent(
                         file_id=file_id,
                         label=event["label"],
-                        category=event["category"],
+                        category=event.get("category"),
                         start_time=event["start"],
                         end_time=event["end"],
-                        confidence=event["confidence"],
+                        confidence=event.get("confidence"),
                         model="beats",
                     )
                 )
             db.commit()
 
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
-
             result = {
                 "file_id": str(file_id),
                 "model": "beats",
                 "event_count": len(events),
+                "categories": list({e.get("category", "Unknown") for e in events}),
             }
             update_task_status(task_id, TaskStatus.COMPLETED, progress=100, result=result)
             return result
@@ -472,6 +358,9 @@ def detect_events_beats(
         logger.error(f"BEATs event detection failed: {e}")
         update_task_status(task_id, TaskStatus.FAILED, error=str(e))
         raise
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 @shared_task(bind=True, queue="gpu")
@@ -481,7 +370,7 @@ def detect_events_ast(
     task_id: str,
     confidence_threshold: float = 0.3,
     min_duration: float = 0.1,
-) -> dict:
+) -> dict | None:
     """
     Run AST sound event detection on an audio file.
 
@@ -504,13 +393,13 @@ def detect_events_ast(
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
 
+    temp_path = os.path.join(settings.UPLOAD_DIR, f"ast_{file_id}.tmp")
     try:
         with SessionManager() as db:
             audio_file = db.query(AudioFile).filter(AudioFile.id == file_id).first()
             if not audio_file:
                 raise ValueError(f"Audio file {file_id} not found")
 
-            temp_path = os.path.join(settings.UPLOAD_DIR, f"ast_{file_id}.tmp")
             os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
             minio_service.download_file(
                 settings.MINIO_BUCKET_AUDIO,
@@ -524,9 +413,8 @@ def detect_events_ast(
             try:
                 ast_model = model_registry.get("ast")
             except Exception as e:
-                update_task_status(task_id, TaskStatus.FAILED,
-                    error=f"Failed to load model: {str(e)}")
-                return
+                update_task_status(task_id, TaskStatus.FAILED, error=f"Failed to load model: {e!s}")
+                return None
             events = ast_model.detect_events(
                 audio,
                 sr,
@@ -536,27 +424,31 @@ def detect_events_ast(
 
             update_task_status(task_id, TaskStatus.PROCESSING, progress=80)
 
+            # Delete existing events from this model for this file (prevents duplicates on re-run)
+            db.query(SoundEvent).filter(
+                SoundEvent.file_id == file_id,
+                SoundEvent.model == "ast",
+            ).delete()
+
             for event in events:
                 db.add(
                     SoundEvent(
                         file_id=file_id,
                         label=event["label"],
-                        category=event["category"],
+                        category=event.get("category"),
                         start_time=event["start"],
                         end_time=event["end"],
-                        confidence=event["confidence"],
+                        confidence=event.get("confidence"),
                         model="ast",
                     )
                 )
             db.commit()
 
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
-
             result = {
                 "file_id": str(file_id),
                 "model": "ast",
                 "event_count": len(events),
+                "categories": list({e.get("category", "Unknown") for e in events}),
             }
             update_task_status(task_id, TaskStatus.COMPLETED, progress=100, result=result)
             return result
@@ -565,106 +457,9 @@ def detect_events_ast(
         logger.error(f"AST event detection failed: {e}")
         update_task_status(task_id, TaskStatus.FAILED, error=str(e))
         raise
-
-
-@shared_task(bind=True, queue="gpu")
-def detect_events_clap(
-    self,
-    file_id: str,
-    task_id: str,
-    confidence_threshold: float = 0.3,
-    custom_categories: list[str] | None = None,
-    min_duration: float = 0.1,
-) -> dict:
-    """
-    Run CLAP zero-shot sound event detection on an audio file.
-
-    Args:
-        file_id: Audio file UUID
-        task_id: Task UUID
-        confidence_threshold: Minimum confidence for detection
-        custom_categories: Custom categories to detect
-        min_duration: Minimum event duration in seconds
-
-    Returns:
-        Detection results
-    """
-    import soundfile as sf
-
-    from app.db.models.audio_file import AudioFile
-    from app.db.models.sound_event import SoundEvent
-    from app.db.session import SessionManager
-    from app.ml.registry import model_registry
-    from app.services.minio_service import minio_service
-
-    update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
-
-    try:
-        with SessionManager() as db:
-            audio_file = db.query(AudioFile).filter(AudioFile.id == file_id).first()
-            if not audio_file:
-                raise ValueError(f"Audio file {file_id} not found")
-
-            if not custom_categories:
-                raise ValueError("CLAP requires custom_categories to be specified")
-
-            temp_path = os.path.join(settings.UPLOAD_DIR, f"clap_{file_id}.tmp")
-            os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-            minio_service.download_file(
-                settings.MINIO_BUCKET_AUDIO,
-                os.path.basename(audio_file.storage_path),
-                temp_path,
-            )
-
-            update_task_status(task_id, TaskStatus.PROCESSING, progress=10)
-
-            audio, sr = sf.read(temp_path)
-            try:
-                clap = model_registry.get("clap")
-            except Exception as e:
-                update_task_status(task_id, TaskStatus.FAILED,
-                    error=f"Failed to load model: {str(e)}")
-                return
-            events = clap.detect_custom_events(
-                audio,
-                categories=custom_categories,
-                sample_rate=sr,
-                threshold=confidence_threshold,
-                min_duration=min_duration,
-            )
-
-            update_task_status(task_id, TaskStatus.PROCESSING, progress=80)
-
-            for event in events:
-                db.add(
-                    SoundEvent(
-                        file_id=file_id,
-                        label=event["label"],
-                        category=event["category"],
-                        start_time=event["start"],
-                        end_time=event["end"],
-                        confidence=event["confidence"],
-                        model="clap",
-                    )
-                )
-            db.commit()
-
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
-
-            result = {
-                "file_id": str(file_id),
-                "model": "clap",
-                "event_count": len(events),
-                "categories": custom_categories,
-            }
-            update_task_status(task_id, TaskStatus.COMPLETED, progress=100, result=result)
-            return result
-
-    except Exception as e:
-        logger.error(f"CLAP event detection failed: {e}")
-        update_task_status(task_id, TaskStatus.FAILED, error=str(e))
-        raise
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 @shared_task(bind=True, queue="gpu")
@@ -673,7 +468,7 @@ def detect_emotions(
     file_id: str,
     task_id: str,
     use_diarization: bool = True,
-) -> dict:
+) -> dict | None:
     """
     Run emotion detection on an audio file.
 
@@ -719,9 +514,7 @@ def detect_emotions(
             )
 
             if not vad_segments and not speaker_segments:
-                logger.info(
-                    f"No voice/speech detected in {file_id}, skipping emotion detection"
-                )
+                logger.info(f"No voice/speech detected in {file_id}, skipping emotion detection")
                 result_data = {
                     "file_id": str(file_id),
                     "model": "emotion2vec_plus",
@@ -746,9 +539,8 @@ def detect_emotions(
             try:
                 emotion_model = model_registry.get("emotion2vec")
             except Exception as e:
-                update_task_status(task_id, TaskStatus.FAILED,
-                    error=f"Failed to load model: {str(e)}")
-                return
+                update_task_status(task_id, TaskStatus.FAILED, error=f"Failed to load model: {e!s}")
+                return None
 
             if use_diarization and speaker_segments:
                 # Use speaker segments for emotion detection
@@ -764,7 +556,9 @@ def detect_emotions(
                     db.add(
                         EmotionSegment(
                             file_id=file_id,
-                            speaker_segment_id=speaker_segments[i].id if i < len(speaker_segments) else None,
+                            speaker_segment_id=speaker_segments[i].id
+                            if i < len(speaker_segments)
+                            else None,
                             start_time=result["start"],
                             end_time=result["end"],
                             emotion=result["emotion"],
@@ -775,10 +569,7 @@ def detect_emotions(
                     )
             elif vad_segments:
                 # Use VAD speech segments for emotion detection
-                seg_dicts = [
-                    {"start": s.start_time, "end": s.end_time}
-                    for s in vad_segments
-                ]
+                seg_dicts = [{"start": s.start_time, "end": s.end_time} for s in vad_segments]
                 results = emotion_model.predict_segments(audio, seg_dicts, sr)
                 update_task_status(task_id, TaskStatus.PROCESSING, progress=80)
 
@@ -863,7 +654,6 @@ def extract_speaker_embedding(
     from app.ml.pyannote_v4 import extract_embeddings_from_pipeline
     from app.ml.registry import model_registry
     from app.services.minio_service import minio_service
-    from app.services.opensearch_service import add_speaker_embedding
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
 
@@ -901,7 +691,6 @@ def extract_speaker_embedding(
             update_task_status(task_id, TaskStatus.PROCESSING, progress=30)
 
             # Use the pyannote pipeline's own embedding model
-            import numpy as np
 
             pipeline = model_registry.get("pyannote")
             seg_dicts = [
@@ -910,7 +699,9 @@ def extract_speaker_embedding(
             ]
 
             embeddings_map = extract_embeddings_from_pipeline(
-                pipeline, temp_path, seg_dicts,
+                pipeline,
+                temp_path,
+                seg_dicts,
             )
 
             if not embeddings_map or speaker.name not in embeddings_map:
@@ -925,24 +716,13 @@ def extract_speaker_embedding(
             speaker.embedding_model = "pyannote"
             db.commit()
 
-            # Index in OpenSearch
-            add_speaker_embedding(
-                speaker_id=str(speaker.id),
-                file_id=str(speaker.file_id),
-                name=speaker.name,
-                embedding=final_embedding.tolist(),
-                collection_id=str(speaker.collection_id) if speaker.collection_id else None,
-                segment_count=len(segments),
-                total_duration=speaker.total_speaking_time,
-            )
-
             # Cleanup
             if os.path.exists(temp_path):
                 os.remove(temp_path)
 
             result = {
                 "speaker_id": str(speaker_id),
-                "segment_count": len(embeddings),
+                "segment_count": len(segments),
                 "embedding_dimension": len(final_embedding),
             }
 

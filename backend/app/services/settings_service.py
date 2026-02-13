@@ -21,10 +21,8 @@ from app.schemas.settings import (
     AnalysisToggles,
     AppSettings,
     AudioProcessingSettings,
-    EmotionDetectionSettings,
     ExportSettings,
     GpuSettings,
-    VadSettings,
 )
 
 logger = logging.getLogger(__name__)
@@ -93,11 +91,7 @@ class SettingsService:
                 logger.warning("Ignoring unknown setting key: %s", key)
                 continue
             str_value = str(value).lower() if isinstance(value, bool) else str(value)
-            existing = (
-                self.db.query(SystemSetting)
-                .filter(SystemSetting.key == key)
-                .first()
-            )
+            existing = self.db.query(SystemSetting).filter(SystemSetting.key == key).first()
             if existing:
                 existing.value = str_value
             else:
@@ -113,9 +107,7 @@ class SettingsService:
         rows = self.db.query(SystemSetting).all()
         return {r.key: r.value for r in rows if r.value is not None}
 
-    def _resolve(
-        self, key: str, db_values: dict[str, str], schema_default: Any
-    ) -> Any:
+    def _resolve(self, key: str, db_values: dict[str, str], schema_default: Any) -> Any:
         """Resolve a single setting: DB > env var > schema default."""
         # 1. DB value
         if key in db_values:
@@ -123,9 +115,7 @@ class SettingsService:
             try:
                 return _cast(db_values[key], target_type)
             except (ValueError, TypeError):
-                logger.warning(
-                    "Invalid DB value for %s: %r, falling back", key, db_values[key]
-                )
+                logger.warning("Invalid DB value for %s: %r, falling back", key, db_values[key])
 
         # 2. Env-var value
         env_attr, _ = _SETTINGS_MAP.get(key, ("", str))
@@ -148,9 +138,7 @@ class SettingsService:
                 event_detection={
                     "enabled": r("event_detection.enabled", True),
                     "model": r("event_detection.model", "yamnet"),
-                    "confidence_threshold": r(
-                        "event_detection.confidence_threshold", 0.5
-                    ),
+                    "confidence_threshold": r("event_detection.confidence_threshold", 0.5),
                 },
                 separation={
                     "enabled": r("separation.enabled", True),

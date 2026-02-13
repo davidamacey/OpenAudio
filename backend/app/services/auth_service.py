@@ -8,7 +8,7 @@ Implements FedRAMP AC-7 account lockout and JWT token rotation.
 import logging
 import secrets
 import string
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import redis
@@ -69,7 +69,7 @@ class AuthService:
             raise AuthenticationError("Invalid email or password")
 
         # Check lockout
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if user.locked_until and user.locked_until > now:
             remaining = int((user.locked_until - now).total_seconds())
             raise AccountLockedError(
@@ -166,7 +166,7 @@ class AuthService:
             email=email,
             full_name=full_name,
             hashed_password=get_password_hash(password),
-            password_changed_at=datetime.now(timezone.utc),
+            password_changed_at=datetime.now(UTC),
         )
         self.db.add(user)
         self.db.commit()
@@ -206,11 +206,7 @@ class AuthService:
             raise AuthenticationError("Invalid refresh token")
 
         # Look up in DB
-        stored = (
-            self.db.query(RefreshToken)
-            .filter(RefreshToken.token_jti == jti)
-            .first()
-        )
+        stored = self.db.query(RefreshToken).filter(RefreshToken.token_jti == jti).first()
         if not stored:
             raise AuthenticationError("Refresh token not found")
 
@@ -220,11 +216,11 @@ class AuthService:
             self.db.query(RefreshToken).filter(
                 RefreshToken.user_id == stored.user_id,
                 RefreshToken.revoked_at.is_(None),
-            ).update({"revoked_at": datetime.now(timezone.utc)})
+            ).update({"revoked_at": datetime.now(UTC)})
             self.db.commit()
             raise AuthenticationError("Token has been revoked")
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if stored.expires_at < now:
             raise AuthenticationError("Refresh token expired")
 
@@ -274,8 +270,8 @@ class AuthService:
             return
 
         # Add to Redis blacklist with TTL
-        now = datetime.now(timezone.utc)
-        exp_dt = datetime.fromtimestamp(exp, tz=timezone.utc)
+        now = datetime.now(UTC)
+        exp_dt = datetime.fromtimestamp(exp, tz=UTC)
         ttl = int((exp_dt - now).total_seconds())
         if ttl <= 0:
             return  # Already expired
@@ -337,7 +333,7 @@ class AuthService:
             full_name="Admin",
             hashed_password=get_password_hash(password),
             role="admin",
-            password_changed_at=datetime.now(timezone.utc),
+            password_changed_at=datetime.now(UTC),
         )
         self.db.add(user)
         self.db.commit()

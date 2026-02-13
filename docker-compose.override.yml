@@ -8,6 +8,14 @@
 #   - Mount source code for live reloading
 #   - Development-specific commands
 #
+# Volume strategy:
+#   ./backend:/app              - Bind mount for live-reload of source code
+#   openaudio_data:/app/data    - Named volume shadows the data/ subdirectory so
+#                                 runtime files (uploads, outputs, temp) are never
+#                                 written to the host source tree. This volume is
+#                                 defined in docker-compose.yml and persists across
+#                                 container restarts.
+#
 # GPU Runtime: To enable GPU acceleration, also load docker-compose.gpu.yml:
 #   docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.gpu.yml up
 #   OR use: ./openaudio.sh start gpu
@@ -20,8 +28,8 @@ services:
       dockerfile: Dockerfile
     volumes:
       - ./backend:/app
+      - openaudio_data:/app/data
       - ./samples:/app/samples:ro
-      - ${MODEL_CACHE_DIR:-./models}/sentence-transformers:/home/openaudio/.cache/sentence-transformers
     command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
     environment:
       - LOG_LEVEL=DEBUG
@@ -33,11 +41,10 @@ services:
       dockerfile: Dockerfile.torch
     volumes:
       - ./backend:/app
+      - openaudio_data:/app/data
       - ./samples:/app/samples:ro
       - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
       - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
-      - ${MODEL_CACHE_DIR:-./models}/sentence-transformers:/home/openaudio/.cache/sentence-transformers
-      - ${MODEL_CACHE_DIR:-./models}/clap:/home/openaudio/.cache/clap
       - ${MODEL_CACHE_DIR:-./models}/beats:/home/openaudio/.cache/beats
       - ${MODEL_CACHE_DIR:-./models}/modelscope:/home/openaudio/.cache/modelscope
     environment:
@@ -53,6 +60,7 @@ services:
       dockerfile: Dockerfile.sam
     volumes:
       - ./backend:/app
+      - openaudio_data:/app/data
       - ./samples:/app/samples:ro
       - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
       - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
@@ -66,6 +74,7 @@ services:
       dockerfile: Dockerfile.enhance
     volumes:
       - ./backend:/app
+      - openaudio_data:/app/data
       - ./samples:/app/samples:ro
       - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
       - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
@@ -79,6 +88,7 @@ services:
       dockerfile: Dockerfile
     volumes:
       - ./backend:/app
+      - openaudio_data:/app/data
       - ./samples:/app/samples:ro
       - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
       - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
@@ -92,6 +102,7 @@ services:
       dockerfile: Dockerfile
     volumes:
       - ./backend:/app
+      - openaudio_data:/app/data
     environment:
       - LOG_LEVEL=DEBUG
 
@@ -102,7 +113,6 @@ services:
       dockerfile: Dockerfile.dev
     volumes:
       - ./frontend:/app
-      - /app/node_modules
     ports:
       - "${FRONTEND_PORT:-5473}:3000"
     environment:
@@ -121,6 +131,7 @@ services:
       dockerfile: Dockerfile
     volumes:
       - ./backend:/app
-      - flower_data:/app
+      - openaudio_data:/app/data
+      - flower_data:/app/flower-db
     environment:
       - LOG_LEVEL=DEBUG

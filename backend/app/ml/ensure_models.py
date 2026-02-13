@@ -16,6 +16,7 @@ import logging
 import os
 import sys
 import time
+from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -26,14 +27,11 @@ QUEUE_MODELS: dict[str, list[str]] = {
     "gpu": [
         "pyannote",
         "wespeaker",
-        "demucs",
-        "clap",
         "beats",
         "ast",
         "emotion2vec",
         "yamnet",
     ],
-    "embedding": ["clap"],
     "cpu": ["silero_vad"],
     "sam": ["sam_audio_small", "sam_audio_base"],
     "enhance": ["deepfilter"],
@@ -75,7 +73,9 @@ def _ensure_pyannote() -> None:
         snapshot_download("pyannote/segmentation-3.0", token=token)
         logger.info("pyannote segmentation model cached.")
     except Exception:
-        logger.warning("Could not download segmentation-3.0 (may not exist or need different token)")
+        logger.warning(
+            "Could not download segmentation-3.0 (may not exist or need different token)"
+        )
 
 
 def _ensure_wespeaker() -> None:
@@ -85,15 +85,6 @@ def _ensure_wespeaker() -> None:
     logger.info("Downloading pyannote/wespeaker-voxceleb-resnet34-LM ...")
     snapshot_download("pyannote/wespeaker-voxceleb-resnet34-LM")
     logger.info("wespeaker model cached.")
-
-
-def _ensure_clap() -> None:
-    """Download CLAP model files via snapshot_download (lightweight)."""
-    from huggingface_hub import snapshot_download
-
-    logger.info("Downloading laion/larger_clap_music_and_speech ...")
-    snapshot_download("laion/larger_clap_music_and_speech")
-    logger.info("CLAP model cached.")
 
 
 def _ensure_ast() -> None:
@@ -118,16 +109,25 @@ def _ensure_beats() -> None:
     finetuned_path = beats_dir / "BEATs_iter3_finetuned_on_AS2M_cpt1.pt"
     pretrained_path = beats_dir / "BEATs_iter3_plus_AS2M.pt"
 
-    if finetuned_path.exists() or pretrained_path.exists():
+    if not (finetuned_path.exists() or pretrained_path.exists()):
+        # Download pre-trained as fallback (fine-tuned requires manual placement)
+        url = "https://huggingface.co/datasets/Bencr/beats-checkpoints/resolve/main/BEATs_iter3_plus_AS2M.pt"
+        logger.info(f"Downloading BEATs checkpoint from {url} ...")
+        urllib.request.urlretrieve(url, str(pretrained_path))  # noqa: S310  # nosec B310
+        logger.info(
+            "BEATs checkpoint cached (pre-trained). For best results, place the fine-tuned checkpoint BEATs_iter3_finetuned_on_AS2M_cpt1.pt in models/beats/."
+        )
+    else:
         which = "fine-tuned" if finetuned_path.exists() else "pre-trained"
         logger.info(f"BEATs checkpoint already cached ({which}).")
-        return
 
-    # Download pre-trained as fallback (fine-tuned requires manual placement)
-    url = "https://huggingface.co/datasets/Bencr/beats-checkpoints/resolve/main/BEATs_iter3_plus_AS2M.pt"
-    logger.info(f"Downloading BEATs checkpoint from {url} ...")
-    urllib.request.urlretrieve(url, str(pretrained_path))  # noqa: S310
-    logger.info("BEATs checkpoint cached (pre-trained). For best results, place the fine-tuned checkpoint BEATs_iter3_finetuned_on_AS2M_cpt1.pt in models/beats/.")
+    # Download AudioSet class labels CSV (needed for BEATs label mapping)
+    csv_path = beats_dir / "audioset_class_map.csv"
+    if not csv_path.exists():
+        csv_url = "http://storage.googleapis.com/us_audioset/youtube_corpus/v1/csv/class_labels_indices.csv"
+        logger.info(f"Downloading AudioSet class labels from {csv_url}")
+        urllib.request.urlretrieve(csv_url, str(csv_path))  # noqa: S310  # nosec B310
+        logger.info("AudioSet class labels cached.")
 
 
 def _ensure_emotion2vec() -> None:
@@ -139,17 +139,6 @@ def _ensure_emotion2vec() -> None:
     del model
     gc.collect()
     logger.info("emotion2vec model cached.")
-
-
-def _ensure_demucs() -> None:
-    """Download Demucs htdemucs model via torch hub."""
-    from demucs.pretrained import get_model
-
-    logger.info("Downloading htdemucs model ...")
-    model = get_model("htdemucs")
-    del model
-    gc.collect()
-    logger.info("Demucs model cached.")
 
 
 def _ensure_yamnet() -> None:
@@ -200,34 +189,20 @@ def _ensure_sam_audio(model_size: str) -> None:
     logger.info(f"SAM Audio {model_size} cached.")
 
 
-def _ensure_sentence_transformers() -> None:
-    """Download sentence-transformers all-MiniLM-L6-v2."""
-    from sentence_transformers import SentenceTransformer
-
-    logger.info("Downloading all-MiniLM-L6-v2 ...")
-    model = SentenceTransformer("all-MiniLM-L6-v2")
-    del model
-    gc.collect()
-    logger.info("sentence-transformers model cached.")
-
-
 # ---------------------------------------------------------------------------
 # Model name -> download function
 # ---------------------------------------------------------------------------
-_DOWNLOADERS: dict[str, callable] = {
+_DOWNLOADERS: dict[str, Callable[[], None]] = {
     "pyannote": _ensure_pyannote,
     "wespeaker": _ensure_wespeaker,
-    "clap": _ensure_clap,
     "ast": _ensure_ast,
     "beats": _ensure_beats,
     "emotion2vec": _ensure_emotion2vec,
-    "demucs": _ensure_demucs,
     "yamnet": _ensure_yamnet,
     "silero_vad": _ensure_silero_vad,
     "deepfilter": _ensure_deepfilter,
     "sam_audio_small": lambda: _ensure_sam_audio("small"),
     "sam_audio_base": lambda: _ensure_sam_audio("base"),
-    "sentence_transformers": _ensure_sentence_transformers,
 }
 
 # ---------------------------------------------------------------------------

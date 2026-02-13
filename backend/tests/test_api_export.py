@@ -7,9 +7,7 @@ Covers: export region, export speaker, export event,
 
 from unittest.mock import MagicMock, patch
 
-import pytest
-
-from app.db.models import AudioFile, Collection, SoundEvent, Speaker, Task
+from app.db.models import SoundEvent, Speaker, Task
 
 
 class TestExportRegion:
@@ -19,9 +17,7 @@ class TestExportRegion:
         db.flush()
         mock_celery.delay.return_value = MagicMock(id="exp-1")
 
-        resp = client.post(
-            f"/api/v1/export/region/{af.id}?start_time=1.0&end_time=5.0"
-        )
+        resp = client.post(f"/api/v1/export/region/{af.id}?start_time=1.0&end_time=5.0")
         assert resp.status_code == 202
         data = resp.json()
         assert data["status"] == "pending"
@@ -42,18 +38,14 @@ class TestExportRegion:
         af = create_audio_file()
         db.flush()
 
-        resp = client.post(
-            f"/api/v1/export/region/{af.id}?start_time=10.0&end_time=5.0"
-        )
+        resp = client.post(f"/api/v1/export/region/{af.id}?start_time=10.0&end_time=5.0")
         assert resp.status_code == 400
 
     def test_export_region_invalid_format(self, client, db, create_audio_file):
         af = create_audio_file()
         db.flush()
 
-        resp = client.post(
-            f"/api/v1/export/region/{af.id}?start_time=0&end_time=5&format=midi"
-        )
+        resp = client.post(f"/api/v1/export/region/{af.id}?start_time=0&end_time=5&format=midi")
         assert resp.status_code == 400
 
     def test_export_region_invalid_sample_rate(self, client, db, create_audio_file):
@@ -69,9 +61,7 @@ class TestExportRegion:
         af = create_audio_file()
         db.flush()
 
-        resp = client.post(
-            f"/api/v1/export/region/{af.id}?start_time=0&end_time=5&bit_depth=7"
-        )
+        resp = client.post(f"/api/v1/export/region/{af.id}?start_time=0&end_time=5&bit_depth=7")
         assert resp.status_code == 400
 
     def test_export_region_file_not_found(self, client):
@@ -103,15 +93,11 @@ class TestExportSpeaker:
         db.flush()
         mock_celery.delay.return_value = MagicMock(id="exp-4")
 
-        resp = client.post(
-            f"/api/v1/export/speaker/{s.id}?merge_segments=false&format=flac"
-        )
+        resp = client.post(f"/api/v1/export/speaker/{s.id}?merge_segments=false&format=flac")
         assert resp.status_code == 202
 
     def test_export_speaker_not_found(self, client):
-        resp = client.post(
-            "/api/v1/export/speaker/00000000-0000-0000-0000-000000000000"
-        )
+        resp = client.post("/api/v1/export/speaker/00000000-0000-0000-0000-000000000000")
         assert resp.status_code == 404
 
 
@@ -119,9 +105,7 @@ class TestExportEvent:
     @patch("workers.export_tasks.export_event")
     def test_export_event_success(self, mock_celery, client, db, create_audio_file):
         af = create_audio_file()
-        event = SoundEvent(
-            file_id=af.id, label="Speech", start_time=1.0, end_time=3.0
-        )
+        event = SoundEvent(file_id=af.id, label="Speech", start_time=1.0, end_time=3.0)
         db.add(event)
         db.flush()
         mock_celery.delay.return_value = MagicMock(id="exp-5")
@@ -134,9 +118,7 @@ class TestExportEvent:
     @patch("workers.export_tasks.export_event")
     def test_export_event_with_padding(self, mock_celery, client, db, create_audio_file):
         af = create_audio_file()
-        event = SoundEvent(
-            file_id=af.id, label="Dog", start_time=5.0, end_time=7.0
-        )
+        event = SoundEvent(file_id=af.id, label="Dog", start_time=5.0, end_time=7.0)
         db.add(event)
         db.flush()
         mock_celery.delay.return_value = MagicMock(id="exp-6")
@@ -145,9 +127,7 @@ class TestExportEvent:
         assert resp.status_code == 202
 
     def test_export_event_not_found(self, client):
-        resp = client.post(
-            "/api/v1/export/event/00000000-0000-0000-0000-000000000000"
-        )
+        resp = client.post("/api/v1/export/event/00000000-0000-0000-0000-000000000000")
         assert resp.status_code == 404
 
 
@@ -169,23 +149,17 @@ class TestExportCollection:
         db.flush()
         mock_celery.delay.return_value = MagicMock(id="exp-8")
 
-        resp = client.post(
-            f"/api/v1/export/collection/{c.id}?include_analysis=false"
-        )
+        resp = client.post(f"/api/v1/export/collection/{c.id}?include_analysis=false")
         assert resp.status_code == 202
 
     def test_export_collection_not_found(self, client):
-        resp = client.post(
-            "/api/v1/export/collection/00000000-0000-0000-0000-000000000000"
-        )
+        resp = client.post("/api/v1/export/collection/00000000-0000-0000-0000-000000000000")
         assert resp.status_code == 404
 
 
 class TestDownloadExport:
     def test_download_task_not_found(self, client):
-        resp = client.get(
-            "/api/v1/export/download/00000000-0000-0000-0000-000000000000"
-        )
+        resp = client.get("/api/v1/export/download/00000000-0000-0000-0000-000000000000")
         assert resp.status_code == 404
 
     def test_download_task_not_completed(self, client, db, create_audio_file):

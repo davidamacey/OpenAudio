@@ -209,13 +209,14 @@ get_project_root() {
 # Create required directories
 create_required_dirs() {
     local DIRS=(
-        "models/pyannote"
-        "models/yamnet"
-        "models/demucs"
-        "models/clap"
+        "models/huggingface"
+        "models/torch"
+        "models/beats"
+        "models/modelscope"
         "data/uploads"
         "data/outputs"
         "data/exports"
+        "data/temp"
         "logs"
         "backups"
     )
@@ -226,6 +227,8 @@ create_required_dirs() {
             log_info "Created directory: $DIR"
         fi
     done
+
+    chown -R 1000:1000 models/ 2>/dev/null || log_warn "Could not set models/ ownership to UID 1000 - you may need: sudo chown -R 1000:1000 models/"
 }
 
 # Validate environment file
@@ -240,7 +243,6 @@ validate_env_file() {
     local REQUIRED_VARS=(
         "POSTGRES_PASSWORD"
         "MINIO_ROOT_PASSWORD"
-        "OPENSEARCH_INITIAL_ADMIN_PASSWORD"
     )
 
     local MISSING=()

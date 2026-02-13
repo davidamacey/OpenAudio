@@ -7,9 +7,7 @@ Covers: list, get, update, delete, extract-embedding,
 
 from unittest.mock import MagicMock, patch
 
-import pytest
-
-from app.db.models import AudioFile, Speaker, SpeakerSegment
+from app.db.models import Speaker, SpeakerSegment
 
 
 class TestListSpeakers:
@@ -62,10 +60,12 @@ class TestListSpeakers:
     def test_search_by_name(self, client, db, create_audio_file):
         af = create_audio_file()
         db.flush()
-        db.add_all([
-            Speaker(name="Alice Wonderland", file_id=af.id),
-            Speaker(name="Bob Builder", file_id=af.id),
-        ])
+        db.add_all(
+            [
+                Speaker(name="Alice Wonderland", file_id=af.id),
+                Speaker(name="Bob Builder", file_id=af.id),
+            ]
+        )
         db.flush()
 
         resp = client.get("/api/v1/speakers/?search=alice")
@@ -106,9 +106,7 @@ class TestGetSpeaker:
         db.add(s)
         db.flush()
 
-        seg = SpeakerSegment(
-            file_id=af.id, speaker_id=s.id, start_time=0.0, end_time=5.0
-        )
+        seg = SpeakerSegment(file_id=af.id, speaker_id=s.id, start_time=0.0, end_time=5.0)
         db.add(seg)
         db.flush()
 
@@ -122,9 +120,7 @@ class TestGetSpeaker:
         db.add(s)
         db.flush()
 
-        seg = SpeakerSegment(
-            file_id=af.id, speaker_id=s.id, start_time=0.0, end_time=5.0
-        )
+        seg = SpeakerSegment(file_id=af.id, speaker_id=s.id, start_time=0.0, end_time=5.0)
         db.add(seg)
         db.flush()
 
@@ -223,15 +219,13 @@ class TestExtractEmbedding:
 
 
 class TestFindMatchingSpeakers:
-    @patch("app.services.opensearch_service.find_matching_speaker")
-    @patch("app.services.opensearch_service.get_speaker_embedding")
-    def test_match_with_results(self, mock_get_emb, mock_find, client, db, create_audio_file):
+    @patch("app.services.speaker_search.find_matching_speaker")
+    def test_match_with_results(self, mock_find, client, db, create_audio_file):
         af = create_audio_file()
-        s = Speaker(name="Alice", file_id=af.id)
+        s = Speaker(name="Alice", file_id=af.id, embedding=[0.1] * 256)
         db.add(s)
         db.flush()
 
-        mock_get_emb.return_value = [0.1] * 256
         mock_find.return_value = {
             "speaker_uuid": str(s.id),
             "name": "Alice Copy",
@@ -245,37 +239,29 @@ class TestFindMatchingSpeakers:
         assert len(data) >= 1
         assert data[0]["similarity"] == 0.92
 
-    @patch("app.services.opensearch_service.get_speaker_embedding")
-    def test_match_no_embedding(self, mock_get_emb, client, db, create_audio_file):
+    def test_match_no_embedding(self, client, db, create_audio_file):
         af = create_audio_file()
         s = Speaker(name="Alice", file_id=af.id)
         db.add(s)
         db.flush()
 
-        mock_get_emb.return_value = None
-
         resp = client.post(f"/api/v1/speakers/match?speaker_id={s.id}")
         assert resp.status_code == 400
 
     def test_match_speaker_not_found(self, client):
-        resp = client.post(
-            "/api/v1/speakers/match?speaker_id=00000000-0000-0000-0000-000000000000"
-        )
+        resp = client.post("/api/v1/speakers/match?speaker_id=00000000-0000-0000-0000-000000000000")
         assert resp.status_code == 404
 
 
 class TestMergeSpeakers:
-    @patch("app.services.opensearch_service.merge_speaker_embeddings")
-    def test_merge_success(self, mock_merge, client, db, create_audio_file):
+    def test_merge_success(self, client, db, create_audio_file):
         af = create_audio_file()
         s1 = Speaker(name="Source", file_id=af.id)
         s2 = Speaker(name="Target", file_id=af.id)
         db.add_all([s1, s2])
         db.flush()
 
-        seg = SpeakerSegment(
-            file_id=af.id, speaker_id=s1.id, start_time=0.0, end_time=1.0
-        )
+        seg = SpeakerSegment(file_id=af.id, speaker_id=s1.id, start_time=0.0, end_time=1.0)
         db.add(seg)
         db.flush()
 
@@ -286,10 +272,8 @@ class TestMergeSpeakers:
         data = resp.json()
         assert data["target_speaker_id"] == str(s2.id)
         assert data["merged_from"] == str(s1.id)
-        mock_merge.assert_called_once()
 
-    @patch("app.services.opensearch_service.merge_speaker_embeddings")
-    def test_merge_source_not_found(self, mock_merge, client, db, create_audio_file):
+    def test_merge_source_not_found(self, client, db, create_audio_file):
         af = create_audio_file()
         s2 = Speaker(name="Target", file_id=af.id)
         db.add(s2)
@@ -300,8 +284,7 @@ class TestMergeSpeakers:
         )
         assert resp.status_code == 404
 
-    @patch("app.services.opensearch_service.merge_speaker_embeddings")
-    def test_merge_target_not_found(self, mock_merge, client, db, create_audio_file):
+    def test_merge_target_not_found(self, client, db, create_audio_file):
         af = create_audio_file()
         s1 = Speaker(name="Source", file_id=af.id)
         db.add(s1)
@@ -333,11 +316,13 @@ class TestSpeakerAppearances:
         db.add(s)
         db.flush()
 
-        db.add_all([
-            SpeakerSegment(file_id=af1.id, speaker_id=s.id, start_time=0.0, end_time=5.0),
-            SpeakerSegment(file_id=af1.id, speaker_id=s.id, start_time=10.0, end_time=15.0),
-            SpeakerSegment(file_id=af2.id, speaker_id=s.id, start_time=0.0, end_time=3.0),
-        ])
+        db.add_all(
+            [
+                SpeakerSegment(file_id=af1.id, speaker_id=s.id, start_time=0.0, end_time=5.0),
+                SpeakerSegment(file_id=af1.id, speaker_id=s.id, start_time=10.0, end_time=15.0),
+                SpeakerSegment(file_id=af2.id, speaker_id=s.id, start_time=0.0, end_time=3.0),
+            ]
+        )
         db.flush()
 
         resp = client.get(f"/api/v1/speakers/{s.id}/appearances")
@@ -347,7 +332,5 @@ class TestSpeakerAppearances:
         assert data["speaker_name"] == "Alice"
 
     def test_appearances_not_found(self, client):
-        resp = client.get(
-            "/api/v1/speakers/00000000-0000-0000-0000-000000000000/appearances"
-        )
+        resp = client.get("/api/v1/speakers/00000000-0000-0000-0000-000000000000/appearances")
         assert resp.status_code == 404

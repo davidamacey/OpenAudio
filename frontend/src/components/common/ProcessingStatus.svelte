@@ -29,6 +29,8 @@
     model: string;
     result_summary: string | null;
     error: string | null;
+    message: string | null;
+    text_prompt: string | null;
     created_at: string | null;
     started_at: string | null;
     completed_at: string | null;
@@ -162,6 +164,8 @@
                 ? String(t.result_summary)
                 : null,
               error: t.error ? String(t.error) : null,
+              message: t.message ? String(t.message) : null,
+              text_prompt: t.text_prompt ? String(t.text_prompt) : null,
               created_at: t.created_at ? String(t.created_at) : null,
               started_at: t.started_at ? String(t.started_at) : null,
               completed_at: t.completed_at
@@ -255,7 +259,7 @@
     <!-- Summary Bar (always visible) -->
     <button
       type="button"
-      class="w-full flex items-center justify-between px-4 py-2.5 hover:bg-gray-800/80 transition-colors"
+      class="w-full flex items-center justify-between px-4 py-1.5 hover:bg-gray-800/80 transition-colors"
       onclick={() => (expanded = !expanded)}
     >
       <div class="flex items-center gap-3">
@@ -332,7 +336,7 @@
 
     <!-- Expanded Task Details -->
     {#if expanded}
-      <div class="px-4 pb-2 space-y-1 max-h-48 overflow-y-auto">
+      <div class="px-4 pb-1.5 space-y-0.5 max-h-36 overflow-y-auto">
         {#each allTasks as task (task.id)}
           {@const Icon = getStatusIcon(task.status)}
           <div
@@ -341,24 +345,40 @@
             <Icon
               class="w-3.5 h-3.5 flex-shrink-0 {getStatusColor(task.status)} {task.status === 'processing' ? 'animate-spin' : ''}"
             />
-            <span class="text-xs font-medium text-gray-200 truncate">
-              {task.type_label}
-            </span>
-            {#if task.model}
-              <span class="text-[10px] px-1 rounded bg-gray-700/50 text-gray-400">
-                {task.model}
-              </span>
-            {/if}
+            <div class="flex flex-col min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-medium text-gray-200 truncate">
+                  {task.type_label}
+                </span>
+                {#if task.model}
+                  <span class="text-[10px] px-1 rounded bg-gray-700/50 text-gray-400">
+                    {task.model}
+                  </span>
+                {/if}
+              </div>
+              {#if task.text_prompt && (task.status === "processing" || task.status === "pending")}
+                <span class="text-[10px] text-teal-400/80 truncate">
+                  Separating: "{task.text_prompt}"
+                </span>
+              {/if}
+            </div>
 
             {#if task.status === "processing" && task.progress > 0}
-              <div class="flex items-center gap-1 ml-auto w-20">
-                <div class="flex-1 h-1 bg-gray-700 rounded-full overflow-hidden">
-                  <div
-                    class="h-full bg-amber-500 transition-all duration-300 rounded-full"
-                    style="width: {task.progress}%"
-                  ></div>
+              <div class="flex flex-col items-end gap-0.5 ml-auto">
+                <div class="flex items-center gap-1 w-24">
+                  <div class="flex-1 h-1 bg-gray-700 rounded-full overflow-hidden">
+                    <div
+                      class="h-full bg-amber-500 transition-all duration-300 rounded-full"
+                      style="width: {task.progress}%"
+                    ></div>
+                  </div>
+                  <span class="text-[10px] text-amber-400 font-mono">{Math.round(task.progress)}%</span>
                 </div>
-                <span class="text-[10px] text-amber-400 font-mono">{Math.round(task.progress)}%</span>
+                {#if task.message}
+                  <span class="text-[10px] text-gray-500 truncate max-w-[200px]">
+                    {task.message}
+                  </span>
+                {/if}
               </div>
             {:else if task.status === "processing"}
               <span class="text-[10px] text-gray-500 ml-auto">Working...</span>

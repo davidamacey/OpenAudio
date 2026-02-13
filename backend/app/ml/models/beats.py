@@ -34,17 +34,16 @@ class BEATsWrapper:
     def load(self):
         """Load the BEATs model."""
         import os
-        import torch
 
-        from app.core.config import settings
+        import torch
 
         if self.checkpoint_path is None:
             # Use cache directory (matches Docker volume mount)
             # Prefer the fine-tuned checkpoint (has classifier head for 527 classes)
             beats_cache = os.path.expanduser("~/.cache/beats")
             finetuned = Path(beats_cache) / "BEATs_iter3_finetuned_on_AS2M_cpt1.pt"
-            pretrained = Path(beats_cache) / "BEATs_iter3_plus_AS2M.pt"
-            self.checkpoint_path = str(finetuned if finetuned.exists() else pretrained)
+            default_checkpoint = Path(beats_cache) / "BEATs_iter3_plus_AS2M.pt"
+            self.checkpoint_path = str(finetuned if finetuned.exists() else default_checkpoint)
 
         logger.info(f"Loading BEATs model from {self.checkpoint_path}")
 
@@ -54,6 +53,14 @@ class BEATsWrapper:
 
             checkpoint = torch.load(self.checkpoint_path, map_location="cpu", weights_only=False)
             self.cfg = BEATsConfig(checkpoint["cfg"])
+
+            if not self.cfg.finetuned_model:
+                logger.warning(
+                    "BEATs loaded with pre-trained checkpoint (no classifier head). "
+                    "Event detection requires a fine-tuned checkpoint like "
+                    "BEATs_iter3_plus_AS2M.pt or BEATs_iter3_finetuned_on_AS2M_cpt1.pt"
+                )
+
             self.model = BEATs(self.cfg)
             self.model.load_state_dict(checkpoint["model"])
             self.model.eval()
@@ -114,8 +121,8 @@ class BEATsWrapper:
             with open(csv_path) as f:
                 reader = csv.DictReader(f)
                 for row in reader:
-                    mid_to_name[row['mid']] = row['display_name']
-                    idx_to_name[row['index']] = row['display_name']
+                    mid_to_name[row["mid"]] = row["display_name"]
+                    idx_to_name[row["index"]] = row["display_name"]
 
             if checkpoint_mids:
                 # Use checkpoint's index→MID to map model output → display name
@@ -177,6 +184,9 @@ class BEATsWrapper:
         if np.max(np.abs(audio)) > 0:
             audio = audio / np.max(np.abs(audio))
 
+        # Total audio duration for clamping event boundaries
+        audio_duration = len(audio) / sample_rate
+
         # Sliding window parameters
         window_size = int(1.0 * sample_rate)  # 1 second windows
         hop_size = int(0.5 * sample_rate)  # 0.5 second hop
@@ -200,7 +210,16 @@ class BEATsWrapper:
                 waveform = torch.from_numpy(chunk).unsqueeze(0).to(device)
                 padding_mask = torch.zeros(1, waveform.shape[1], dtype=torch.bool, device=device)
                 probs = self.model.extract_features(waveform, padding_mask=padding_mask)[0]
-                probs = torch.sigmoid(probs).mean(dim=1).squeeze(0).cpu().numpy()
+
+                if self.cfg and self.cfg.finetuned_model:
+                    # Fine-tuned: output is (batch, num_classes) already sigmoid'd
+                    probs = probs.squeeze(0).cpu().numpy()
+                else:
+                    # Pre-trained: output is (batch, time, embed_dim), needs reduction
+                    probs = torch.sigmoid(probs).mean(dim=1).squeeze(0).cpu().numpy()
+
+                # Ensure probs is a 1-D array (guard against 0-d scalars)
+                probs = np.atleast_1d(probs)
 
                 # Get detections above threshold
                 detected_classes = set()
@@ -210,15 +229,18 @@ class BEATsWrapper:
                         confidence = float(probs[class_idx])
                         detected_classes.add(label)
 
+                        # Clamp end time to audio duration
+                        end_time = min(frame_time + 1.0, audio_duration)
+
                         if label not in current_events:
                             current_events[label] = {
                                 "label": label,
                                 "start": frame_time,
-                                "end": frame_time + 1.0,
+                                "end": end_time,
                                 "confidences": [confidence],
                             }
                         else:
-                            current_events[label]["end"] = frame_time + 1.0
+                            current_events[label]["end"] = end_time
                             current_events[label]["confidences"].append(confidence)
 
                 # End events that are no longer detected
@@ -227,25 +249,29 @@ class BEATsWrapper:
                     event = current_events.pop(name)
                     duration = event["end"] - event["start"]
                     if duration >= min_duration:
-                        events.append({
-                            "label": event["label"],
-                            "category": get_category(event["label"]),
-                            "start": event["start"],
-                            "end": event["end"],
-                            "confidence": float(np.mean(event["confidences"])),
-                        })
+                        events.append(
+                            {
+                                "label": event["label"],
+                                "category": get_category(event["label"]),
+                                "start": event["start"],
+                                "end": event["end"],
+                                "confidence": float(np.mean(event["confidences"])),
+                            }
+                        )
 
         # End remaining events
         for event in current_events.values():
             duration = event["end"] - event["start"]
             if duration >= min_duration:
-                events.append({
-                    "label": event["label"],
-                    "category": get_category(event["label"]),
-                    "start": event["start"],
-                    "end": event["end"],
-                    "confidence": float(np.mean(event["confidences"])),
-                })
+                events.append(
+                    {
+                        "label": event["label"],
+                        "category": get_category(event["label"]),
+                        "start": event["start"],
+                        "end": min(event["end"], audio_duration),
+                        "confidence": float(np.mean(event["confidences"])),
+                    }
+                )
 
         events.sort(key=lambda x: x["start"])
         logger.info(f"BEATs detected {len(events)} events")
@@ -257,6 +283,7 @@ class BEATsWrapper:
             del self.model
             self.model = None
             import torch
+
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
             logger.info("Unloaded BEATs model")

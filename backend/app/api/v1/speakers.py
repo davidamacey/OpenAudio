@@ -112,12 +112,6 @@ async def update_speaker(
     db.commit()
     db.refresh(speaker)
 
-    # Update OpenSearch if embedding exists
-    if speaker.embedding:
-        from app.services.opensearch_service import update_speaker_display_name
-
-        update_speaker_display_name(str(speaker.id), speaker.name)
-
     return SpeakerResponse.model_validate(speaker)
 
 
@@ -202,11 +196,11 @@ async def find_matching_speakers(
     """
     Find speakers matching a given speaker's voice.
 
-    Uses vector similarity search in OpenSearch to find
+    Uses pgvector cosine similarity search to find
     speakers with similar voice embeddings.
     """
     from app.db.models.speaker import Speaker
-    from app.services.opensearch_service import find_matching_speaker, get_speaker_embedding
+    from app.services.speaker_search import find_matching_speaker
 
     speaker = db.query(Speaker).filter(Speaker.id == speaker_id).first()
     if not speaker:
@@ -215,21 +209,17 @@ async def find_matching_speakers(
             detail=f"Speaker {speaker_id} not found",
         )
 
-    # Get speaker embedding
-    embedding = get_speaker_embedding(str(speaker_id))
-    if not embedding:
+    if not speaker.embedding:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Speaker has no embedding. Run extract-embedding first.",
         )
 
-    # Find matching speakers
-    # Note: This is a simplified version - real implementation would
-    # use batch_find_matching_speakers for better performance
+    # Find matching speakers via pgvector cosine similarity
     matches = []
     match = find_matching_speaker(
-        embedding=embedding,
-        user_id=1,  # TODO: Get from auth
+        db=db,
+        embedding=list(speaker.embedding),
         threshold=threshold,
         collection_ids=[str(collection_id)] if collection_id else None,
         exclude_speaker_ids=[speaker.id],
@@ -262,7 +252,6 @@ async def merge_speakers(
     """
     from app.db.models.speaker import Speaker
     from app.db.models.speaker_segment import SpeakerSegment
-    from app.services.opensearch_service import merge_speaker_embeddings
 
     source = db.query(Speaker).filter(Speaker.id == source_speaker_id).first()
     target = db.query(Speaker).filter(Speaker.id == target_speaker_id).first()
@@ -283,14 +272,7 @@ async def merge_speakers(
         {SpeakerSegment.speaker_id: target_speaker_id}
     )
 
-    # Merge embeddings in OpenSearch
-    merge_speaker_embeddings(
-        str(source_speaker_id),
-        str(target_speaker_id),
-        [],  # Collection IDs would be updated here
-    )
-
-    # Delete source speaker
+    # Delete source speaker (embedding stays on target via PostgreSQL)
     db.delete(source)
     db.commit()
 

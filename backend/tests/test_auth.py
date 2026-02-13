@@ -1,12 +1,13 @@
 """Integration tests for authentication endpoints."""
 
+import contextlib
 import uuid
 
 import pytest
 from jose import jwt
 
 from app.core.config import settings
-from app.core.security import create_access_token, create_refresh_token
+from app.core.security import create_access_token
 
 
 class TestRegister:
@@ -459,11 +460,9 @@ class TestDatabaseSetup:
 
         # Check either unique constraint or unique index on email
         email_unique = any(
-            "email" in (uc.get("column_names", []))
-            for uc in unique_constraints
+            "email" in (uc.get("column_names", [])) for uc in unique_constraints
         ) or any(
-            idx.get("unique", False) and "email" in idx.get("column_names", [])
-            for idx in indexes
+            idx.get("unique", False) and "email" in idx.get("column_names", []) for idx in indexes
         )
         assert email_unique, "users.email should have a unique constraint"
 
@@ -869,7 +868,9 @@ class TestLockout:
         )
         assert response.status_code == 423
 
-    def test_lockout_even_with_correct_password(self, client, registered_user, test_email, test_password):
+    def test_lockout_even_with_correct_password(
+        self, client, registered_user, test_email, test_password
+    ):
         """Locked account rejects even correct password."""
         # Lock the account
         for i in range(5):
@@ -885,7 +886,9 @@ class TestLockout:
         )
         assert response.status_code == 423
 
-    def test_failed_count_resets_on_success(self, client, registered_user, test_email, test_password):
+    def test_failed_count_resets_on_success(
+        self, client, registered_user, test_email, test_password
+    ):
         """Successful login resets failed attempt counter."""
         # Make 3 failed attempts (below threshold of 5)
         for i in range(3):
@@ -933,12 +936,11 @@ class TestFirstAdminCreation:
 
     def test_no_admin_created_when_users_exist(self, db_session, registered_user):
         """No admin created when users already exist."""
-        from app.services.auth_service import AuthService
-
         # registered_user fixture already created a user via API
         # But since we clean tables, let's create one directly
         from app.core.security import get_password_hash
         from app.db.models.user import User
+        from app.services.auth_service import AuthService
 
         user = User(
             email="existing@example.com",
@@ -1061,7 +1063,7 @@ class TestAuthServiceDirect:
 
     def test_authenticate_wrong_password_raises(self, db_session):
         """Wrong password raises AuthenticationError."""
-        from app.services.auth_service import AuthService, AuthenticationError
+        from app.services.auth_service import AuthenticationError, AuthService
 
         service = AuthService(db_session)
         service.register(email="wrong@example.com", password="SecureP@ss123!")
@@ -1071,7 +1073,7 @@ class TestAuthServiceDirect:
 
     def test_authenticate_nonexistent_user_raises(self, db_session):
         """Non-existent user raises AuthenticationError."""
-        from app.services.auth_service import AuthService, AuthenticationError
+        from app.services.auth_service import AuthenticationError, AuthService
 
         service = AuthService(db_session)
         with pytest.raises(AuthenticationError):
@@ -1091,26 +1093,24 @@ class TestAuthServiceDirect:
             user_agent="TestAgent/1.0",
         )
 
-        token = db_session.query(RefreshToken).filter(
-            RefreshToken.ip_address == "192.168.1.1"
-        ).first()
+        token = (
+            db_session.query(RefreshToken).filter(RefreshToken.ip_address == "192.168.1.1").first()
+        )
         assert token is not None
         assert token.user_agent == "TestAgent/1.0"
 
     def test_lockout_increments_lockout_count(self, db_session):
         """Lockout increments lockout_count for progressive durations."""
         from app.db.models.user import User
-        from app.services.auth_service import AccountLockedError, AuthService
+        from app.services.auth_service import AuthService
 
         service = AuthService(db_session)
         service.register(email="lockme@example.com", password="SecureP@ss123!")
 
         # Fail enough times to trigger lockout
         for _ in range(settings.ACCOUNT_LOCKOUT_THRESHOLD):
-            try:
+            with contextlib.suppress(Exception):
                 service.authenticate(email="lockme@example.com", password="Wrong123!@#abc")
-            except Exception:
-                pass
 
         user = db_session.query(User).filter(User.email == "lockme@example.com").first()
         assert user.lockout_count == 1
@@ -1123,17 +1123,15 @@ class TestAuthServiceDirect:
 
         service = AuthService(db_session)
         service.register(email="rotate@example.com", password="SecureP@ss123!")
-        _user, tokens = service.authenticate(
-            email="rotate@example.com", password="SecureP@ss123!"
-        )
+        _user, tokens = service.authenticate(email="rotate@example.com", password="SecureP@ss123!")
 
         # Refresh
         service.refresh_tokens(tokens.refresh_token)
 
         # Old token should be revoked
-        old_token = db_session.query(RefreshToken).filter(
-            RefreshToken.revoked_at.isnot(None)
-        ).first()
+        old_token = (
+            db_session.query(RefreshToken).filter(RefreshToken.revoked_at.isnot(None)).first()
+        )
         assert old_token is not None
 
     def test_refresh_reuse_revokes_all_user_tokens(self, db_session):
@@ -1143,9 +1141,7 @@ class TestAuthServiceDirect:
 
         service = AuthService(db_session)
         service.register(email="reuse@example.com", password="SecureP@ss123!")
-        _user, tokens = service.authenticate(
-            email="reuse@example.com", password="SecureP@ss123!"
-        )
+        _user, tokens = service.authenticate(email="reuse@example.com", password="SecureP@ss123!")
 
         old_refresh = tokens.refresh_token
 
@@ -1157,8 +1153,12 @@ class TestAuthServiceDirect:
             service.refresh_tokens(old_refresh)
 
         # All tokens for this user should be revoked
-        active_tokens = db_session.query(RefreshToken).filter(
-            RefreshToken.user_id == _user.id,
-            RefreshToken.revoked_at.is_(None),
-        ).count()
+        active_tokens = (
+            db_session.query(RefreshToken)
+            .filter(
+                RefreshToken.user_id == _user.id,
+                RefreshToken.revoked_at.is_(None),
+            )
+            .count()
+        )
         assert active_tokens == 0

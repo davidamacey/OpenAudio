@@ -7,7 +7,7 @@ Represents a detected sound event in audio files.
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Column, Float, ForeignKey, String
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, relationship
 
 from app.db.base import Base
@@ -27,7 +27,6 @@ class SoundEvent(Base):
         start_time: Event start time in seconds
         end_time: Event end time in seconds
         confidence: Detection confidence score
-        embedding: CLAP embedding for the event (optional)
         event_metadata: Additional metadata as JSON
     """
 
@@ -46,9 +45,6 @@ class SoundEvent(Base):
 
     # Confidence
     confidence = Column(Float, nullable=True)
-
-    # Optional CLAP embedding (512-dim)
-    embedding = Column(ARRAY(Float), nullable=True)
 
     # Additional data
     event_metadata = Column(JSONB, nullable=True, default=dict)

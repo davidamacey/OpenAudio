@@ -31,6 +31,7 @@ SAMPLES_DIR = Path("/app/samples")
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def get_sample(subdir: str, filename: str) -> Path:
     """Return sample path, skip test if missing."""
     path = SAMPLES_DIR / subdir / filename
@@ -53,9 +54,9 @@ def upload_sample(wav_path: Path) -> tuple[str, str]:
 
     # Upload to MinIO
     try:
-        from app.core.config import settings
-
         from minio import Minio
+
+        from app.core.config import settings
 
         client = Minio(
             settings.MINIO_ENDPOINT,
@@ -359,124 +360,6 @@ class TestPyAnnoteDiarization:
 
 
 # ===========================================================================
-# Demucs Source Separation Tests  (celery-torch-worker, -m torch)
-# ===========================================================================
-
-
-@pytest.mark.torch
-class TestDemucsSourceSeparation:
-    """Demucs source separation tests — run in celery-torch-worker."""
-
-    def test_demucs_model_loads(self):
-        """Verify Demucs loads via model registry."""
-        from app.ml.registry import model_registry
-
-        demucs = model_registry.get("demucs")
-        assert demucs is not None
-
-    def test_demucs_separates_into_4_stems(self):
-        """Demucs separates music into drums/bass/vocals/other."""
-        from app.ml.registry import model_registry
-
-        wav_path = get_sample("demucs", "collectathon_theme.wav")
-        audio, sr = load_audio(wav_path)
-
-        demucs = model_registry.get("demucs")
-        result = demucs.separate(audio, sr)
-
-        assert result is not None
-        assert isinstance(result, dict)
-        expected_stems = {"drums", "bass", "vocals", "other"}
-        assert expected_stems.issubset(set(result.keys()))
-
-    def test_separate_sources_full_pipeline(self):
-        """Full Demucs pipeline: upload, separate, verify exports."""
-        from workers.gpu_tasks import separate_sources
-
-        wav_path = get_sample("demucs", "collectathon_theme.wav")
-        file_id, _ = upload_sample(wav_path)
-        task_id = create_task(file_id, "separation")
-
-        try:
-            result = separate_sources.apply(
-                args=[file_id, task_id],
-                kwargs={"model": "demucs"},
-            ).get(timeout=600)
-
-            assert result is not None
-            assert result.get("file_id") == file_id
-            assert isinstance(result.get("stems"), list)
-            assert len(result.get("stems", [])) >= 4
-
-            # Verify task completed
-            task = get_task(task_id)
-            assert task["status"] == "completed"
-
-            # Verify output_paths exist in MinIO
-            output_paths = result.get("output_paths", {})
-            assert len(output_paths) >= 4
-
-            from app.core.config import settings
-            from minio import Minio
-
-            client = Minio(
-                settings.MINIO_ENDPOINT,
-                access_key=settings.MINIO_ROOT_USER,
-                secret_key=settings.MINIO_ROOT_PASSWORD,
-                secure=False,
-            )
-            for stem_name, path in output_paths.items():
-                stat = client.stat_object(settings.MINIO_BUCKET_NAME, path)
-                assert stat.size > 0, f"Stem {stem_name} is empty"
-        finally:
-            cleanup_file(file_id)
-            cleanup_task(task_id)
-
-    def test_demucs_specific_stems(self):
-        """Request only vocals and drums stems."""
-        from workers.gpu_tasks import separate_sources
-
-        wav_path = get_sample("demucs", "collectathon_theme.wav")
-        file_id, _ = upload_sample(wav_path)
-        task_id = create_task(file_id, "separation")
-
-        try:
-            result = separate_sources.apply(
-                args=[file_id, task_id],
-                kwargs={"model": "demucs", "stems": ["vocals", "drums"]},
-            ).get(timeout=600)
-
-            assert result is not None
-            stems = result.get("stems", [])
-            assert "vocals" in stems
-            assert "drums" in stems
-        finally:
-            cleanup_file(file_id)
-            cleanup_task(task_id)
-
-    def test_stem_audio_is_valid(self):
-        """Each separated stem should be readable audio."""
-        from app.ml.registry import model_registry
-
-        wav_path = get_sample("demucs", "collectathon_theme.wav")
-        audio, sr = load_audio(wav_path)
-
-        demucs = model_registry.get("demucs")
-        result = demucs.separate(audio, sr)
-
-        for stem_name, stem_audio in result.items():
-            assert isinstance(stem_audio, np.ndarray), f"{stem_name} is not ndarray"
-            assert len(stem_audio) > 0, f"{stem_name} is empty"
-            # Verify it can be written and read back as valid audio
-            buf = io.BytesIO()
-            sf.write(buf, stem_audio, sr, format="WAV")
-            buf.seek(0)
-            readback, readback_sr = sf.read(buf, dtype="float32")
-            assert readback_sr == sr
-            assert len(readback) == len(stem_audio)
-
-
-# ===========================================================================
 # YAMNet Event Detection Tests  (celery-torch-worker, -m torch)
 # ===========================================================================
 
@@ -618,7 +501,7 @@ class TestSAMAudioSeparation:
         wrapper = SAMAudioWrapper(model_size="base", use_lite=True)
         wrapper.load()
         try:
-            extracted, residual = wrapper.separate(audio, "car horn", sr)
+            extracted, residual, _sr = wrapper.separate(audio, "car horn", sr)
             assert isinstance(extracted, np.ndarray)
             assert isinstance(residual, np.ndarray)
             assert len(extracted) > 0
@@ -664,7 +547,7 @@ class TestSAMAudioSeparation:
         wrapper = SAMAudioWrapper(model_size="base", use_lite=True)
         wrapper.load()
         try:
-            extracted, residual = wrapper.separate(audio, "car horn", sr)
+            extracted, residual, _sr = wrapper.separate(audio, "car horn", sr)
             assert len(extracted) == len(audio)
             assert len(residual) == len(audio)
         finally:
@@ -680,7 +563,7 @@ class TestSAMAudioSeparation:
         wrapper = SAMAudioWrapper(model_size="base", use_lite=True)
         wrapper.load()
         try:
-            extracted, residual = wrapper.separate(audio, "car horn", sr)
+            extracted, residual, _sr = wrapper.separate(audio, "car horn", sr)
             assert not np.allclose(extracted, residual, atol=1e-6)
         finally:
             wrapper.unload()
@@ -950,9 +833,7 @@ class TestSpeakerClustering:
                 (base_b + rng.randn(256) * 0.01).tolist(),  # Pair B
             ]
 
-            speaker_ids = self._create_speakers_with_embeddings(
-                file_id, collection_id, embeddings
-            )
+            speaker_ids = self._create_speakers_with_embeddings(file_id, collection_id, embeddings)
 
             result = cluster_speakers.apply(
                 args=[task_id],
@@ -986,9 +867,7 @@ class TestSpeakerClustering:
                 (base + rng.randn(256) * 0.01).tolist(),
             ]
 
-            speaker_ids = self._create_speakers_with_embeddings(
-                file_id, collection_id, embeddings
-            )
+            speaker_ids = self._create_speakers_with_embeddings(file_id, collection_id, embeddings)
 
             result = cluster_speakers.apply(
                 args=[task_id],
@@ -1026,9 +905,7 @@ class TestSpeakerClustering:
             embedding = rng.randn(256).astype(np.float32)
             embedding = (embedding / np.linalg.norm(embedding)).tolist()
 
-            self._create_speakers_with_embeddings(
-                file_id, collection_id, [embedding]
-            )
+            self._create_speakers_with_embeddings(file_id, collection_id, [embedding])
 
             result = cluster_speakers.apply(
                 args=[task_id],

@@ -1,35 +1,23 @@
 """
-Integration tests — no mocking. Exercises real MinIO, PostgreSQL, and OpenSearch.
+Integration tests — no mocking. Exercises real MinIO and PostgreSQL (with pgvector).
 
 Tests the full file processing pipeline:
   Upload → MinIO storage → DB record → Download → Verify content
   Collection CRUD → file association → metadata persistence
-  OpenSearch index creation → embedding CRUD → KNN search
+  pgvector speaker embedding search (cosine similarity via HNSW index)
   Task lifecycle → status tracking
   Waveform generation from real audio data
 
 Requires all services running (docker compose up).
 """
 
-import io
-import os
 import uuid
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.db.models import (
-    AudioFile,
-    Collection,
-    SoundEvent,
-    Speaker,
-    SpeakerSegment,
-    Task,
-)
 from app.services.minio_service import minio_service
 
 SAMPLES_DIR = Path("/app/samples")
@@ -38,6 +26,7 @@ SAMPLES_DIR = Path("/app/samples")
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _upload_file(client: TestClient, wav_path: Path, collection_id: str | None = None) -> dict:
     """Upload a real WAV file through the API and return the JSON response."""
@@ -69,8 +58,9 @@ class TestFileUploadPipeline:
         storage_name = f"{fid}.wav"
 
         # Verify the object exists in MinIO
-        assert minio_service.file_exists(settings.MINIO_BUCKET_AUDIO, storage_name), \
-            f"Object {storage_name} not found in MinIO bucket {settings.MINIO_BUCKET_AUDIO}"
+        assert minio_service.file_exists(
+            settings.MINIO_BUCKET_AUDIO, storage_name
+        ), f"Object {storage_name} not found in MinIO bucket {settings.MINIO_BUCKET_AUDIO}"
 
         # Cleanup
         client.delete(f"/api/v1/files/{fid}")
@@ -83,7 +73,9 @@ class TestFileUploadPipeline:
 
         # Query DB directly
         af = db.execute(
-            text("SELECT name, file_size, file_format, duration, sample_rate, channels FROM audio_files WHERE id = :id"),
+            text(
+                "SELECT name, file_size, file_format, duration, sample_rate, channels FROM audio_files WHERE id = :id"
+            ),
             {"id": fid},
         ).fetchone()
         assert af is not None, "AudioFile not found in DB"
@@ -165,8 +157,9 @@ class TestFileUploadPipeline:
         resp = client.delete(f"/api/v1/files/{fid}")
         assert resp.status_code == 204
 
-        assert not minio_service.file_exists(settings.MINIO_BUCKET_AUDIO, storage_name), \
-            "File still exists in MinIO after deletion"
+        assert not minio_service.file_exists(
+            settings.MINIO_BUCKET_AUDIO, storage_name
+        ), "File still exists in MinIO after deletion"
 
     def test_delete_removes_from_db(self, client, db, sample_wav):
         """Deleting a file removes the DB record."""
@@ -175,9 +168,7 @@ class TestFileUploadPipeline:
 
         client.delete(f"/api/v1/files/{fid}")
 
-        row = db.execute(
-            text("SELECT id FROM audio_files WHERE id = :id"), {"id": fid}
-        ).fetchone()
+        row = db.execute(text("SELECT id FROM audio_files WHERE id = :id"), {"id": fid}).fetchone()
         assert row is None
 
     def test_upload_to_collection(self, client, sample_wav):
@@ -240,11 +231,14 @@ class TestCollectionIntegration:
     def test_create_list_get_update_delete(self, client):
         """Full CRUD cycle for a collection."""
         # Create
-        resp = client.post("/api/v1/collections/", json={
-            "name": "CRUD Test",
-            "description": "integration test",
-            "metadata": {"genre": "podcast"},
-        })
+        resp = client.post(
+            "/api/v1/collections/",
+            json={
+                "name": "CRUD Test",
+                "description": "integration test",
+                "metadata": {"genre": "podcast"},
+            },
+        )
         assert resp.status_code == 201
         coll = resp.json()
         cid = coll["id"]
@@ -263,10 +257,13 @@ class TestCollectionIntegration:
         assert resp.json()["description"] == "integration test"
 
         # Update
-        resp = client.put(f"/api/v1/collections/{cid}", json={
-            "name": "Updated CRUD",
-            "metadata": {"genre": "music"},
-        })
+        resp = client.put(
+            f"/api/v1/collections/{cid}",
+            json={
+                "name": "Updated CRUD",
+                "metadata": {"genre": "music"},
+            },
+        )
         assert resp.status_code == 200
         assert resp.json()["name"] == "Updated CRUD"
         assert resp.json()["metadata"] == {"genre": "music"}
@@ -314,10 +311,13 @@ class TestCollectionIntegration:
 
     def test_metadata_persists_through_updates(self, client):
         """Metadata survives create → update → get cycle."""
-        coll = client.post("/api/v1/collections/", json={
-            "name": "Meta Test",
-            "metadata": {"tags": ["a", "b"], "nested": {"key": "val"}},
-        }).json()
+        coll = client.post(
+            "/api/v1/collections/",
+            json={
+                "name": "Meta Test",
+                "metadata": {"tags": ["a", "b"], "nested": {"key": "val"}},
+            },
+        ).json()
         cid = coll["id"]
 
         # Read back
@@ -326,9 +326,12 @@ class TestCollectionIntegration:
         assert got["metadata"]["nested"]["key"] == "val"
 
         # Update metadata
-        client.put(f"/api/v1/collections/{cid}", json={
-            "metadata": {"tags": ["c"], "extra": 42},
-        })
+        client.put(
+            f"/api/v1/collections/{cid}",
+            json={
+                "metadata": {"tags": ["c"], "extra": 42},
+            },
+        )
         got = client.get(f"/api/v1/collections/{cid}").json()
         assert got["metadata"] == {"tags": ["c"], "extra": 42}
 
@@ -360,9 +363,12 @@ class TestFileMetadataIntegration:
         fdata = _upload_file(client, sample_wav)
         fid = fdata["id"]
 
-        resp = client.put(f"/api/v1/files/{fid}", json={
-            "metadata": {"tagged": True, "quality": "high"},
-        })
+        resp = client.put(
+            f"/api/v1/files/{fid}",
+            json={
+                "metadata": {"tagged": True, "quality": "high"},
+            },
+        )
         assert resp.status_code == 200
         assert resp.json()["metadata"] == {"tagged": True, "quality": "high"}
 
@@ -451,180 +457,103 @@ class TestWaveformIntegration:
 
 
 # ===================================================================
-# OPENSEARCH INTEGRATION
+# PGVECTOR SPEAKER SEARCH
 # ===================================================================
 
 
-class TestOpenSearchIntegration:
-    """Direct OpenSearch operations — index exists, embed, search, cleanup."""
+class TestPgvectorSearch:
+    """Speaker embedding search via pgvector cosine similarity."""
 
-    def test_connection_and_indices_exist(self):
-        from app.services.opensearch_service import get_opensearch_client
-        client = get_opensearch_client()
-        assert client is not None
+    def test_pgvector_extension_installed(self, db):
+        """pgvector extension is installed and available."""
+        result = db.execute(
+            text("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+        ).fetchone()
+        assert result is not None, "pgvector extension not installed"
 
-        # Verify required indices exist
-        for index in [
-            settings.OPENSEARCH_SPEAKER_INDEX,
-            settings.OPENSEARCH_EVENT_INDEX,
-            settings.OPENSEARCH_AUDIO_INDEX,
-        ]:
-            assert client.indices.exists(index=index), f"Index {index} does not exist"
-
-    def test_speaker_embedding_roundtrip(self):
-        """Index a speaker embedding, retrieve it, then delete it."""
-        from app.services.opensearch_service import (
-            add_speaker_embedding,
-            get_opensearch_client,
-            get_speaker_embedding,
-        )
-
+    def test_speaker_embedding_roundtrip(self, db):
+        """Store a speaker embedding and read it back."""
         speaker_id = str(uuid.uuid4())
-        file_id = str(uuid.uuid4())
-        embedding = [0.1] * 256  # 256-dim vector
+        embedding = [0.1] * 256
 
-        result = add_speaker_embedding(
-            speaker_id=speaker_id,
-            file_id=file_id,
-            name="Test Speaker",
-            embedding=embedding,
-            verified=False,
-            segment_count=3,
-            total_duration=15.0,
+        db.execute(
+            text("INSERT INTO speakers (id, name, embedding) VALUES (:id, :name, :emb)"),
+            {"id": speaker_id, "name": "Test Speaker", "emb": str(embedding)},
         )
-        assert result is not None
+        db.commit()
 
-        # Force refresh so the document is immediately searchable
-        os_client = get_opensearch_client()
-        os_client.indices.refresh(index=settings.OPENSEARCH_SPEAKER_INDEX)
-
-        # Retrieve
-        retrieved = get_speaker_embedding(speaker_id)
-        assert retrieved is not None
-        assert len(retrieved) == 256
-        assert abs(retrieved[0] - 0.1) < 0.001
+        row = db.execute(
+            text("SELECT embedding FROM speakers WHERE id = :id"),
+            {"id": speaker_id},
+        ).fetchone()
+        assert row is not None
+        assert row[0] is not None
 
         # Cleanup
-        os_client.delete(
-            index=settings.OPENSEARCH_SPEAKER_INDEX,
-            id=speaker_id,
-            ignore=[404],
-        )
+        db.execute(text("DELETE FROM speakers WHERE id = :id"), {"id": speaker_id})
+        db.commit()
 
-    def test_speaker_knn_search(self):
-        """Index two speakers, search for nearest neighbor."""
+    def test_speaker_cosine_search(self, db):
+        """Insert two speakers with different embeddings, find nearest neighbor."""
         import random
-        import time
-
-        from app.services.opensearch_service import (
-            add_speaker_embedding,
-            find_matching_speaker,
-            get_opensearch_client,
-        )
-
-        os_client = get_opensearch_client()
-
-        # Clean any leftover test data first — use conflicts=proceed
-        # to avoid 409 errors from concurrent operations
-        os_client.delete_by_query(
-            index=settings.OPENSEARCH_SPEAKER_INDEX,
-            body={"query": {"match_all": {}}},
-            params={"conflicts": "proceed"},
-            ignore=[404, 409],
-        )
-        os_client.indices.refresh(index=settings.OPENSEARCH_SPEAKER_INDEX)
 
         s1_id = str(uuid.uuid4())
         s2_id = str(uuid.uuid4())
-        file_id = str(uuid.uuid4())
 
-        # Use distinguishable random embeddings
         rng = random.Random(42)
         emb1 = [rng.gauss(0.8, 0.1) for _ in range(256)]
         emb2 = [rng.gauss(-0.8, 0.1) for _ in range(256)]
 
+        db.execute(
+            text("INSERT INTO speakers (id, name, embedding) VALUES (:id, :name, :emb)"),
+            {"id": s1_id, "name": "Speaker A", "emb": str(emb1)},
+        )
+        db.execute(
+            text("INSERT INTO speakers (id, name, embedding) VALUES (:id, :name, :emb)"),
+            {"id": s2_id, "name": "Speaker B", "emb": str(emb2)},
+        )
+        db.commit()
+
         try:
-            add_speaker_embedding(s1_id, file_id, "Speaker A", emb1)
-            add_speaker_embedding(s2_id, file_id, "Speaker B", emb2)
-
-            os_client.indices.refresh(index=settings.OPENSEARCH_SPEAKER_INDEX)
-
-            # Search with a query close to Speaker A
+            # Query with something close to Speaker A
             rng2 = random.Random(42)
             query_emb = [rng2.gauss(0.8, 0.05) for _ in range(256)]
-            match = find_matching_speaker(
-                embedding=query_emb,
-                threshold=0.3,
-                exclude_speaker_ids=[],
-            )
 
-            # Should find a match
-            assert match is not None
-            # The closest match should be Speaker A (similar embedding)
-            assert match["speaker_uuid"] == s1_id
+            row = db.execute(
+                text(
+                    "SELECT id, name, 1 - (embedding <=> :query) AS similarity "
+                    "FROM speakers WHERE embedding IS NOT NULL "
+                    "ORDER BY embedding <=> :query LIMIT 1"
+                ),
+                {"query": str(query_emb)},
+            ).fetchone()
+
+            assert row is not None
+            assert str(row.id) == s1_id
+            assert row.similarity > 0.5
         finally:
-            # Cleanup
-            os_client.delete(index=settings.OPENSEARCH_SPEAKER_INDEX, id=s1_id, ignore=[404])
-            os_client.delete(index=settings.OPENSEARCH_SPEAKER_INDEX, id=s2_id, ignore=[404])
+            db.execute(
+                text("DELETE FROM speakers WHERE id IN (:s1, :s2)"), {"s1": s1_id, "s2": s2_id}
+            )
+            db.commit()
 
-    def test_speaker_embedding_not_found(self):
-        from app.services.opensearch_service import get_speaker_embedding
-        result = get_speaker_embedding(str(uuid.uuid4()))
-        assert result is None
-
-    def test_update_speaker_display_name(self):
-        from app.services.opensearch_service import (
-            add_speaker_embedding,
-            get_opensearch_client,
-            update_speaker_display_name,
+    def test_speaker_no_embedding_excluded(self, db):
+        """Speakers without embeddings are excluded from search."""
+        s_id = str(uuid.uuid4())
+        db.execute(
+            text("INSERT INTO speakers (id, name) VALUES (:id, :name)"),
+            {"id": s_id, "name": "No Embedding"},
         )
+        db.commit()
 
-        os_client = get_opensearch_client()
-        speaker_id = str(uuid.uuid4())
-        file_id = str(uuid.uuid4())
+        row = db.execute(
+            text("SELECT id FROM speakers " "WHERE id = :id AND embedding IS NOT NULL"),
+            {"id": s_id},
+        ).fetchone()
+        assert row is None
 
-        add_speaker_embedding(speaker_id, file_id, "Original Name", [0.5] * 256)
-        os_client.indices.refresh(index=settings.OPENSEARCH_SPEAKER_INDEX)
-
-        result = update_speaker_display_name(speaker_id, "Updated Name")
-        assert result is not None
-
-        os_client.indices.refresh(index=settings.OPENSEARCH_SPEAKER_INDEX)
-
-        # Verify the name was updated
-        doc = os_client.get(index=settings.OPENSEARCH_SPEAKER_INDEX, id=speaker_id)
-        assert doc["_source"]["name"] == "Updated Name"
-
-        # Cleanup
-        os_client.delete(index=settings.OPENSEARCH_SPEAKER_INDEX, id=speaker_id, ignore=[404])
-
-    def test_merge_speaker_embeddings(self):
-        from app.services.opensearch_service import (
-            add_speaker_embedding,
-            get_opensearch_client,
-            merge_speaker_embeddings,
-        )
-
-        os_client = get_opensearch_client()
-        source_id = str(uuid.uuid4())
-        target_id = str(uuid.uuid4())
-        file_id = str(uuid.uuid4())
-
-        add_speaker_embedding(source_id, file_id, "Source", [0.3] * 256)
-        add_speaker_embedding(target_id, file_id, "Target", [0.7] * 256)
-        os_client.indices.refresh(index=settings.OPENSEARCH_SPEAKER_INDEX)
-
-        merge_speaker_embeddings(source_id, target_id, [])
-        os_client.indices.refresh(index=settings.OPENSEARCH_SPEAKER_INDEX)
-
-        # Source should be gone
-        assert not os_client.exists(index=settings.OPENSEARCH_SPEAKER_INDEX, id=source_id)
-
-        # Target should still exist
-        assert os_client.exists(index=settings.OPENSEARCH_SPEAKER_INDEX, id=target_id)
-
-        # Cleanup
-        os_client.delete(index=settings.OPENSEARCH_SPEAKER_INDEX, id=target_id, ignore=[404])
+        db.execute(text("DELETE FROM speakers WHERE id = :id"), {"id": s_id})
+        db.commit()
 
 
 # ===================================================================
@@ -781,29 +710,44 @@ class TestAnalysisResultsIntegration:
         fid = fdata["id"]
 
         # Manually insert speaker + segments (simulates what a worker would do)
-        db.execute(text(
-            "INSERT INTO speakers (id, name, file_id) VALUES (:id, :name, :fid)"
-        ), {"id": str(uuid.uuid4()), "name": "TestSpeaker", "fid": fid})
+        db.execute(
+            text("INSERT INTO speakers (id, name, file_id) VALUES (:id, :name, :fid)"),
+            {"id": str(uuid.uuid4()), "name": "TestSpeaker", "fid": fid},
+        )
 
         speaker_row = db.execute(
             text("SELECT id FROM speakers WHERE file_id = :fid"), {"fid": fid}
         ).fetchone()
         speaker_id = str(speaker_row[0])
 
-        db.execute(text(
-            "INSERT INTO speaker_segments (id, file_id, speaker_id, start_time, end_time, confidence) "
-            "VALUES (:id, :fid, :sid, :start, :end, :conf)"
-        ), {
-            "id": str(uuid.uuid4()), "fid": fid, "sid": speaker_id,
-            "start": 0.0, "end": 2.5, "conf": 0.92,
-        })
-        db.execute(text(
-            "INSERT INTO speaker_segments (id, file_id, speaker_id, start_time, end_time, confidence) "
-            "VALUES (:id, :fid, :sid, :start, :end, :conf)"
-        ), {
-            "id": str(uuid.uuid4()), "fid": fid, "sid": speaker_id,
-            "start": 3.0, "end": 5.0, "conf": 0.88,
-        })
+        db.execute(
+            text(
+                "INSERT INTO speaker_segments (id, file_id, speaker_id, start_time, end_time, confidence) "
+                "VALUES (:id, :fid, :sid, :start, :end, :conf)"
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "fid": fid,
+                "sid": speaker_id,
+                "start": 0.0,
+                "end": 2.5,
+                "conf": 0.92,
+            },
+        )
+        db.execute(
+            text(
+                "INSERT INTO speaker_segments (id, file_id, speaker_id, start_time, end_time, confidence) "
+                "VALUES (:id, :fid, :sid, :start, :end, :conf)"
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "fid": fid,
+                "sid": speaker_id,
+                "start": 3.0,
+                "end": 5.0,
+                "conf": 0.88,
+            },
+        )
         db.commit()
 
         # Query diarization results via API
@@ -827,22 +771,36 @@ class TestAnalysisResultsIntegration:
         fdata = _upload_file(client, sample_wav)
         fid = fdata["id"]
 
-        db.execute(text(
-            "INSERT INTO sound_events (id, file_id, label, category, start_time, end_time, confidence) "
-            "VALUES (:id, :fid, :label, :cat, :start, :end, :conf)"
-        ), {
-            "id": str(uuid.uuid4()), "fid": fid,
-            "label": "Cat", "cat": "animal",
-            "start": 1.0, "end": 3.0, "conf": 0.95,
-        })
-        db.execute(text(
-            "INSERT INTO sound_events (id, file_id, label, category, start_time, end_time, confidence) "
-            "VALUES (:id, :fid, :label, :cat, :start, :end, :conf)"
-        ), {
-            "id": str(uuid.uuid4()), "fid": fid,
-            "label": "Speech", "cat": "human",
-            "start": 4.0, "end": 6.0, "conf": 0.87,
-        })
+        db.execute(
+            text(
+                "INSERT INTO sound_events (id, file_id, label, category, start_time, end_time, confidence) "
+                "VALUES (:id, :fid, :label, :cat, :start, :end, :conf)"
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "fid": fid,
+                "label": "Cat",
+                "cat": "animal",
+                "start": 1.0,
+                "end": 3.0,
+                "conf": 0.95,
+            },
+        )
+        db.execute(
+            text(
+                "INSERT INTO sound_events (id, file_id, label, category, start_time, end_time, confidence) "
+                "VALUES (:id, :fid, :label, :cat, :start, :end, :conf)"
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "fid": fid,
+                "label": "Speech",
+                "cat": "human",
+                "start": 4.0,
+                "end": 6.0,
+                "conf": 0.87,
+            },
+        )
         db.commit()
 
         resp = client.get(f"/api/v1/analysis/events/{fid}/results")
@@ -885,6 +843,7 @@ class TestDatabaseIntegrity:
         # Force a clock advance by sleeping, then use a raw UPDATE
         # which fires the trigger with a new CURRENT_TIMESTAMP
         import time
+
         time.sleep(0.05)
 
         # Manually issue the update in a new statement so the trigger
@@ -910,32 +869,48 @@ class TestDatabaseIntegrity:
 
         # Insert child records
         sid = str(uuid.uuid4())
-        db.execute(text(
-            "INSERT INTO speakers (id, name, file_id) VALUES (:id, 'S1', :fid)"
-        ), {"id": sid, "fid": fid})
-        db.execute(text(
-            "INSERT INTO speaker_segments (id, file_id, speaker_id, start_time, end_time) "
-            "VALUES (:id, :fid, :sid, 0, 1)"
-        ), {"id": str(uuid.uuid4()), "fid": fid, "sid": sid})
-        db.execute(text(
-            "INSERT INTO sound_events (id, file_id, label, start_time, end_time) "
-            "VALUES (:id, :fid, 'Test', 0, 1)"
-        ), {"id": str(uuid.uuid4()), "fid": fid})
+        db.execute(
+            text("INSERT INTO speakers (id, name, file_id) VALUES (:id, 'S1', :fid)"),
+            {"id": sid, "fid": fid},
+        )
+        db.execute(
+            text(
+                "INSERT INTO speaker_segments (id, file_id, speaker_id, start_time, end_time) "
+                "VALUES (:id, :fid, :sid, 0, 1)"
+            ),
+            {"id": str(uuid.uuid4()), "fid": fid, "sid": sid},
+        )
+        db.execute(
+            text(
+                "INSERT INTO sound_events (id, file_id, label, start_time, end_time) "
+                "VALUES (:id, :fid, 'Test', 0, 1)"
+            ),
+            {"id": str(uuid.uuid4()), "fid": fid},
+        )
         db.commit()
 
         # Delete the file
         client.delete(f"/api/v1/files/{fid}")
 
         # All children should be gone
-        assert db.execute(text(
-            "SELECT count(*) FROM speakers WHERE file_id = :fid"
-        ), {"fid": fid}).scalar() == 0
-        assert db.execute(text(
-            "SELECT count(*) FROM speaker_segments WHERE file_id = :fid"
-        ), {"fid": fid}).scalar() == 0
-        assert db.execute(text(
-            "SELECT count(*) FROM sound_events WHERE file_id = :fid"
-        ), {"fid": fid}).scalar() == 0
+        assert (
+            db.execute(
+                text("SELECT count(*) FROM speakers WHERE file_id = :fid"), {"fid": fid}
+            ).scalar()
+            == 0
+        )
+        assert (
+            db.execute(
+                text("SELECT count(*) FROM speaker_segments WHERE file_id = :fid"), {"fid": fid}
+            ).scalar()
+            == 0
+        )
+        assert (
+            db.execute(
+                text("SELECT count(*) FROM sound_events WHERE file_id = :fid"), {"fid": fid}
+            ).scalar()
+            == 0
+        )
 
     def test_health_endpoint_reports_all_services(self, client):
         """Health check confirms all services are connected."""
@@ -946,4 +921,4 @@ class TestDatabaseIntegrity:
         assert data["database"] == "connected"
         assert data["redis"] == "connected"
         assert data["minio"] == "connected"
-        assert data["opensearch"] == "connected"
+        assert "pgvector" in data

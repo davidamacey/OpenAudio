@@ -157,11 +157,7 @@ async def upload_file(
         computed_hash = hashfile(temp_path, hexdigest=True)
 
         # Check for duplicate by hash
-        existing_file = (
-            db.query(AudioFile)
-            .filter(AudioFile.file_hash == computed_hash)
-            .first()
-        )
+        existing_file = db.query(AudioFile).filter(AudioFile.file_hash == computed_hash).first()
 
         if existing_file:
             logger.info(
@@ -229,33 +225,8 @@ async def upload_file(
 
         # Trigger automatic processing if enabled
         if settings.AUTO_PROCESS_ON_UPLOAD:
-            from app.db.models.task import Task
             from app.core.constants import TaskStatus
-
-            # CLAP embeddings for text search
-            if settings.AUTO_EXTRACT_CLAP_EMBEDDINGS:
-                from workers.embedding_tasks import extract_clap_embedding
-
-                clap_task = Task(
-                    file_id=upload_file_id,
-                    task_type="clap_embedding",
-                    status=TaskStatus.PENDING,
-                    parameters={},
-                )
-                db.add(clap_task)
-                db.commit()
-                db.refresh(clap_task)
-
-                try:
-                    celery_task = extract_clap_embedding.delay(str(upload_file_id), str(clap_task.id))
-                    clap_task.celery_task_id = celery_task.id
-                    db.commit()
-                    logger.info(f"Auto-started CLAP embedding for file {upload_file_id}")
-                except Exception as e:
-                    logger.warning(f"Failed to dispatch CLAP task for file {upload_file_id}: {e}")
-                    clap_task.status = TaskStatus.FAILED
-                    clap_task.error = f"Task dispatch failed: {e}"
-                    db.commit()
+            from app.db.models.task import Task
 
             # Event detection for immediate labeling
             if settings.AUTO_DETECT_EVENTS:
@@ -275,19 +246,30 @@ async def upload_file(
                     # Route to appropriate task based on model
                     if model == "beats":
                         from workers.gpu_tasks import detect_events_beats
-                        celery_task = detect_events_beats.delay(str(upload_file_id), str(event_task.id))
+
+                        celery_task = detect_events_beats.delay(
+                            str(upload_file_id), str(event_task.id)
+                        )
                     elif model == "ast":
                         from workers.gpu_tasks import detect_events_ast
-                        celery_task = detect_events_ast.delay(str(upload_file_id), str(event_task.id))
+
+                        celery_task = detect_events_ast.delay(
+                            str(upload_file_id), str(event_task.id)
+                        )
                     else:  # yamnet (default)
                         from workers.gpu_tasks import detect_sound_events
-                        celery_task = detect_sound_events.delay(str(upload_file_id), str(event_task.id))
+
+                        celery_task = detect_sound_events.delay(
+                            str(upload_file_id), str(event_task.id)
+                        )
 
                     event_task.celery_task_id = celery_task.id
                     db.commit()
                     logger.info(f"Auto-started {model} event detection for file {upload_file_id}")
                 except Exception as e:
-                    logger.warning(f"Failed to dispatch event detection task for file {upload_file_id}: {e}")
+                    logger.warning(
+                        f"Failed to dispatch event detection task for file {upload_file_id}: {e}"
+                    )
                     event_task.status = TaskStatus.FAILED
                     event_task.error = f"Task dispatch failed: {e}"
                     db.commit()
@@ -306,14 +288,48 @@ async def upload_file(
 
                     try:
                         from workers.gpu_tasks import detect_events_beats
-                        celery_task = detect_events_beats.delay(str(upload_file_id), str(beats_event_task.id))
+
+                        celery_task = detect_events_beats.delay(
+                            str(upload_file_id), str(beats_event_task.id)
+                        )
                         beats_event_task.celery_task_id = celery_task.id
                         db.commit()
                         logger.info(f"Auto-started BEATs event detection for file {upload_file_id}")
                     except Exception as e:
-                        logger.warning(f"Failed to dispatch BEATs task for file {upload_file_id}: {e}")
+                        logger.warning(
+                            f"Failed to dispatch BEATs task for file {upload_file_id}: {e}"
+                        )
                         beats_event_task.status = TaskStatus.FAILED
                         beats_event_task.error = f"Task dispatch failed: {e}"
+                        db.commit()
+
+                # Also run AST event detection alongside the primary model
+                if model != "ast":
+                    ast_event_task = Task(
+                        file_id=upload_file_id,
+                        task_type="event_detection",
+                        status=TaskStatus.PENDING,
+                        parameters={"model": "ast", "auto_triggered": True},
+                    )
+                    db.add(ast_event_task)
+                    db.commit()
+                    db.refresh(ast_event_task)
+
+                    try:
+                        from workers.gpu_tasks import detect_events_ast
+
+                        celery_task = detect_events_ast.delay(
+                            str(upload_file_id), str(ast_event_task.id)
+                        )
+                        ast_event_task.celery_task_id = celery_task.id
+                        db.commit()
+                        logger.info(f"Auto-started AST event detection for file {upload_file_id}")
+                    except Exception as e:
+                        logger.warning(
+                            f"Failed to dispatch AST task for file {upload_file_id}: {e}"
+                        )
+                        ast_event_task.status = TaskStatus.FAILED
+                        ast_event_task.error = f"Task dispatch failed: {e}"
                         db.commit()
 
             # Speaker diarization
@@ -343,7 +359,9 @@ async def upload_file(
                     db.commit()
                     logger.info(f"Auto-started diarization for file {upload_file_id}")
                 except Exception as e:
-                    logger.warning(f"Failed to dispatch diarization task for file {upload_file_id}: {e}")
+                    logger.warning(
+                        f"Failed to dispatch diarization task for file {upload_file_id}: {e}"
+                    )
                     diarization_task.status = TaskStatus.FAILED
                     diarization_task.error = f"Task dispatch failed: {e}"
                     db.commit()
@@ -368,7 +386,9 @@ async def upload_file(
                     db.commit()
                     logger.info(f"Auto-started emotion detection for file {upload_file_id}")
                 except Exception as e:
-                    logger.warning(f"Failed to dispatch emotion detection task for file {upload_file_id}: {e}")
+                    logger.warning(
+                        f"Failed to dispatch emotion detection task for file {upload_file_id}: {e}"
+                    )
                     emotion_task.status = TaskStatus.FAILED
                     emotion_task.error = f"Task dispatch failed: {e}"
                     db.commit()
@@ -621,14 +641,11 @@ async def get_processing_status(
             detail=f"File {file_id} not found",
         )
 
-    tasks = (
-        db.query(Task)
-        .filter(Task.file_id == file_id)
-        .order_by(Task.created_at.desc())
-        .all()
+    all_tasks = (
+        db.query(Task).filter(Task.file_id == file_id).order_by(Task.created_at.desc()).all()
     )
 
-    if not tasks:
+    if not all_tasks:
         return {
             "file_id": str(file_id),
             "pipeline_status": "idle",
@@ -636,16 +653,34 @@ async def get_processing_status(
             "tasks": [],
         }
 
+    # Deduplicate: keep only the best task per (task_type, model) combination.
+    # Ordered by created_at desc. For each key, prefer the latest active/completed
+    # task over a failed dispatch (e.g. broker unavailable).
+    best_tasks: dict = {}
+    for t in all_tasks:
+        params = t.parameters or {}
+        model = params.get("model", "")
+        # For separation tasks, also include text_prompt to keep different prompts
+        prompt = params.get("text_prompt", "") if t.task_type == "separation" else ""
+        key = f"{t.task_type}:{model}:{prompt}"
+        if key not in best_tasks:
+            best_tasks[key] = t
+        elif best_tasks[key].status == "failed" and t.status != "failed":
+            # Replace a failed task with a successful/pending one
+            best_tasks[key] = t
+    tasks: list = list(best_tasks.values())
+
     # Check Celery task state for pending/queued tasks
     celery_states = {}
     try:
         from app.core.celery import celery_app
+
         for t in tasks:
             if t.celery_task_id and t.status in ("pending", "queued"):
                 result = celery_app.AsyncResult(t.celery_task_id)
                 celery_states[t.celery_task_id] = result.state
     except Exception:
-        pass  # Celery might not be available
+        logger.debug("Could not check Celery task states (broker may be unavailable)")
 
     # Friendly labels for task types
     type_labels = {
@@ -653,7 +688,6 @@ async def get_processing_status(
         "diarization": "Speaker Diarization",
         "event_detection": "Sound Event Detection",
         "emotion_detection": "Emotion Detection",
-        "clap_embedding": "Audio Embeddings (CLAP)",
         "separation": "Source Separation",
         "feature_extraction": "Audio Features",
         "enhancement": "Audio Enhancement",
@@ -665,12 +699,10 @@ async def get_processing_status(
         "yamnet": "YAMNet",
         "beats": "BEATs",
         "ast": "AST",
-        "demucs": "Demucs",
         "sam_audio": "SAM Audio",
         "pyannote": "PyAnnote v4",
         "silero": "Silero VAD",
         "emotion2vec": "Emotion2Vec+",
-        "clap": "CLAP",
         "deepfilter": "DeepFilterNet",
     }
 
@@ -696,7 +728,6 @@ async def get_processing_status(
                 "diarization": "PyAnnote v4",
                 "vad": "Silero VAD",
                 "emotion_detection": "Emotion2Vec+",
-                "clap_embedding": "CLAP",
             }
             model_label = default_models.get(t.task_type, "")
 
@@ -705,32 +736,52 @@ async def get_processing_status(
         if t.result and effective_status == "completed":
             r = t.result
             if t.task_type == "diarization":
-                result_summary = f"{r.get('speaker_count', 0)} speakers, {r.get('segment_count', 0)} segments"
+                result_summary = (
+                    f"{r.get('speaker_count', 0)} speakers, {r.get('segment_count', 0)} segments"
+                )
             elif t.task_type == "event_detection":
                 result_summary = f"{r.get('event_count', 0)} events detected"
             elif t.task_type == "vad":
                 result_summary = f"{r.get('speech_segments', 0)} speech segments"
             elif t.task_type == "emotion_detection":
                 result_summary = f"{r.get('segment_count', 0)} emotion segments"
-            elif t.task_type == "clap_embedding":
-                result_summary = f"{r.get('embedding_count', 0)} embeddings"
+            elif t.task_type == "separation":
+                prompt = (t.parameters or {}).get("text_prompt", "")
+                duration = r.get("audio_duration", 0)
+                result_summary = f'Separated "{prompt}" from {duration:.0f}s audio'
 
-        task_list.append({
-            "id": str(t.id),
-            "type": t.task_type,
-            "type_label": type_labels.get(t.task_type, t.task_type),
-            "status": effective_status,
-            "progress": t.progress if t.progress is not None else 0,
-            "model": model_label,
-            "result_summary": result_summary,
-            "error": t.error if t.error else None,
-            "created_at": t.created_at.isoformat() if t.created_at else None,
-            "started_at": t.started_at.isoformat() if t.started_at else None,
-            "completed_at": t.completed_at.isoformat() if t.completed_at else None,
-        })
+        # Progress message (stored in result.message during processing)
+        progress_message = None
+        if effective_status == "processing" and t.result and isinstance(t.result, dict):
+            progress_message = t.result.get("message")
+
+        # Text prompt for separation tasks
+        text_prompt = None
+        if t.task_type == "separation" and params:
+            text_prompt = params.get("text_prompt")
+
+        task_list.append(
+            {
+                "id": str(t.id),
+                "type": t.task_type,
+                "type_label": type_labels.get(t.task_type, t.task_type),
+                "status": effective_status,
+                "progress": t.progress if t.progress is not None else 0,
+                "model": model_label,
+                "result_summary": result_summary,
+                "error": t.error if t.error else None,
+                "message": progress_message,
+                "text_prompt": text_prompt,
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+                "started_at": t.started_at.isoformat() if t.started_at else None,
+                "completed_at": t.completed_at.isoformat() if t.completed_at else None,
+            }
+        )
 
     all_done = all(t["status"] in ("completed", "failed", "cancelled") for t in task_list)
-    any_running = any(t["status"] in ("pending", "queued", "processing", "running") for t in task_list)
+    any_running = any(
+        t["status"] in ("pending", "queued", "processing", "running") for t in task_list
+    )
     any_failed = any(t["status"] == "failed" for t in task_list)
 
     if all_done:

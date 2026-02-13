@@ -43,14 +43,10 @@ class VadSettings(BaseModel):
 
 class AnalysisModelSettings(BaseModel):
     diarization: DiarizationSettings = Field(default_factory=DiarizationSettings)
-    event_detection: EventDetectionSettings = Field(
-        default_factory=EventDetectionSettings
-    )
+    event_detection: EventDetectionSettings = Field(default_factory=EventDetectionSettings)
     separation: SeparationSettings = Field(default_factory=SeparationSettings)
     enhancement: EnhancementSettings = Field(default_factory=EnhancementSettings)
-    emotion_detection: EmotionDetectionSettings = Field(
-        default_factory=EmotionDetectionSettings
-    )
+    emotion_detection: EmotionDetectionSettings = Field(default_factory=EmotionDetectionSettings)
     vad: VadSettings = Field(default_factory=VadSettings)
 
 
@@ -81,12 +77,8 @@ class AnalysisToggles(BaseModel):
 class AppSettings(BaseModel):
     """Complete application settings returned by GET /settings."""
 
-    analysis_models: AnalysisModelSettings = Field(
-        default_factory=AnalysisModelSettings
-    )
-    audio_processing: AudioProcessingSettings = Field(
-        default_factory=AudioProcessingSettings
-    )
+    analysis_models: AnalysisModelSettings = Field(default_factory=AnalysisModelSettings)
+    audio_processing: AudioProcessingSettings = Field(default_factory=AudioProcessingSettings)
     export: ExportSettings = Field(default_factory=ExportSettings)
     gpu: GpuSettings = Field(default_factory=GpuSettings)
     analysis_toggles: AnalysisToggles = Field(default_factory=AnalysisToggles)

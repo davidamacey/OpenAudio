@@ -234,83 +234,6 @@ download_yamnet() {
     log_success "YAMNet PyTorch model downloaded ($(du -h "$YAMNET_FILE" | cut -f1))"
 }
 
-# Download Demucs models (into TORCH_HOME so container mount matches)
-download_demucs() {
-    log_header "Downloading Demucs Models"
-
-    # Demucs uses PyTorch Hub internally, which stores models in TORCH_HOME.
-    # Container maps ./models/torch → /home/openaudio/.cache/torch
-
-    if [ -n "$PYTHON" ]; then
-        log_step "Pre-downloading Demucs models..."
-        $PYTHON -c "
-try:
-    import torch
-    from demucs.pretrained import get_model
-    import os
-    os.environ['TORCH_HOME'] = '$MODEL_DIR/torch'
-
-    print('Downloading htdemucs model...')
-    model = get_model('htdemucs')
-    print('Demucs models ready')
-except ImportError:
-    print('Demucs not installed - models will be downloaded on first use')
-except Exception as e:
-    print(f'Warning: {e}')
-" || log_warn "Could not pre-download Demucs models"
-    else
-        log_warn "Python not found - Demucs models will be downloaded on first use"
-    fi
-
-    log_success "Demucs setup complete"
-}
-
-# Download CLAP model (HuggingFace transformers version used by the app)
-download_clap() {
-    log_header "Downloading CLAP Model"
-
-    # The app uses HuggingFace transformers ClapModel/ClapProcessor, not the
-    # legacy .pt checkpoint.  Pre-download into HF_HOME so the container finds
-    # it without internet access.
-    if [ -n "$PYTHON" ]; then
-        log_step "Pre-downloading CLAP model (laion/larger_clap_music_and_speech)..."
-        $PYTHON -c "
-import os
-os.environ['HF_HOME'] = '$MODEL_DIR/huggingface'
-try:
-    from transformers import ClapModel, ClapProcessor
-    print('Downloading ClapProcessor...')
-    ClapProcessor.from_pretrained('laion/larger_clap_music_and_speech')
-    print('Downloading ClapModel...')
-    ClapModel.from_pretrained('laion/larger_clap_music_and_speech')
-    print('CLAP HuggingFace model cached.')
-except ImportError:
-    print('transformers not installed, falling back to huggingface_hub...')
-    from huggingface_hub import snapshot_download
-    snapshot_download('laion/larger_clap_music_and_speech')
-except Exception as e:
-    print(f'Warning: {e}')
-" || log_warn "Could not pre-download CLAP HuggingFace model"
-    else
-        log_warn "Python not found - CLAP model will be downloaded on first use"
-    fi
-
-    # Also download legacy .pt checkpoint (referenced by CLAP_CHECKPOINT_PATH)
-    local CLAP_DIR="$MODEL_DIR/clap"
-    mkdir -p "$CLAP_DIR"
-    local CLAP_FILE="$CLAP_DIR/music_speech_audioset_epoch_15_esc_89.98.pt"
-
-    if [ ! -f "$CLAP_FILE" ]; then
-        log_step "Downloading CLAP legacy checkpoint..."
-        download_file \
-            "https://huggingface.co/lukewys/laion_clap/resolve/main/music_speech_audioset_epoch_15_esc_89.98.pt" \
-            "$CLAP_FILE" \
-            "Downloading CLAP checkpoint (1.5GB)"
-    fi
-
-    log_success "CLAP model downloaded"
-}
-
 # Download SAM Audio models
 download_sam_audio() {
     log_header "Downloading SAM Audio Models"
@@ -367,33 +290,6 @@ except Exception as e:
     log_success "SAM Audio models setup complete"
 }
 
-# Download all embedding models
-download_embeddings() {
-    log_header "Downloading Embedding Models"
-
-    if [ -n "$PYTHON" ]; then
-        log_step "Pre-downloading sentence transformers..."
-        $PYTHON -c "
-try:
-    from sentence_transformers import SentenceTransformer
-    import os
-    os.environ['SENTENCE_TRANSFORMERS_HOME'] = '$MODEL_DIR/sentence-transformers'
-
-    print('Downloading all-MiniLM-L6-v2...')
-    model = SentenceTransformer('all-MiniLM-L6-v2')
-    print('Embedding models ready')
-except ImportError:
-    print('sentence-transformers not installed - will be downloaded on first use')
-except Exception as e:
-    print(f'Warning: {e}')
-" || log_warn "Could not pre-download embedding models"
-    else
-        log_warn "Python3 not found - embedding models will be downloaded on first use"
-    fi
-
-    log_success "Embedding models setup complete"
-}
-
 #######################
 # BEATS
 #######################
@@ -405,36 +301,42 @@ download_beats() {
     local BEATS_FINETUNED="$BEATS_DIR/BEATs_iter3_finetuned_on_AS2M_cpt1.pt"
     local BEATS_PRETRAINED="$BEATS_DIR/BEATs_iter3_plus_AS2M.pt"
 
+    mkdir -p "$BEATS_DIR"
+
     if [ -f "$BEATS_FINETUNED" ]; then
         log_success "BEATs fine-tuned checkpoint already downloaded"
-        return 0
-    fi
-
-    if [ -f "$BEATS_PRETRAINED" ]; then
+    elif [ -f "$BEATS_PRETRAINED" ]; then
         log_success "BEATs pre-trained checkpoint found (fine-tuned recommended)"
         log_info "For best results, download the fine-tuned checkpoint:"
         log_info "  Place BEATs_iter3_finetuned_on_AS2M_cpt1.pt in $BEATS_DIR/"
-        return 0
+    else
+        log_info "Downloading BEATs_iter3_plus_AS2M.pt (345MB) from HuggingFace..."
+
+        # Primary: HuggingFace dataset (fastest, most reliable)
+        download_file \
+            "https://huggingface.co/datasets/Bencr/beats-checkpoints/resolve/main/BEATs_iter3_plus_AS2M.pt" \
+            "$BEATS_PRETRAINED" \
+            "BEATs checkpoint"
+
+        if [ $? -ne 0 ]; then
+            log_warn "HuggingFace download failed, trying OneDrive (requires manual access)..."
+            log_info "OneDrive link: https://1drv.ms/u/s!AqeByhGUtINrgcpke6_lRSZEKD5j2Q?e=A3FpOf"
+            log_info "Please download manually and place in: $BEATS_PRETRAINED"
+            return 1
+        fi
+
+        log_success "BEATs model downloaded ($(du -h "$BEATS_PRETRAINED" | cut -f1))"
+        log_info "For best classification, also place the fine-tuned checkpoint in $BEATS_DIR/"
     fi
 
-    log_info "Downloading BEATs_iter3_plus_AS2M.pt (345MB) from HuggingFace..."
-    mkdir -p "$BEATS_DIR"
-
-    # Primary: HuggingFace dataset (fastest, most reliable)
-    download_file \
-        "https://huggingface.co/datasets/Bencr/beats-checkpoints/resolve/main/BEATs_iter3_plus_AS2M.pt" \
-        "$BEATS_PRETRAINED" \
-        "BEATs checkpoint"
-
-    if [ $? -ne 0 ]; then
-        log_warn "HuggingFace download failed, trying OneDrive (requires manual access)..."
-        log_info "OneDrive link: https://1drv.ms/u/s!AqeByhGUtINrgcpke6_lRSZEKD5j2Q?e=A3FpOf"
-        log_info "Please download manually and place in: $BEATS_PRETRAINED"
-        return 1
+    # Also download AudioSet class labels CSV (needed for BEATs label mapping)
+    local AUDIOSET_CSV="$BEATS_DIR/audioset_class_map.csv"
+    if [ ! -f "$AUDIOSET_CSV" ]; then
+        download_file \
+            "http://storage.googleapis.com/us_audioset/youtube_corpus/v1/csv/class_labels_indices.csv" \
+            "$AUDIOSET_CSV" \
+            "AudioSet class labels CSV"
     fi
-
-    log_success "BEATs model downloaded ($(du -h "$BEATS_PRETRAINED" | cut -f1))"
-    log_info "For best classification, also place the fine-tuned checkpoint in $BEATS_DIR/"
 }
 
 #######################
@@ -535,13 +437,12 @@ download_via_docker() {
     # below will fail and print a helpful message.
     log_info "Using existing Docker images (run 'docker compose build' first if needed)"
 
-    # --- Torch worker: YAMNet, AST, Emotion2Vec, Demucs, Sentence-Transformers ---
-    log_step "Downloading via torch worker: YAMNet, AST, Emotion2Vec, Demucs, Sentence-Transformers..."
+    # --- Torch worker: YAMNet, AST, Emotion2Vec ---
+    log_step "Downloading via torch worker: YAMNet, AST, Emotion2Vec..."
     docker compose run --no-deps --rm \
         -v "$ABS_MODEL_DIR/huggingface:/home/openaudio/.cache/huggingface" \
         -v "$ABS_MODEL_DIR/torch:/home/openaudio/.cache/torch" \
         -v "$ABS_MODEL_DIR/modelscope:/home/openaudio/.cache/modelscope" \
-        -v "$ABS_MODEL_DIR/sentence-transformers:/home/openaudio/.cache/sentence-transformers" \
         --entrypoint python3 \
         celery-torch-worker -c "
 import os, sys
@@ -573,24 +474,6 @@ try:
     print('[OK] Emotion2Vec+ model cached.')
 except Exception as e:
     print(f'[WARN] Emotion2Vec download failed: {e}')
-
-# Demucs (source separation)
-try:
-    from demucs.pretrained import get_model
-    print('Downloading Demucs htdemucs model...')
-    model = get_model('htdemucs')
-    print('[OK] Demucs model cached.')
-except Exception as e:
-    print(f'[WARN] Demucs download failed: {e}')
-
-# Sentence-Transformers (speaker embeddings)
-try:
-    from sentence_transformers import SentenceTransformer
-    print('Downloading all-MiniLM-L6-v2...')
-    model = SentenceTransformer('all-MiniLM-L6-v2')
-    print('[OK] Sentence-Transformers model cached.')
-except Exception as e:
-    print(f'[WARN] Sentence-Transformers download failed: {e}')
 " || log_warn "Torch worker downloads had errors (see above)"
 
     # --- CPU worker: Silero VAD ---
@@ -653,15 +536,12 @@ main() {
     # that container volume mounts expect
     export HF_HOME="$MODEL_DIR/huggingface"
     export TORCH_HOME="$MODEL_DIR/torch"
-    export SENTENCE_TRANSFORMERS_HOME="$MODEL_DIR/sentence-transformers"
     export MODELSCOPE_CACHE="$MODEL_DIR/modelscope"
 
     # Create model directories (matching container volume mounts)
     mkdir -p "$MODEL_DIR"
     mkdir -p "$MODEL_DIR/huggingface"
     mkdir -p "$MODEL_DIR/torch"
-    mkdir -p "$MODEL_DIR/clap"
-    mkdir -p "$MODEL_DIR/sentence-transformers"
     mkdir -p "$MODEL_DIR/beats"
     mkdir -p "$MODEL_DIR/modelscope"
     log_info "Model directory: $MODEL_DIR"
@@ -673,10 +553,7 @@ main() {
         # Download models using host Python (works for models with simple deps)
         download_pyannote
         download_yamnet
-        download_demucs
-        download_clap
         download_sam_audio
-        download_embeddings
         download_beats
         download_ast
         download_emotion2vec

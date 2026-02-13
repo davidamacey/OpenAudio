@@ -14,11 +14,14 @@ export default defineConfig({
         ws: true,
         secure: false,
         configure: (proxy) => {
-          proxy.on('proxyRes', (proxyRes, req) => {
+          proxy.on("proxyRes", (proxyRes, req) => {
             // Fix redirect locations to use relative URLs instead of backend:8080
-            const location = proxyRes.headers['location'];
-            if (location && location.includes('backend:8080')) {
-              proxyRes.headers['location'] = location.replace(/http:\/\/backend:8080/g, '');
+            const location = proxyRes.headers["location"];
+            if (location && location.includes("backend:8080")) {
+              proxyRes.headers["location"] = location.replace(
+                /http:\/\/backend:8080/g,
+                "",
+              );
             }
           });
         },

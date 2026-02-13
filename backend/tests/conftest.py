@@ -63,7 +63,7 @@ def client(db_session):
     """Create a test client with overridden DB dependency.
 
     Uses raise_server_exceptions=False for the lifespan to avoid hanging
-    on migrations/OpenSearch during unit tests. The DB is set up via
+    on migrations during unit tests. The DB is set up via
     Base.metadata.create_all in test_engine instead.
     """
     from contextlib import asynccontextmanager
@@ -71,7 +71,7 @@ def client(db_session):
     from fastapi import FastAPI
 
     # Create a lightweight app clone that skips the real lifespan
-    # (which runs alembic migrations, OpenSearch init, etc.)
+    # (which runs alembic migrations, service init, etc.)
     @asynccontextmanager
     async def _noop_lifespan(app: FastAPI):
         yield

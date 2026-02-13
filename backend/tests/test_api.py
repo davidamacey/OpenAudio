@@ -3,12 +3,7 @@ Tests for API endpoints — verifies collections and files CRUD via HTTP,
 including file upload with real sample audio files.
 """
 
-from pathlib import Path
-from unittest.mock import MagicMock, patch
-
-import pytest
-
-from app.db.models import AudioFile, Collection
+from unittest.mock import patch
 
 
 class TestCollectionsAPI:

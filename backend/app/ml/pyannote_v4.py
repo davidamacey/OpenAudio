@@ -8,10 +8,9 @@ Adapted from transcribe-app pyannote_compat.py
 import logging
 
 import numpy as np
-import torch
 
 from app.core.config import settings
-from app.core.constants import EMBEDDING_DIMENSION_V4, PYANNOTE_V4_MODEL, WESPEAKER_MODEL
+from app.core.constants import PYANNOTE_V4_MODEL, WESPEAKER_MODEL
 from app.ml.utils import get_device
 
 logger = logging.getLogger(__name__)

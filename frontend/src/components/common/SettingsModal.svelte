@@ -299,7 +299,7 @@
           <div class="space-y-6">
             <div class="mb-6">
               <h2 class="text-lg font-semibold text-white mb-1">Separation & Enhancement</h2>
-              <p class="text-sm text-gray-400">SAM Audio, Demucs, DeepFilterNet</p>
+              <p class="text-sm text-gray-400">SAM Audio, DeepFilterNet</p>
             </div>
 
             <!-- Separation -->
@@ -307,7 +307,7 @@
               <div class="flex items-center justify-between mb-3">
                 <div>
                   <legend class="text-sm font-medium text-white">Source Separation</legend>
-                  <p class="text-xs text-gray-500 mt-0.5">Text-guided or stem-based separation</p>
+                  <p class="text-xs text-gray-500 mt-0.5">Text-guided source separation</p>
                 </div>
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input
@@ -327,7 +327,6 @@
                     bind:value={settingsStore.analysisModels.separation.model}
                   >
                     <option value="sam_audio">SAM Audio (recommended)</option>
-                    <option value="demucs">Demucs</option>
                   </select>
                 </div>
                 <div>
@@ -380,7 +379,7 @@
                   id="noiseReduction"
                   type="range"
                   min="0"
-                  max="1"
+                  max="2"
                   step="0.05"
                   class="w-full accent-primary-500"
                   bind:value={settingsStore.analysisModels.enhancement.noiseReduction}

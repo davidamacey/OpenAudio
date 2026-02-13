@@ -45,10 +45,11 @@ RUN pip install --no-cache-dir -r /tmp/requirements-sam.txt && \
 # Create non-root user with video group for GPU access
 RUN groupadd -r openaudio && \
     useradd -r -g openaudio -G video -u 1000 -m -s /bin/bash openaudio && \
-    mkdir -p /app/uploads /app/outputs /app/temp && \
+    mkdir -p /app/data/uploads /app/data/outputs /app/data/temp && \
     chown -R openaudio:openaudio /app && \
     mkdir -p /home/openaudio/.cache/huggingface \
-             /home/openaudio/.cache/torch && \
+             /home/openaudio/.cache/torch \
+             /home/openaudio/.cache/modelscope && \
     chown -R openaudio:openaudio /home/openaudio/.cache
 
 # Environment variables
@@ -56,7 +57,9 @@ ENV PYTHONPATH=/app \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     HF_HOME=/home/openaudio/.cache/huggingface \
-    TORCH_HOME=/home/openaudio/.cache/torch
+    TRANSFORMERS_CACHE=/home/openaudio/.cache/huggingface/transformers \
+    TORCH_HOME=/home/openaudio/.cache/torch \
+    MODELSCOPE_CACHE=/home/openaudio/.cache/modelscope
 
 # Copy application code
 COPY --chown=openaudio:openaudio . .

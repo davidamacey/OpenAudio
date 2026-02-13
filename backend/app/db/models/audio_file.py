@@ -51,7 +51,9 @@ class AudioFile(Base):
     storage_path = Column(String(512), nullable=False)
     file_size = Column(BigInteger, nullable=False)
     file_format = Column(String(20), nullable=False)
-    file_hash = Column(String(64), nullable=True, index=True)  # SHA-256 hash for duplicate detection
+    file_hash = Column(
+        String(64), nullable=True, index=True
+    )  # SHA-256 hash for duplicate detection
 
     # Audio properties
     duration = Column(Float, nullable=True)

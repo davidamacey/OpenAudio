@@ -4,10 +4,8 @@ Tests for service layer.
 Covers: collection_service CRUD operations with correct attribute mapping.
 """
 
-import pytest
-from sqlalchemy.orm import Session
 
-from app.db.models import AudioFile, Collection, Speaker
+from app.db.models import AudioFile, Collection
 from app.services.collection_service import CollectionService
 
 

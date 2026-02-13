@@ -25,7 +25,9 @@ function toCollection(raw: Record<string, unknown>): Collection {
   const files = rawFiles.map((f: Record<string, unknown>) => ({
     id: String(f.id ?? ""),
     filename: String(f.name ?? f.filename ?? ""),
-    originalFilename: String(f.originalFilename ?? f.original_filename ?? f.name ?? ""),
+    originalFilename: String(
+      f.originalFilename ?? f.original_filename ?? f.name ?? "",
+    ),
     duration: Number(f.duration ?? 0),
     sampleRate: Number(f.sampleRate ?? f.sample_rate ?? 0),
     channels: Number(f.channels ?? 1),
@@ -78,7 +80,9 @@ function toCollection(raw: Record<string, unknown>): Collection {
   })) as AudioEvent[];
 
   // Transform VAD segments
-  const rawVadSegments = Array.isArray(data.vadSegments) ? data.vadSegments : [];
+  const rawVadSegments = Array.isArray(data.vadSegments)
+    ? data.vadSegments
+    : [];
   const vadSegments = rawVadSegments.map((v: Record<string, unknown>) => ({
     id: String(v.id ?? ""),
     fileId: String(v.fileId ?? v.file_id ?? ""),
@@ -89,16 +93,20 @@ function toCollection(raw: Record<string, unknown>): Collection {
   })) as VadSegmentData[];
 
   // Transform emotion segments
-  const rawEmotionSegments = Array.isArray(data.emotionSegments) ? data.emotionSegments : [];
-  const emotionSegments = rawEmotionSegments.map((e: Record<string, unknown>) => ({
-    id: String(e.id ?? ""),
-    fileId: String(e.fileId ?? e.file_id ?? ""),
-    startTime: Number(e.startTime ?? e.start_time ?? 0),
-    endTime: Number(e.endTime ?? e.end_time ?? 0),
-    emotion: String(e.emotion ?? ""),
-    confidence: Number(e.confidence ?? 0),
-    scores: (e.scores as Record<string, number>) ?? undefined,
-  })) as EmotionSegmentData[];
+  const rawEmotionSegments = Array.isArray(data.emotionSegments)
+    ? data.emotionSegments
+    : [];
+  const emotionSegments = rawEmotionSegments.map(
+    (e: Record<string, unknown>) => ({
+      id: String(e.id ?? ""),
+      fileId: String(e.fileId ?? e.file_id ?? ""),
+      startTime: Number(e.startTime ?? e.start_time ?? 0),
+      endTime: Number(e.endTime ?? e.end_time ?? 0),
+      emotion: String(e.emotion ?? ""),
+      confidence: Number(e.confidence ?? 0),
+      scores: (e.scores as Record<string, number>) ?? undefined,
+    }),
+  ) as EmotionSegmentData[];
 
   // Use file_count from backend if available, fall back to files array length
   const fileCount = Number(data.fileCount ?? data.file_count ?? files.length);
@@ -237,9 +245,12 @@ export async function updateTrackAlignments(
   collectionId: string,
   alignments: TrackAlignment[],
 ): Promise<Collection> {
-  const raw = await put<Record<string, unknown>>(`/collections/${collectionId}/alignments`, {
-    alignments,
-  });
+  const raw = await put<Record<string, unknown>>(
+    `/collections/${collectionId}/alignments`,
+    {
+      alignments,
+    },
+  );
   return toCollection(raw);
 }
 

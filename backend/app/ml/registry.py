@@ -285,20 +285,6 @@ def _load_yamnet():
     return load_yamnet()
 
 
-def _load_demucs():
-    """Load Demucs model."""
-    from app.ml.models.demucs import load_demucs
-
-    return load_demucs()
-
-
-def _load_clap():
-    """Load CLAP model."""
-    from app.ml.models.clap import load_clap
-
-    return load_clap()
-
-
 def _load_deepfilter():
     """Load DeepFilterNet model."""
     from app.ml.models.deepfilter import load_deepfilter
@@ -358,8 +344,6 @@ if HAS_TORCH:
     model_registry.register("pyannote", _load_pyannote, vram_mb=2000, priority=10)
     model_registry.register("wespeaker", _load_wespeaker, vram_mb=500, priority=9)
     model_registry.register("yamnet", _load_yamnet, vram_mb=100, priority=5)
-    model_registry.register("demucs", _load_demucs, vram_mb=4000, priority=3)
-    model_registry.register("clap", _load_clap, vram_mb=1500, priority=4)
     model_registry.register("deepfilter", _load_deepfilter, vram_mb=500, priority=6)
 
     # SAM Audio with lite mode optimization (11GB -> 4-5GB VRAM)

@@ -153,21 +153,25 @@ class Emotion2VecWrapper:
 
             # Skip very short segments
             if len(chunk) < int(0.3 * sample_rate):
-                results.append({
-                    "start": seg["start"],
-                    "end": seg["end"],
-                    "emotion": "neutral",
-                    "confidence": 0.0,
-                    "scores": {label: 0.0 for label in EMOTION_LABELS},
-                })
+                results.append(
+                    {
+                        "start": seg["start"],
+                        "end": seg["end"],
+                        "emotion": "neutral",
+                        "confidence": 0.0,
+                        "scores": {label: 0.0 for label in EMOTION_LABELS},
+                    }
+                )
                 continue
 
             prediction = self.predict_emotion(chunk, sample_rate)
-            results.append({
-                "start": seg["start"],
-                "end": seg["end"],
-                **prediction,
-            })
+            results.append(
+                {
+                    "start": seg["start"],
+                    "end": seg["end"],
+                    **prediction,
+                }
+            )
 
         logger.info(f"Emotion2Vec+ processed {len(results)} segments")
         return results
@@ -178,6 +182,7 @@ class Emotion2VecWrapper:
             del self.model
             self.model = None
             import torch
+
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
             logger.info("Unloaded Emotion2Vec+ model")

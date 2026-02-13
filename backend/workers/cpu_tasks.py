@@ -24,7 +24,7 @@ def detect_voice_activity(
     threshold: float = 0.5,
     min_speech_duration_ms: int = 250,
     min_silence_duration_ms: int = 100,
-) -> dict:
+) -> dict | None:
     """
     Run voice activity detection on an audio file using Silero VAD.
 
@@ -68,9 +68,8 @@ def detect_voice_activity(
             try:
                 vad = model_registry.get("silero_vad")
             except Exception as e:
-                update_task_status(task_id, TaskStatus.FAILED,
-                    error=f"Failed to load model: {str(e)}")
-                return
+                update_task_status(task_id, TaskStatus.FAILED, error=f"Failed to load model: {e!s}")
+                return None
             segments = vad.detect_speech(
                 audio,
                 sr,
@@ -339,7 +338,6 @@ def cluster_speakers(
 
     from app.db.models.speaker import Speaker
     from app.db.session import SessionManager
-    from app.services.opensearch_service import get_speaker_embedding
     from app.services.speaker_clustering import SpeakerClusteringService
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
@@ -361,14 +359,13 @@ def cluster_speakers(
 
             update_task_status(task_id, TaskStatus.PROCESSING, progress=20)
 
-            # Collect embeddings
+            # Collect embeddings directly from speaker models
             embeddings = []
             speaker_ids = []
 
             for speaker in speakers:
-                embedding = get_speaker_embedding(str(speaker.id))
-                if embedding is not None:
-                    embeddings.append(embedding)
+                if speaker.embedding is not None:
+                    embeddings.append(list(speaker.embedding))
                     speaker_ids.append(str(speaker.id))
 
             if not embeddings:

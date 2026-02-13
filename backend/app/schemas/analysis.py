@@ -32,8 +32,6 @@ class EventDetectionRequest(BaseModel):
 
     model: str = Field("yamnet", description="Detection model: yamnet, beats, or ast")
     confidence_threshold: float = Field(0.3, ge=0.0, le=1.0)
-    use_clap: bool = False
-    custom_categories: list[str] | None = None
     min_duration: float = Field(0.1, ge=0.0)
 
 
@@ -49,9 +47,8 @@ class EventDetectionResponse(BaseModel):
 class SeparationRequest(BaseModel):
     """Schema for source separation request."""
 
-    model: str = Field("demucs", description="Model to use: demucs or sam_audio")
-    stems: list[str] | None = Field(None, description="Stems to extract (for demucs)")
-    text_prompt: str | None = Field(None, description="Text prompt (for sam_audio)")
+    model: str = Field("sam_audio", description="Model to use: sam_audio")
+    text_prompt: str | None = Field(None, description="Text prompt for SAM Audio separation")
 
 
 class SeparationResponse(BaseModel):

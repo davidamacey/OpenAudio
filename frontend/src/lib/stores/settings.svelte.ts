@@ -21,7 +21,7 @@ export interface AnalysisModelSettings {
   };
   separation: {
     enabled: boolean;
-    model: "sam_audio" | "demucs";
+    model: "sam_audio";
     samModelSize: "small" | "base" | "large";
     chunkDuration: number;
   };
@@ -76,7 +76,11 @@ export interface AppSettings {
 const defaults: AppSettings = {
   analysisModels: {
     diarization: { enabled: true, minSpeakers: 1, maxSpeakers: 10 },
-    eventDetection: { enabled: true, model: "yamnet", confidenceThreshold: 0.5 },
+    eventDetection: {
+      enabled: true,
+      model: "yamnet",
+      confidenceThreshold: 0.5,
+    },
     separation: {
       enabled: true,
       model: "sam_audio",
@@ -130,7 +134,7 @@ function mapApiToStore(api: ApiAppSettings): AppSettings {
       },
       separation: {
         enabled: api.analysis_models.separation.enabled,
-        model: api.analysis_models.separation.model as "sam_audio" | "demucs",
+        model: api.analysis_models.separation.model as "sam_audio",
         samModelSize: api.analysis_models.separation.sam_model_size as
           | "small"
           | "base"

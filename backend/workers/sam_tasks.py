@@ -2,7 +2,7 @@
 SAM Audio Tasks
 
 Celery tasks for SAM Audio source separation.
-Runs in a dedicated container with SAM Audio + CLAP fork ecosystem.
+Runs in a dedicated container with SAM Audio ecosystem.
 
 Progress tracking approach based on AudioGhost (github.com/0x0funky/audioghost-ai).
 """
@@ -21,26 +21,51 @@ from workers.utils import update_task_status
 logger = logging.getLogger(__name__)
 
 
-# Worker startup check
-def check_sam_availability():
-    """Log SAM Audio model availability on startup."""
+# ---------------------------------------------------------------------------
+# Warm-start: pre-load SAM Audio model onto GPU when the worker is ready.
+# The model is cached in the global _model_cache dict inside sam_audio.py,
+# so subsequent task calls hit the cache and skip the slow load.
+# ---------------------------------------------------------------------------
+def _warmup_sam_model():
+    """Load the default SAM Audio model into GPU memory at startup."""
+    if os.environ.get("SKIP_MODEL_PRELOAD", "").lower() in ("1", "true", "yes"):
+        logger.info("SKIP_MODEL_PRELOAD is set - skipping SAM Audio warm-start.")
+        return
+
     if not settings.HF_TOKEN:
         logger.warning(
             "HF_TOKEN not set! SAM Audio requires access approval at "
             "https://huggingface.co/facebook/sam-audio-base"
         )
+
     try:
         from app.ml.models.sam_audio import SAMAudioWrapper
 
-        if SAMAudioWrapper.is_available():
-            logger.info("SAM Audio model is available")
-        else:
-            logger.warning("SAM Audio model not found - separation tasks will fail")
+        if not SAMAudioWrapper.is_available():
+            logger.warning("SAM Audio model not found - skipping warm-start")
+            return
+
+        start = time.time()
+        logger.info("Warm-starting SAM Audio base (lite mode) onto GPU...")
+        sam = SAMAudioWrapper(model_size="base", use_lite=True)
+        sam.load()
+        elapsed = time.time() - start
+        logger.info(f"SAM Audio warm-start complete ({elapsed:.1f}s) - ready for requests")
     except Exception as e:
-        logger.warning(f"Could not check SAM Audio availability: {e}")
+        logger.warning(f"SAM Audio warm-start failed (will load on first request): {e}")
 
 
-check_sam_availability()
+try:
+    from celery.signals import worker_ready
+
+    @worker_ready.connect
+    def _on_sam_worker_ready(sender=None, **kwargs):
+        """Pre-load SAM Audio model after worker is fully initialized."""
+        _warmup_sam_model()
+
+except Exception:
+    # Fallback: try to warm up at module import time
+    _warmup_sam_model()
 
 
 @shared_task(bind=True, queue="sam")
@@ -77,7 +102,9 @@ def separate_with_sam(
     from app.services.minio_service import minio_service
 
     start_time = time.time()
-    update_task_status(task_id, TaskStatus.PROCESSING, progress=0, message="Initializing...")
+    update_task_status(
+        task_id, TaskStatus.PROCESSING, progress=0, message="Task received, preparing separation..."
+    )
 
     try:
         with SessionManager() as db:
@@ -86,7 +113,9 @@ def separate_with_sam(
             if not audio_file:
                 raise ValueError(f"Audio file {file_id} not found")
 
-            update_task_status(task_id, TaskStatus.PROCESSING, progress=5, message="Downloading audio...")
+            update_task_status(
+                task_id, TaskStatus.PROCESSING, progress=5, message="Pulling audio from storage..."
+            )
 
             # Download file
             temp_path = os.path.join(settings.UPLOAD_DIR, f"sam_{file_id}.tmp")
@@ -101,8 +130,10 @@ def separate_with_sam(
             )
 
             update_task_status(
-                task_id, TaskStatus.PROCESSING, progress=10,
-                message=f"Loading SAM Audio {model_size} (lite mode)...",
+                task_id,
+                TaskStatus.PROCESSING,
+                progress=10,
+                message="Loading SAM Audio model into GPU...",
             )
 
             # Load audio
@@ -120,36 +151,60 @@ def separate_with_sam(
                 use_float32=use_float32,
             )
             # Clamp chunk duration to 5-60s range
-            sam.chunk_duration = max(5.0, min(60.0, chunk_duration))
+            sam.chunk_duration = int(max(5, min(60, chunk_duration)))
             sam.load()
 
             update_task_status(
-                task_id, TaskStatus.PROCESSING, progress=30,
-                message="Running separation...",
+                task_id,
+                TaskStatus.PROCESSING,
+                progress=25,
+                message="Audio loaded, preparing for separation...",
+            )
+
+            update_task_status(
+                task_id,
+                TaskStatus.PROCESSING,
+                progress=30,
+                message="Feeding audio into SAM Audio model...",
             )
 
             # Progress callback that updates the database task
             def on_progress(progress_pct: int, message: str):
-                update_task_status(task_id, TaskStatus.PROCESSING, progress=progress_pct, message=message)
+                # Reformat chunk messages for better UX
+                if "chunk" in message.lower():
+                    message = message.replace("Processing chunk", "Separating audio: chunk")
+                update_task_status(
+                    task_id, TaskStatus.PROCESSING, progress=progress_pct, message=message
+                )
 
             # Run separation with progress tracking
             logger.info(f"Running SAM Audio ({model_size}, lite={use_lite}) on {file_id}")
-            extracted, residual = sam.separate(
-                audio, text_prompt, sr,
+            extracted, residual, output_sr = sam.separate(
+                audio,
+                text_prompt,
+                sr,
                 progress_callback=on_progress,
             )
 
-            update_task_status(task_id, TaskStatus.PROCESSING, progress=80, message="Saving results...")
+            update_task_status(
+                task_id,
+                TaskStatus.PROCESSING,
+                progress=80,
+                message="Separation complete, generating audio files...",
+            )
 
             # Save outputs
             extracted_path = os.path.join(output_dir, "extracted.wav")
             residual_path = os.path.join(output_dir, "residual.wav")
-            sf.write(extracted_path, extracted, sr)
-            sf.write(residual_path, residual, sr)
+            sf.write(extracted_path, extracted, output_sr)
+            sf.write(residual_path, residual, output_sr)
 
-            sam.unload()
-
-            update_task_status(task_id, TaskStatus.PROCESSING, progress=90, message="Uploading results...")
+            update_task_status(
+                task_id,
+                TaskStatus.PROCESSING,
+                progress=90,
+                message="Saving separated audio to storage...",
+            )
 
             # Upload outputs to MinIO
             uploaded_paths = {}
@@ -188,8 +243,11 @@ def separate_with_sam(
             }
 
             update_task_status(
-                task_id, TaskStatus.COMPLETED, progress=100,
-                result=result, message="Complete!",
+                task_id,
+                TaskStatus.COMPLETED,
+                progress=100,
+                result=result,
+                message="Done! Extracted and residual audio ready",
             )
             return result
 

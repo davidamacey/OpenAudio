@@ -20,9 +20,7 @@ logger = logging.getLogger(__name__)
 _class_names: list[str] | None = None
 
 # Weight download URL
-YAMNET_WEIGHTS_URL = (
-    "https://github.com/w-hc/torch_audioset/releases/download/v0.1/yamnet.pth"
-)
+YAMNET_WEIGHTS_URL = "https://github.com/w-hc/torch_audioset/releases/download/v0.1/yamnet.pth"
 
 
 def get_weights_path() -> Path:
@@ -201,9 +199,7 @@ class YAMNetWrapper:
                     current_events[class_name]["confidences"].append(confidence)
 
             # End events that are no longer detected
-            ended_events = [
-                name for name in current_events if name not in detected_classes
-            ]
+            ended_events = [name for name in current_events if name not in detected_classes]
 
             for name in ended_events:
                 event = current_events.pop(name)
@@ -245,31 +241,10 @@ class YAMNetWrapper:
         return events
 
     def _get_category(self, label: str) -> str:
-        """Get category for a YAMNet class."""
-        categories = {
-            "Speech": "Human",
-            "Music": "Music",
-            "Singing": "Music",
-            "Dog": "Animal",
-            "Cat": "Animal",
-            "Bird": "Animal",
-            "Vehicle": "Vehicle",
-            "Car": "Vehicle",
-            "Engine": "Vehicle",
-            "Explosion": "Impact",
-            "Gunshot": "Impact",
-            "Water": "Nature",
-            "Rain": "Nature",
-            "Wind": "Nature",
-            "Thunder": "Nature",
-            "Silence": "Ambient",
-        }
+        """Get category for a YAMNet class using shared AudioSet mapping."""
+        from app.ml.models.audioset_utils import get_category
 
-        for keyword, category in categories.items():
-            if keyword.lower() in label.lower():
-                return category
-
-        return "Other"
+        return get_category(label)
 
     def get_top_classes(
         self,

@@ -16,9 +16,6 @@ services:
   redis:
     pull_policy: never
 
-  opensearch:
-    pull_policy: never
-
   backend:
     image: openaudio/openaudio-backend:latest
     pull_policy: never
@@ -32,7 +29,6 @@ services:
     volumes:
       - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/huggingface:/home/openaudio/.cache/huggingface
       - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/torch:/home/openaudio/.cache/torch
-      - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/sentence-transformers:/home/openaudio/.cache/sentence-transformers
     environment:
       - HF_HUB_OFFLINE=1
       - LOG_LEVEL=INFO

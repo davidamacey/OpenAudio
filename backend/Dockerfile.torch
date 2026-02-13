@@ -1,7 +1,7 @@
 # =============================================================================
 # OpenAudio PyTorch Worker Dockerfile
 # Multi-stage build for PyTorch-based ML models
-# Includes: PyAnnote v4, Demucs, sentence-transformers
+# Includes: PyAnnote v4, BEATs, Emotion2Vec, YAMNet, AST
 # GPU runtime enabled via docker-compose.gpu.yml overlay
 #
 # Uses Python 3.11 for broad ML package compatibility.
@@ -63,13 +63,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Create non-root user with video group for GPU access
 RUN groupadd -r openaudio && \
     useradd -r -g openaudio -G video -u 1000 -m -s /bin/bash openaudio && \
-    mkdir -p /app/uploads /app/outputs /app/checkpoints /app/temp && \
+    mkdir -p /app/data/uploads /app/data/outputs /app/data/temp && \
     chown -R openaudio:openaudio /app && \
     mkdir -p /home/openaudio/.cache/huggingface \
              /home/openaudio/.cache/torch \
-             /home/openaudio/.cache/sentence-transformers \
              /home/openaudio/.cache/beats \
-             /home/openaudio/.cache/clap \
              /home/openaudio/.cache/modelscope && \
     chown -R openaudio:openaudio /home/openaudio/.cache
 
@@ -85,7 +83,6 @@ ENV PATH=/opt/venv/bin:$PATH \
     HF_HOME=/home/openaudio/.cache/huggingface \
     TRANSFORMERS_CACHE=/home/openaudio/.cache/huggingface/transformers \
     TORCH_HOME=/home/openaudio/.cache/torch \
-    SENTENCE_TRANSFORMERS_HOME=/home/openaudio/.cache/sentence-transformers \
     MODELSCOPE_CACHE=/home/openaudio/.cache/modelscope
 
 # Copy application code
@@ -98,5 +95,5 @@ USER openaudio
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD celery -A app.core.celery inspect ping -d celery@$HOSTNAME || exit 1
 
-# Default command: PyTorch Celery worker (GPU + embedding queues)
-CMD ["celery", "-A", "app.core.celery", "worker", "--loglevel=info", "-Q", "gpu,embedding", "--concurrency=1"]
+# Default command: PyTorch Celery worker (GPU queue)
+CMD ["celery", "-A", "app.core.celery", "worker", "--loglevel=info", "-Q", "gpu", "--concurrency=1"]

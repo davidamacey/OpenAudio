@@ -89,6 +89,9 @@ class ASTWrapper:
         if np.max(np.abs(audio)) > 0:
             audio = audio / np.max(np.abs(audio))
 
+        # Total audio duration for clamping event boundaries
+        audio_duration = len(audio) / sample_rate
+
         # Sliding window (1s window, 0.5s hop)
         window_size = int(1.0 * sample_rate)
         hop_size = int(0.5 * sample_rate)
@@ -126,15 +129,18 @@ class ASTWrapper:
                         confidence = float(probs[class_idx])
                         detected_classes.add(label)
 
+                        # Clamp end time to audio duration
+                        end_time = min(frame_time + 1.0, audio_duration)
+
                         if label not in current_events:
                             current_events[label] = {
                                 "label": label,
                                 "start": frame_time,
-                                "end": frame_time + 1.0,
+                                "end": end_time,
                                 "confidences": [confidence],
                             }
                         else:
-                            current_events[label]["end"] = frame_time + 1.0
+                            current_events[label]["end"] = end_time
                             current_events[label]["confidences"].append(confidence)
 
                 # End events no longer detected
@@ -143,25 +149,29 @@ class ASTWrapper:
                     event = current_events.pop(name)
                     duration = event["end"] - event["start"]
                     if duration >= min_duration:
-                        events.append({
-                            "label": event["label"],
-                            "category": get_category(event["label"]),
-                            "start": event["start"],
-                            "end": event["end"],
-                            "confidence": float(np.mean(event["confidences"])),
-                        })
+                        events.append(
+                            {
+                                "label": event["label"],
+                                "category": get_category(event["label"]),
+                                "start": event["start"],
+                                "end": event["end"],
+                                "confidence": float(np.mean(event["confidences"])),
+                            }
+                        )
 
         # End remaining events
         for event in current_events.values():
             duration = event["end"] - event["start"]
             if duration >= min_duration:
-                events.append({
-                    "label": event["label"],
-                    "category": get_category(event["label"]),
-                    "start": event["start"],
-                    "end": event["end"],
-                    "confidence": float(np.mean(event["confidences"])),
-                })
+                events.append(
+                    {
+                        "label": event["label"],
+                        "category": get_category(event["label"]),
+                        "start": event["start"],
+                        "end": min(event["end"], audio_duration),
+                        "confidence": float(np.mean(event["confidences"])),
+                    }
+                )
 
         events.sort(key=lambda x: x["start"])
         logger.info(f"AST detected {len(events)} events")
@@ -175,6 +185,7 @@ class ASTWrapper:
             self.model = None
             self.feature_extractor = None
             import torch
+
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
             logger.info("Unloaded AST model")

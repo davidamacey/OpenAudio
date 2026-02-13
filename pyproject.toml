@@ -32,6 +32,7 @@ exclude = [
     "__pycache__",
     "node_modules",
     "alembic/versions",
+    "backend/app/ml/models/beats_module.py",  # Vendored from Microsoft BEATs
 ]
 
 [tool.ruff.lint]
@@ -63,7 +64,21 @@ ignore = [
 known-first-party = ["app", "workers"]
 
 [tool.ruff.lint.per-file-ignores]
-"backend/tests/**/*.py" = ["S101", "ARG001"]
+"backend/tests/**/*.py" = [
+    "S101",   # assert in tests
+    "S105",   # hardcoded passwords in test fixtures
+    "S106",   # hardcoded password arguments in tests
+    "S110",   # try-except-pass in test helpers
+    "ARG001", # unused function arguments (FastAPI deps)
+    "ARG002", # unused method arguments (pytest fixtures)
+    "E402",   # imports after env setup in conftest
+    "B007",   # unused loop variable
+    "B017",   # pytest.raises(Exception)
+    "SIM102", # nested if in test logic
+    "SIM117", # nested with statements
+    "UP038",  # isinstance union syntax
+    "F841",   # unused local variable in test setup
+]
 "backend/alembic/**/*.py" = ["E501"]
 
 [tool.ruff.format]
@@ -95,14 +110,13 @@ module = [
     "celery.*",
     "pyannote.*",
     "minio.*",
-    "opensearchpy.*",
     "torch.*",
     "torchaudio.*",
-    "laion_clap.*",
-    "demucs.*",
     "essentia.*",
     "aiofiles.*",
     "df.*",
+    "funasr.*",
+    "pgvector.*",
 ]
 ignore_missing_imports = true
 
@@ -123,6 +137,11 @@ ignore_errors = true
 module = "app.db.models.*"
 ignore_errors = true
 
+# Tests - loose typing, dynamic fixtures, mocks
+[[tool.mypy.overrides]]
+module = "tests.*"
+ignore_errors = true
+
 [tool.bandit]
 exclude_dirs = ["tests", "venv", ".venv", "node_modules", "alembic"]
 skips = ["B101", "B404", "B601", "B603"]  # Skip assert_used, subprocess imports
@@ -141,7 +160,7 @@ markers = [
     "integration: marks tests as integration tests",
     "unit: marks tests as unit tests",
     "gpu: marks tests requiring GPU",
-    "torch: tests requiring PyTorch (diarization, demucs, embeddings)",
+    "torch: tests requiring PyTorch (diarization, BEATs, emotion2vec)",
     "tf: tests requiring TensorFlow (YAMNet)",
     "sam: tests requiring SAM Audio",
     "enhance: tests requiring DeepFilterNet",

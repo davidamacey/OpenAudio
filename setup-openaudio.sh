@@ -149,11 +149,15 @@ setup_environment() {
     # Check for existing .env
     if [ -f ".env" ]; then
         log_warn ".env file already exists"
-        echo -n "Overwrite? (y/N): "
-        read -r confirm
-        if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
-            log_info "Keeping existing .env file"
-            return
+        if [ "$AUTO_CONFIRM" = true ]; then
+            log_info "Auto-confirming .env overwrite (--yes)"
+        else
+            echo -n "Overwrite? (y/N): "
+            read -r confirm
+            if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+                log_info "Keeping existing .env file"
+                return
+            fi
         fi
     fi
 
@@ -172,7 +176,6 @@ setup_environment() {
     POSTGRES_PASSWORD=$(< /dev/urandom tr -dc 'A-Za-z0-9' | head -c 32)
     MINIO_ROOT_PASSWORD=$(< /dev/urandom tr -dc 'A-Za-z0-9' | head -c 32)
     REDIS_PASSWORD=$(< /dev/urandom tr -dc 'A-Za-z0-9' | head -c 32)
-    OPENSEARCH_PASSWORD=$(< /dev/urandom tr -dc 'A-Za-z0-9' | head -c 32)
     JWT_SECRET_KEY=$(< /dev/urandom tr -dc 'a-f0-9' | head -c 64)
     ENCRYPTION_KEY=$(< /dev/urandom tr -dc 'a-f0-9' | head -c 64)
 
@@ -182,7 +185,6 @@ setup_environment() {
         sed -i '' "s/POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$POSTGRES_PASSWORD/" .env
         sed -i '' "s/MINIO_ROOT_PASSWORD=.*/MINIO_ROOT_PASSWORD=$MINIO_ROOT_PASSWORD/" .env
         sed -i '' "s/REDIS_PASSWORD=.*/REDIS_PASSWORD=$REDIS_PASSWORD/" .env
-        sed -i '' "s/OPENSEARCH_PASSWORD=.*/OPENSEARCH_PASSWORD=$OPENSEARCH_PASSWORD/" .env
         sed -i '' "s/JWT_SECRET_KEY=.*/JWT_SECRET_KEY=$JWT_SECRET_KEY/" .env
         sed -i '' "s/ENCRYPTION_KEY=.*/ENCRYPTION_KEY=$ENCRYPTION_KEY/" .env
     else
@@ -190,7 +192,6 @@ setup_environment() {
         sed -i "s/POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$POSTGRES_PASSWORD/" .env
         sed -i "s/MINIO_ROOT_PASSWORD=.*/MINIO_ROOT_PASSWORD=$MINIO_ROOT_PASSWORD/" .env
         sed -i "s/REDIS_PASSWORD=.*/REDIS_PASSWORD=$REDIS_PASSWORD/" .env
-        sed -i "s/OPENSEARCH_PASSWORD=.*/OPENSEARCH_PASSWORD=$OPENSEARCH_PASSWORD/" .env
         sed -i "s/JWT_SECRET_KEY=.*/JWT_SECRET_KEY=$JWT_SECRET_KEY/" .env
         sed -i "s/ENCRYPTION_KEY=.*/ENCRYPTION_KEY=$ENCRYPTION_KEY/" .env
     fi
@@ -231,13 +232,12 @@ setup_directories() {
     DIRS=(
         "models/huggingface"
         "models/torch"
-        "models/clap"
-        "models/sentence-transformers"
         "models/beats"
         "models/modelscope"
         "data/uploads"
         "data/outputs"
         "data/exports"
+        "data/temp"
         "logs"
         "backups"
     )
@@ -253,7 +253,8 @@ setup_directories() {
 
     # Set permissions for model cache (for non-root container)
     log_step "Setting directory permissions..."
-    chmod -R 755 models data logs backups 2>/dev/null || true
+    chmod -R 775 models data logs backups 2>/dev/null || true
+    chown -R 1000:1000 models/ 2>/dev/null || log_warn "Could not set models/ ownership to UID 1000 - you may need: sudo chown -R 1000:1000 models/"
 
     log_success "Directory structure ready"
 }
@@ -269,11 +270,9 @@ setup_docker() {
     log_step "Pulling Docker images..."
 
     IMAGES=(
-        "postgres:17.5-alpine"
+        "pgvector/pgvector:pg17"
         "redis:8.2.2-alpine3.22"
-        "opensearchproject/opensearch:3.4.0"
         "minio/minio:RELEASE.2025-09-07T16-13-09Z"
-        "minio/mc:latest"
     )
 
     for IMAGE in "${IMAGES[@]}"; do
@@ -300,7 +299,7 @@ init_database() {
     log_header "Initializing Database"
 
     log_step "Starting database services..."
-    docker compose up -d postgres redis opensearch minio
+    docker compose up -d postgres redis minio
 
     log_step "Waiting for PostgreSQL to be ready..."
     sleep 10
@@ -320,9 +319,9 @@ init_database() {
 
     log_success "PostgreSQL is ready"
 
-    # Note: OpenSearch indices and MinIO buckets are automatically created
+    # Note: MinIO buckets are automatically created
     # by the FastAPI backend on startup (see app/main.py lifespan)
-    log_info "OpenSearch indices and MinIO buckets will be created when backend starts"
+    log_info "MinIO buckets will be created when backend starts"
 
     log_success "Database services initialized"
 }
@@ -335,15 +334,20 @@ download_models() {
     log_header "Downloading ML Models"
 
     if [ -f "./scripts/download-models.sh" ]; then
-        echo -n "Download ML models now? This may take a while. (y/N): "
-        read -r confirm
-        if [[ "$confirm" =~ ^[Yy]$ ]]; then
-            # Use --docker to also download models requiring container-specific
-            # packages (transformers, funasr, demucs, silero-vad, tensorflow_hub)
+        if [ "$AUTO_CONFIRM" = true ]; then
+            log_info "Auto-confirming model download (--yes)"
             ./scripts/download-models.sh --docker
         else
-            log_info "Skipping model download"
-            log_info "Run './scripts/download-models.sh --docker' later to download models"
+            echo -n "Download ML models now? This may take a while. (y/N): "
+            read -r confirm
+            if [[ "$confirm" =~ ^[Yy]$ ]]; then
+                # Use --docker to also download models requiring container-specific
+                # packages (transformers, funasr, silero-vad, tensorflow_hub)
+                ./scripts/download-models.sh --docker
+            else
+                log_info "Skipping model download"
+                log_info "Run './scripts/download-models.sh --docker' later to download models"
+            fi
         fi
     else
         log_warn "Model download script not found"
@@ -395,6 +399,14 @@ print_summary() {
 #######################
 
 main() {
+    # Parse arguments
+    AUTO_CONFIRM=false
+    for arg in "$@"; do
+        case "$arg" in
+            --yes|-y) AUTO_CONFIRM=true ;;
+        esac
+    done
+
     echo ""
     echo -e "${BOLD}========================================${NC}"
     echo -e "${BOLD}     OpenAudio First-Time Setup        ${NC}"
@@ -412,4 +424,4 @@ main() {
 }
 
 # Run main
-main
+main "$@"

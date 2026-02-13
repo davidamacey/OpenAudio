@@ -26,7 +26,7 @@ export interface ApiVadSettings {
 
 export interface ApiSeparationSettings {
   enabled: boolean;
-  model: "sam_audio" | "demucs";
+  model: "sam_audio";
   sam_model_size: "small" | "base" | "large";
   chunk_duration: number;
 }

@@ -1,10 +1,12 @@
-import { get, post } from "./client";
+import { get, post, del } from "./client";
 import type {
   SpeakerData,
   AudioEvent,
   AnalysisResult,
   TranscriptSegment,
 } from "$lib/types/collection";
+import type { SeparationResult } from "$lib/types/separation";
+import type { EnhancementResult } from "$lib/types/enhancement";
 
 export interface AnalysisModel {
   id: string;
@@ -93,9 +95,7 @@ export async function startEventDetection(
  * Start VAD for a single file.
  * Backend: POST /analysis/vad/{file_id}
  */
-export async function startVad(
-  fileId: string,
-): Promise<AnalysisTaskResponse> {
+export async function startVad(fileId: string): Promise<AnalysisTaskResponse> {
   return post<AnalysisTaskResponse>(`/analysis/vad/${fileId}`, {});
 }
 
@@ -117,14 +117,12 @@ export async function startEmotionDetection(
  */
 export async function startSeparation(
   fileId: string,
-  model: "demucs" | "sam_audio",
+  model: "sam_audio",
   textPrompt?: string,
-  stems?: string[],
 ): Promise<AnalysisTaskResponse> {
   return post<AnalysisTaskResponse>(`/analysis/separate/${fileId}`, {
     model,
     text_prompt: textPrompt,
-    stems,
   });
 }
 
@@ -138,10 +136,15 @@ export async function startFullAnalysis(
   options?: AnalysisOptions,
 ): Promise<FullAnalysisResponse> {
   const params = new URLSearchParams({ collectionId });
-  if (options?.minSpeakers != null) params.set("minSpeakers", String(options.minSpeakers));
-  if (options?.maxSpeakers != null) params.set("maxSpeakers", String(options.maxSpeakers));
+  if (options?.minSpeakers != null)
+    params.set("minSpeakers", String(options.minSpeakers));
+  if (options?.maxSpeakers != null)
+    params.set("maxSpeakers", String(options.maxSpeakers));
   if (options?.language) params.set("language", options.language);
-  return post<FullAnalysisResponse>(`/analysis/full?${params.toString()}`, undefined);
+  return post<FullAnalysisResponse>(
+    `/analysis/full?${params.toString()}`,
+    undefined,
+  );
 }
 
 /**
@@ -175,7 +178,9 @@ export async function startCollectionAnalysis(
       taskCount++;
     } catch (err) {
       errors.push(
-        `File ${fileId}: ${err instanceof Error ? err.message : "Unknown error"}`,
+        `File ${fileId}: ${
+          err instanceof Error ? err.message : "Unknown error"
+        }`,
       );
     }
   }
@@ -189,7 +194,10 @@ export async function startAutoAlignment(
   const params = new URLSearchParams({
     collection_id: collectionId,
   });
-  return post<AnalysisTaskResponse>(`/analysis/alignment?${params.toString()}`, undefined);
+  return post<AnalysisTaskResponse>(
+    `/analysis/alignment?${params.toString()}`,
+    undefined,
+  );
 }
 
 export async function getAnalysisResult(
@@ -246,4 +254,93 @@ export async function getTranscript(
     `/analysis/${collectionId}/transcript`,
   );
   return response.transcript;
+}
+
+/**
+ * Get all completed separation results for a file.
+ * Backend: GET /analysis/separation/{fileId}/results
+ */
+export async function getSeparationResults(
+  fileId: string,
+): Promise<SeparationResult[]> {
+  const raw = await get<
+    Array<{
+      task_id: string;
+      file_id: string;
+      text_prompt: string;
+      model: string;
+      stems: string[];
+      stream_urls: { extracted: string; residual: string };
+      audio_duration: number | null;
+      completed_at: string | null;
+    }>
+  >(`/analysis/separation/${fileId}/results`);
+
+  return raw.map((r) => ({
+    taskId: r.task_id,
+    fileId: r.file_id,
+    textPrompt: r.text_prompt,
+    model: r.model,
+    stems: r.stems,
+    streamUrls: r.stream_urls,
+    audioDuration: r.audio_duration,
+    completedAt: r.completed_at,
+  }));
+}
+
+/**
+ * Delete a separation result and its audio files.
+ * Backend: DELETE /analysis/separation/{taskId}
+ */
+export async function deleteSeparationResult(taskId: string): Promise<void> {
+  await del(`/analysis/separation/${taskId}`);
+}
+
+/**
+ * Start enhancement for a single file.
+ * Backend: POST /analysis/enhance/{file_id}
+ */
+export async function startEnhancement(
+  fileId: string,
+  noiseReduction: number,
+  attenLimit: number = 100.0,
+): Promise<AnalysisTaskResponse> {
+  return post<AnalysisTaskResponse>(`/analysis/enhance/${fileId}`, {
+    noise_reduction: noiseReduction,
+    atten_limit: attenLimit,
+  });
+}
+
+/**
+ * Get completed enhancement results for a file.
+ * Backend: GET /analysis/enhancement/{fileId}/results
+ */
+export async function getEnhancementResults(
+  fileId: string,
+): Promise<EnhancementResult[]> {
+  const raw = await get<
+    Array<{
+      task_id: string;
+      file_id: string;
+      noise_reduction: number;
+      stream_urls: { original: string; enhanced: string };
+      completed_at: string | null;
+    }>
+  >(`/analysis/enhancement/${fileId}/results`);
+
+  return raw.map((r) => ({
+    taskId: r.task_id,
+    fileId: r.file_id,
+    noiseReduction: r.noise_reduction,
+    streamUrls: r.stream_urls,
+    completedAt: r.completed_at,
+  }));
+}
+
+/**
+ * Delete an enhancement result and its audio file.
+ * Backend: DELETE /analysis/enhancement/{taskId}
+ */
+export async function deleteEnhancementResult(taskId: string): Promise<void> {
+  await del(`/analysis/enhancement/${taskId}`);
 }

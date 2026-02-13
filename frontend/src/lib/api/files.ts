@@ -47,16 +47,21 @@ export interface FileListParams {
   search?: string;
 }
 
-export async function listFiles(params?: FileListParams): Promise<AudioFileItem[]> {
+export async function listFiles(
+  params?: FileListParams,
+): Promise<AudioFileItem[]> {
   const searchParams = new URLSearchParams();
 
   if (params?.skip) searchParams.set("skip", String(params.skip));
   if (params?.limit) searchParams.set("limit", String(params.limit));
-  if (params?.collectionId) searchParams.set("collection_id", params.collectionId);
+  if (params?.collectionId)
+    searchParams.set("collection_id", params.collectionId);
   if (params?.search) searchParams.set("search", params.search);
 
   const query = searchParams.toString();
-  const raw = await get<Record<string, unknown>[]>(`/files/${query ? `?${query}` : ""}`);
+  const raw = await get<Record<string, unknown>[]>(
+    `/files/${query ? `?${query}` : ""}`,
+  );
   return raw.map(toAudioFileItem);
 }
 
@@ -69,22 +74,34 @@ export async function getFile(fileId: string): Promise<AudioFileItem> {
  * Get file with full analysis data (speakers, segments, events, VAD, emotions).
  * Returns raw camelCased response preserving all nested analysis fields.
  */
-export async function getFileWithAnalysis(fileId: string): Promise<AudioFileItem & {
-  speakers: Record<string, unknown>[];
-  segments: Record<string, unknown>[];
-  events: Record<string, unknown>[];
-  vadSegments: Record<string, unknown>[];
-  emotionSegments: Record<string, unknown>[];
-}> {
+export async function getFileWithAnalysis(fileId: string): Promise<
+  AudioFileItem & {
+    speakers: Record<string, unknown>[];
+    segments: Record<string, unknown>[];
+    events: Record<string, unknown>[];
+    vadSegments: Record<string, unknown>[];
+    emotionSegments: Record<string, unknown>[];
+  }
+> {
   const raw = await get<Record<string, unknown>>(`/files/${fileId}`);
   const data = snakeToCamel(raw) as Record<string, unknown>;
   return {
     ...toAudioFileItem(raw),
-    speakers: Array.isArray(data.speakers) ? data.speakers as Record<string, unknown>[] : [],
-    segments: Array.isArray(data.segments) ? data.segments as Record<string, unknown>[] : [],
-    events: Array.isArray(data.events) ? data.events as Record<string, unknown>[] : [],
-    vadSegments: Array.isArray(data.vadSegments) ? data.vadSegments as Record<string, unknown>[] : [],
-    emotionSegments: Array.isArray(data.emotionSegments) ? data.emotionSegments as Record<string, unknown>[] : [],
+    speakers: Array.isArray(data.speakers)
+      ? (data.speakers as Record<string, unknown>[])
+      : [],
+    segments: Array.isArray(data.segments)
+      ? (data.segments as Record<string, unknown>[])
+      : [],
+    events: Array.isArray(data.events)
+      ? (data.events as Record<string, unknown>[])
+      : [],
+    vadSegments: Array.isArray(data.vadSegments)
+      ? (data.vadSegments as Record<string, unknown>[])
+      : [],
+    emotionSegments: Array.isArray(data.emotionSegments)
+      ? (data.emotionSegments as Record<string, unknown>[])
+      : [],
   };
 }
 
@@ -122,14 +139,20 @@ export async function deleteFile(fileId: string): Promise<void> {
 
 export async function updateFile(
   fileId: string,
-  data: { name?: string; collection_id?: string | null; metadata?: Record<string, unknown> },
+  data: {
+    name?: string;
+    collection_id?: string | null;
+    metadata?: Record<string, unknown>;
+  },
 ): Promise<AudioFileItem> {
   const raw = await put<Record<string, unknown>>(`/files/${fileId}`, data);
   return toAudioFileItem(raw);
 }
 
 export async function getFileStreamUrl(fileId: string): Promise<string> {
-  const response = await get<{ url: string; expires_in: number }>(`/files/${fileId}/stream-url`);
+  const response = await get<{ url: string; expires_in: number }>(
+    `/files/${fileId}/stream-url`,
+  );
   return response.url;
 }
 

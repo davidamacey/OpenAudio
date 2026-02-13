@@ -4,6 +4,8 @@ OpenAudio Celery Configuration
 Celery application setup with queue routing for different task types.
 """
 
+import os
+
 from celery import Celery
 
 from app.core.config import settings
@@ -18,7 +20,6 @@ celery_app = Celery(
         "workers.cpu_tasks",
         "workers.sam_tasks",
         "workers.enhance_tasks",
-        "workers.embedding_tasks",
         "workers.export_tasks",
         "workers.download_tasks",
         "workers.nlp_tasks",
@@ -50,7 +51,6 @@ celery_app.conf.update(
     task_routes={
         # GPU-intensive tasks (PyTorch)
         "workers.gpu_tasks.diarize_audio": {"queue": "gpu"},
-        "workers.gpu_tasks.separate_sources": {"queue": "gpu"},
         # SAM Audio tasks (dedicated container)
         "workers.sam_tasks.separate_with_sam": {"queue": "sam"},
         # Enhancement tasks (dedicated container)
@@ -66,10 +66,6 @@ celery_app.conf.update(
         "workers.cpu_tasks.extract_audio_features": {"queue": "cpu"},
         "workers.cpu_tasks.cluster_speakers": {"queue": "cpu"},
         "workers.cpu_tasks.analyze_audio_metrics": {"queue": "cpu"},
-        # Embedding tasks (may use GPU)
-        "workers.embedding_tasks.extract_clap_embedding": {"queue": "embedding"},
-        "workers.embedding_tasks.extract_audio_embedding": {"queue": "embedding"},
-        "workers.embedding_tasks.compute_similarity": {"queue": "embedding"},
         # Export tasks (I/O bound)
         "workers.export_tasks.export_region": {"queue": "export"},
         "workers.export_tasks.export_speaker": {"queue": "export"},
@@ -92,10 +88,6 @@ celery_app.conf.update(
         "cpu": {
             "exchange": "cpu",
             "routing_key": "cpu",
-        },
-        "embedding": {
-            "exchange": "embedding",
-            "routing_key": "embedding",
         },
         "export": {
             "exchange": "export",
@@ -134,6 +126,7 @@ celery_app.conf.update(
         }
     },
     # Beat scheduler (if needed for periodic tasks)
+    beat_schedule_filename=os.path.join(settings.TEMP_DIR, "celerybeat-schedule"),
     beat_scheduler="celery.beat:PersistentScheduler",
     beat_schedule={
         # Clean up temporary files every hour
@@ -161,7 +154,7 @@ try:
     from celery.signals import worker_ready
 
     @worker_ready.connect
-    def _preload_models(sender=None, **kwargs):  # noqa: ARG001
+    def _preload_models(sender=None, **kwargs):
         """Download ML models required by this worker's queues on first start."""
         try:
             from app.ml.ensure_models import (
@@ -179,5 +172,6 @@ try:
                 "Model pre-download failed (worker will continue)"
             )
 
-except Exception:
+except Exception:  # noqa: S110  # nosec B110
+    # celery.signals may not be available in all environments
     pass

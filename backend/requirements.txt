@@ -20,8 +20,8 @@ flower>=2.0.0
 # Object storage
 minio>=7.2.3
 
-# Search
-opensearch-py>=3.0.0,<4.0.0
+# Vector search (pgvector extension for PostgreSQL)
+pgvector>=0.3.0
 
 # Validation and settings
 pydantic>=2.3.0

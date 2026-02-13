@@ -11,9 +11,7 @@ Verifies:
 - System settings seed data
 """
 
-import time
 import uuid
-from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import inspect, text
@@ -21,7 +19,6 @@ from sqlalchemy import inspect, text
 from app.db.models import (
     AudioFile,
     AudioMetrics,
-    Collection,
     Export,
     OverlapRegion,
     SeparationResult,
@@ -163,9 +160,7 @@ class TestForeignKeyConstraints:
         db.add(s)
         db.flush()
 
-        seg = SpeakerSegment(
-            file_id=af.id, speaker_id=s.id, start_time=0, end_time=1
-        )
+        seg = SpeakerSegment(file_id=af.id, speaker_id=s.id, start_time=0, end_time=1)
         db.add(seg)
         db.flush()
         assert seg.speaker_id == s.id
@@ -214,9 +209,7 @@ class TestCascadeDeletes:
         db.add(s)
         db.flush()
 
-        seg = SpeakerSegment(
-            file_id=af.id, speaker_id=s.id, start_time=0, end_time=1
-        )
+        seg = SpeakerSegment(file_id=af.id, speaker_id=s.id, start_time=0, end_time=1)
         db.add(seg)
         db.flush()
         seg_id = seg.id
@@ -240,7 +233,8 @@ class TestCascadeDeletes:
         af = create_audio_file()
         region = OverlapRegion(
             file_id=af.id,
-            start_time=0, end_time=1,
+            start_time=0,
+            end_time=1,
             speaker_ids=[uuid.uuid4()],
         )
         db.add(region)
@@ -345,9 +339,7 @@ class TestSeparationResults:
         db.add(task)
         db.flush()
 
-        result = SeparationResult(
-            task_id=task.id, file_id=af.id, model_name="demucs", stems=[]
-        )
+        result = SeparationResult(task_id=task.id, file_id=af.id, model_name="demucs", stems=[])
         db.add(result)
         db.flush()
         rid = result.id

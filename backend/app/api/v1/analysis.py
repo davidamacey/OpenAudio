@@ -6,6 +6,7 @@ source separation, enhancement, and feature extraction.
 """
 
 import logging
+import os
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -14,8 +15,6 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.constants import TaskStatus
 from app.db.session import get_db
-
-logger = logging.getLogger(__name__)
 from app.schemas.analysis import (
     DiarizationRequest,
     DiarizationResponse,
@@ -34,6 +33,8 @@ from app.schemas.analysis import (
     VadRequest,
     VadResponse,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -104,15 +105,15 @@ async def run_full_analysis(
     This queues:
     - VAD (Voice Activity Detection)
     - Speaker Diarization
-    - Event Detection (YAMNet + BEATs)
+    - Event Detection (YAMNet + BEATs + AST)
     - Emotion Detection
-    - CLAP Embeddings
     """
     from app.db.models.collection import Collection
     from app.db.models.task import Task
     from workers.cpu_tasks import detect_voice_activity
     from workers.gpu_tasks import (
         detect_emotions,
+        detect_events_ast,
         detect_events_beats,
         detect_sound_events,
         diarize_audio,
@@ -179,6 +180,20 @@ async def run_full_analysis(
         beats_event_task.celery_task_id = celery_beats.id
         task_ids.append(str(beats_event_task.id))
 
+        # 2c. AST Event Detection (GPU queue)
+        ast_event_task = Task(
+            file_id=audio_file.id,
+            task_type="event_detection",
+            status=TaskStatus.PENDING,
+            parameters={"model": "ast"},
+        )
+        db.add(ast_event_task)
+        db.flush()
+
+        celery_ast = detect_events_ast.delay(file_id_str, str(ast_event_task.id))
+        ast_event_task.celery_task_id = celery_ast.id
+        task_ids.append(str(ast_event_task.id))
+
         # 3. Diarization (GPU queue)
         diarize_task = Task(
             file_id=audio_file.id,
@@ -215,26 +230,6 @@ async def run_full_analysis(
         celery_emotion = detect_emotions.delay(file_id_str, str(emotion_task.id))
         emotion_task.celery_task_id = celery_emotion.id
         task_ids.append(str(emotion_task.id))
-
-        # 5. CLAP Embeddings (embedding queue - needed for text search)
-        clap_task = Task(
-            file_id=audio_file.id,
-            task_type="clap_embedding",
-            status=TaskStatus.PENDING,
-            parameters={},
-        )
-        db.add(clap_task)
-        db.flush()
-
-        try:
-            from workers.embedding_tasks import extract_clap_embedding
-            celery_clap = extract_clap_embedding.delay(file_id_str, str(clap_task.id))
-            clap_task.celery_task_id = celery_clap.id
-        except Exception as e:
-            logger.warning(f"Failed to dispatch CLAP task for file {file_id_str}: {e}")
-            clap_task.status = TaskStatus.FAILED
-            clap_task.error = f"Task dispatch failed: {e}"
-        task_ids.append(str(clap_task.id))
 
     db.commit()
 
@@ -323,8 +318,7 @@ async def detect_sound_events(
     """
     Start sound event detection for an audio file.
 
-    Uses YAMNet, BEATs, or AST for 527-class sound event detection and optionally
-    CLAP for custom zero-shot classification.
+    Uses YAMNet, BEATs, or AST for 527-class sound event detection.
     """
     from app.db.models.audio_file import AudioFile
     from app.db.models.task import Task
@@ -349,8 +343,6 @@ async def detect_sound_events(
         parameters={
             "model": model,
             "confidence_threshold": request.confidence_threshold,
-            "use_clap": request.use_clap,
-            "custom_categories": request.custom_categories,
             "min_duration": request.min_duration,
         },
     )
@@ -358,50 +350,48 @@ async def detect_sound_events(
     db.commit()
     db.refresh(task)
 
-    # Route to appropriate Celery task based on model and CLAP usage
-    if model == "beats":
-        from workers.gpu_tasks import detect_events_beats
+    # Route to appropriate Celery task based on model
+    try:
+        if model == "beats":
+            from workers.gpu_tasks import detect_events_beats
 
-        celery_task = detect_events_beats.delay(
-            str(file_id),
-            str(task.id),
-            confidence_threshold=request.confidence_threshold,
-            min_duration=request.min_duration,
+            celery_task = detect_events_beats.delay(
+                str(file_id),
+                str(task.id),
+                confidence_threshold=request.confidence_threshold,
+                min_duration=request.min_duration,
+            )
+        elif model == "ast":
+            from workers.gpu_tasks import detect_events_ast
+
+            celery_task = detect_events_ast.delay(
+                str(file_id),
+                str(task.id),
+                confidence_threshold=request.confidence_threshold,
+                min_duration=request.min_duration,
+            )
+        else:
+            # Route YAMNet to GPU worker
+            from workers.gpu_tasks import detect_sound_events as detect_task
+
+            celery_task = detect_task.delay(
+                str(file_id),
+                str(task.id),
+                confidence_threshold=request.confidence_threshold,
+                min_duration=request.min_duration,
+            )
+
+        # Update task with Celery task ID
+        task.celery_task_id = celery_task.id
+        db.commit()
+    except Exception as e:
+        task.status = TaskStatus.FAILED
+        task.error = f"Task dispatch failed: {e}"
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Task queue unavailable: {e}",
         )
-    elif model == "ast":
-        from workers.gpu_tasks import detect_events_ast
-
-        celery_task = detect_events_ast.delay(
-            str(file_id),
-            str(task.id),
-            confidence_threshold=request.confidence_threshold,
-            min_duration=request.min_duration,
-        )
-    elif request.use_clap and request.custom_categories:
-        # Route CLAP zero-shot detection to GPU worker
-        from workers.gpu_tasks import detect_events_clap
-
-        celery_task = detect_events_clap.delay(
-            str(file_id),
-            str(task.id),
-            confidence_threshold=request.confidence_threshold,
-            custom_categories=request.custom_categories,
-            min_duration=request.min_duration,
-        )
-    else:
-        # Route YAMNet to GPU worker
-        from workers.gpu_tasks import detect_sound_events as detect_task
-
-        celery_task = detect_task.delay(
-            str(file_id),
-            str(task.id),
-            confidence_threshold=request.confidence_threshold,
-            min_duration=request.min_duration,
-        )
-
-    # Update task with Celery task ID
-    task.celery_task_id = celery_task.id
-    db.commit()
 
     return EventDetectionResponse(
         task_id=task.id,
@@ -422,8 +412,7 @@ async def separate_sources(
     """
     Start source separation for an audio file.
 
-    Uses Demucs for stem separation (drums, bass, vocals, other)
-    or SAM Audio for text-guided separation.
+    Uses SAM Audio for text-guided source separation.
     """
     from app.db.models.audio_file import AudioFile
     from app.db.models.task import Task
@@ -443,7 +432,6 @@ async def separate_sources(
         status=TaskStatus.PENDING,
         parameters={
             "model": request.model,
-            "stems": request.stems,
             "text_prompt": request.text_prompt,
         },
     )
@@ -451,25 +439,14 @@ async def separate_sources(
     db.commit()
     db.refresh(task)
 
-    # Route to appropriate worker based on model
-    if request.model == "sam_audio":
-        from workers.sam_tasks import separate_with_sam
+    # Route to SAM Audio worker
+    from workers.sam_tasks import separate_with_sam
 
-        celery_task = separate_with_sam.delay(
-            str(file_id),
-            str(task.id),
-            text_prompt=request.text_prompt or "",
-        )
-    else:
-        from workers.gpu_tasks import separate_sources as separate_task
-
-        celery_task = separate_task.delay(
-            str(file_id),
-            str(task.id),
-            model=request.model,
-            stems=request.stems,
-            text_prompt=request.text_prompt,
-        )
+    celery_task = separate_with_sam.delay(
+        str(file_id),
+        str(task.id),
+        text_prompt=request.text_prompt or "",
+    )
 
     # Update task with Celery task ID
     task.celery_task_id = celery_task.id
@@ -942,7 +919,7 @@ async def get_vad_results(
 async def auto_align_tracks(
     collection_id: UUID = Query(..., description="Collection to align"),
     reference_index: int = Query(0, description="Index of reference track"),
-    method: str = Query("correlation", description="Alignment method: correlation, clap, manual"),
+    method: str = Query("correlation", description="Alignment method: correlation, manual"),
     max_lag_seconds: float = Query(10.0, description="Maximum alignment lag in seconds"),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -951,12 +928,11 @@ async def auto_align_tracks(
 
     Uses cross-correlation or other methods to align multiple audio tracks.
     """
-    from app.db.models.audio_file import AudioFile
     from app.db.models.task import Task
-    from workers.cpu_tasks import align_audio
 
     # Verify collection exists and has files
     from app.services.collection_service import CollectionService
+    from workers.cpu_tasks import align_audio
 
     service = CollectionService(db)
     collection = service.get_collection(collection_id)
@@ -1011,8 +987,10 @@ async def auto_align_tracks(
 async def semantic_search(
     query: str = Query(..., description="Search query text"),
     collection_id: UUID | None = Query(default=None, description="Collection to search"),
-    file_id: UUID | None = Query(default=None, description="Single file to search (for file-mode view)"),
-    models: list[str] = Query(default=["clap"], description="Models to use: clap, beats, sam_audio"),
+    file_id: UUID | None = Query(
+        default=None, description="Single file to search (for file-mode view)"
+    ),
+    models: list[str] = Query(default=["beats"], description="Models to use: beats, sam_audio"),
     db: Session = Depends(get_db),
 ) -> dict:
     """
@@ -1020,7 +998,6 @@ async def semantic_search(
 
     Provide either collection_id or file_id (at least one required).
 
-    - CLAP: text-to-audio similarity search via OpenSearch embeddings
     - BEATs: label-based search in detected events
     - SAM Audio: triggers text-guided source separation
     """
@@ -1082,58 +1059,6 @@ async def semantic_search(
             for e in events
         ]
 
-    # CLAP: text-to-audio similarity search via OpenSearch embeddings
-    if "clap" in models and file_ids:
-        try:
-            from workers.embedding_tasks import get_clap_text_embedding
-            from app.services.opensearch_service import get_opensearch_client
-
-            # Generate text embedding via Celery task (runs on embedding worker)
-            text_embedding_result = get_clap_text_embedding.apply_async(
-                args=[query], queue="embedding"
-            ).get(timeout=30)
-            text_embedding = text_embedding_result
-
-            client = get_opensearch_client()
-            if client and text_embedding is not None:
-                knn_query: dict = {
-                    "size": 50,
-                    "query": {
-                        "knn": {
-                            "embedding": {
-                                "vector": text_embedding,  # Already a list from task
-                                "k": 50,
-                                "filter": {
-                                    "terms": {"file_id": file_ids},
-                                },
-                            }
-                        }
-                    },
-                }
-
-                response = client.search(
-                    index=settings.OPENSEARCH_AUDIO_INDEX,
-                    body=knn_query,
-                )
-
-                audio_matches = []
-                for hit in response.get("hits", {}).get("hits", []):
-                    source = hit["_source"]
-                    audio_matches.append({
-                        "file_id": source.get("file_id"),
-                        "chunk_index": source.get("chunk_index"),
-                        "start": source.get("start_time"),
-                        "end": source.get("end_time"),
-                        "similarity": hit.get("_score", 0),
-                    })
-
-                results["results"]["audio_matches"] = audio_matches
-            else:
-                results["results"]["audio_matches"] = []
-        except Exception as e:
-            logger.warning(f"CLAP search failed: {e}")
-            results["results"]["audio_matches"] = []
-
     # SAM Audio: dispatch separation task to SAM worker
     if "sam_audio" in models and file_ids:
         from app.db.models.task import Task
@@ -1168,3 +1093,212 @@ async def semantic_search(
         }
 
     return results
+
+
+@router.get("/separation/{file_id}/results")
+async def get_separation_results(
+    file_id: UUID,
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    """
+    Get all completed separation results for a file.
+
+    Returns presigned streaming URLs for extracted and residual audio.
+    """
+    from app.db.models.audio_file import AudioFile
+    from app.db.models.task import Task
+
+    audio_file = db.query(AudioFile).filter(AudioFile.id == file_id).first()
+    if not audio_file:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"File {file_id} not found",
+        )
+
+    tasks = (
+        db.query(Task)
+        .filter(
+            Task.file_id == file_id,
+            Task.task_type == "separation",
+            Task.status == TaskStatus.COMPLETED,
+        )
+        .order_by(Task.completed_at.desc())
+        .all()
+    )
+
+    from app.services.minio_service import minio_service
+
+    results = []
+    for t in tasks:
+        params = t.parameters or {}
+        result = t.result or {}
+        output_paths = result.get("output_paths", {})
+
+        stream_urls = {}
+        for stem_name, minio_path in output_paths.items():
+            try:
+                url = minio_service.get_presigned_url(
+                    settings.MINIO_BUCKET_EXPORTS,
+                    minio_path,
+                    expires=7200,
+                )
+                stream_urls[stem_name] = url
+            except Exception as e:
+                logger.warning(f"Failed to generate presigned URL for {minio_path}: {e}")
+
+        if not stream_urls:
+            continue
+
+        results.append(
+            {
+                "task_id": str(t.id),
+                "file_id": str(file_id),
+                "text_prompt": params.get("text_prompt", ""),
+                "model": result.get("model", params.get("model", "sam_audio")),
+                "stems": result.get("stems", list(output_paths.keys())),
+                "stream_urls": stream_urls,
+                "audio_duration": result.get("audio_duration"),
+                "completed_at": t.completed_at.isoformat() if t.completed_at else None,
+            }
+        )
+
+    return results
+
+
+@router.delete("/separation/{task_id}")
+async def delete_separation_result(
+    task_id: UUID,
+    db: Session = Depends(get_db),
+) -> dict:
+    """
+    Delete a separation result and its associated audio files.
+    """
+    from app.db.models.task import Task
+    from app.services.minio_service import minio_service
+
+    task = db.query(Task).filter(Task.id == task_id, Task.task_type == "separation").first()
+    if not task:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Separation task {task_id} not found",
+        )
+
+    # Delete MinIO files
+    output_paths = (task.result or {}).get("output_paths", {})
+    for minio_path in output_paths.values():
+        try:
+            if minio_service.client:
+                minio_service.client.remove_object(settings.MINIO_BUCKET_EXPORTS, minio_path)
+        except Exception as e:
+            logger.warning(f"Failed to delete MinIO object {minio_path}: {e}")
+
+    db.delete(task)
+    db.commit()
+
+    return {"message": f"Separation result {task_id} deleted"}
+
+
+@router.get("/enhancement/{file_id}/results")
+async def get_enhancement_results(
+    file_id: UUID,
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    """
+    Get completed enhancement results for a file.
+
+    Returns presigned streaming URLs for both original and enhanced audio.
+    Only returns the latest completed enhancement per file.
+    """
+    from app.db.models.audio_file import AudioFile
+    from app.db.models.task import Task
+    from app.services.minio_service import minio_service
+
+    audio_file = db.query(AudioFile).filter(AudioFile.id == file_id).first()
+    if not audio_file:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"File {file_id} not found",
+        )
+
+    # Get the latest completed enhancement task for this file
+    task = (
+        db.query(Task)
+        .filter(
+            Task.file_id == file_id,
+            Task.task_type == "enhancement",
+            Task.status == TaskStatus.COMPLETED,
+        )
+        .order_by(Task.completed_at.desc())
+        .first()
+    )
+
+    if not task:
+        return []
+
+    result = task.result or {}
+    output_path = result.get("output_path", "")
+    params = task.parameters or {}
+
+    if not output_path:
+        return []
+
+    try:
+        enhanced_url = minio_service.get_presigned_url(
+            settings.MINIO_BUCKET_EXPORTS,
+            output_path,
+            expires=7200,
+        )
+        original_url = minio_service.get_presigned_url(
+            settings.MINIO_BUCKET_AUDIO,
+            os.path.basename(audio_file.storage_path),
+            expires=7200,
+        )
+    except Exception as e:
+        logger.warning(f"Failed to generate presigned URLs for enhancement {task.id}: {e}")
+        return []
+
+    return [
+        {
+            "task_id": str(task.id),
+            "file_id": str(file_id),
+            "noise_reduction": params.get("noise_reduction", 1.0),
+            "stream_urls": {
+                "original": original_url,
+                "enhanced": enhanced_url,
+            },
+            "completed_at": task.completed_at.isoformat() if task.completed_at else None,
+        }
+    ]
+
+
+@router.delete("/enhancement/{task_id}")
+async def delete_enhancement_result(
+    task_id: UUID,
+    db: Session = Depends(get_db),
+) -> dict:
+    """
+    Delete an enhancement result and its associated audio file.
+    """
+    from app.db.models.task import Task
+    from app.services.minio_service import minio_service
+
+    task = db.query(Task).filter(Task.id == task_id, Task.task_type == "enhancement").first()
+    if not task:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Enhancement task {task_id} not found",
+        )
+
+    # Delete MinIO file
+    output_path = (task.result or {}).get("output_path", "")
+    if output_path:
+        try:
+            if minio_service.client:
+                minio_service.client.remove_object(settings.MINIO_BUCKET_EXPORTS, output_path)
+        except Exception as e:
+            logger.warning(f"Failed to delete MinIO object {output_path}: {e}")
+
+    db.delete(task)
+    db.commit()
+
+    return {"message": f"Enhancement result {task_id} deleted"}

@@ -77,7 +77,8 @@ export async function exportSpeaker(
 ): Promise<ExportResponse> {
   const params = new URLSearchParams();
   if (options?.format) params.set("format", options.format);
-  if (options?.sampleRate) params.set("sample_rate", String(options.sampleRate));
+  if (options?.sampleRate)
+    params.set("sample_rate", String(options.sampleRate));
   if (options?.mergeSegments !== undefined)
     params.set("merge_segments", String(options.mergeSegments));
 
@@ -101,7 +102,8 @@ export async function exportEvent(
 ): Promise<ExportResponse> {
   const params = new URLSearchParams();
   if (options?.format) params.set("format", options.format);
-  if (options?.sampleRate) params.set("sample_rate", String(options.sampleRate));
+  if (options?.sampleRate)
+    params.set("sample_rate", String(options.sampleRate));
   if (options?.padding !== undefined)
     params.set("padding", String(options.padding));
 

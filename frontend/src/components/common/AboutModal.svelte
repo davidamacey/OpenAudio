@@ -11,7 +11,6 @@
     Cpu,
     BarChart3,
     Download,
-    Mic,
     Activity,
     Heart,
   } from "lucide-svelte";
@@ -39,7 +38,7 @@
       icon: Scissors,
       title: "Audio Separation",
       description:
-        "Isolate individual sound sources using SAM Audio and Demucs models",
+        "Isolate individual sound sources using SAM Audio",
     },
     {
       icon: Sparkles,
@@ -58,12 +57,6 @@
       title: "Voice Activity Detection",
       description:
         "Detect speech vs silence with Silero VAD v6 - lightweight, CPU-only",
-    },
-    {
-      icon: Mic,
-      title: "Zero-Shot Classification",
-      description:
-        "Classify audio with custom text queries using CLAP - no retraining needed",
     },
     {
       icon: BarChart3,
@@ -122,11 +115,6 @@
           url: "https://github.com/facebookresearch/sam-audio",
         },
         {
-          name: "Demucs",
-          desc: "Music source separation",
-          url: "https://github.com/facebookresearch/demucs",
-        },
-        {
           name: "YAMNet",
           desc: "Audio event classification (TF)",
           url: "https://github.com/tensorflow/models/tree/master/research/audioset/yamnet",
@@ -140,11 +128,6 @@
           name: "AST",
           desc: "Audio Spectrogram Transformer (MIT)",
           url: "https://github.com/YuanGongND/ast",
-        },
-        {
-          name: "CLAP",
-          desc: "Zero-shot audio classification",
-          url: "https://github.com/LAION-AI/CLAP",
         },
         {
           name: "Emotion2Vec+",
@@ -187,9 +170,9 @@
           url: "https://github.com/postgres/postgres",
         },
         {
-          name: "OpenSearch",
-          desc: "Vector search engine",
-          url: "https://github.com/opensearch-project/OpenSearch",
+          name: "pgvector",
+          desc: "Vector similarity search for PostgreSQL",
+          url: "https://github.com/pgvector/pgvector",
         },
       ],
     },

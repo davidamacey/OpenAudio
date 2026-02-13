@@ -11,6 +11,7 @@ Covers: diarize, detect-events, separate, enhance, features,
         cluster-speakers, diarization results, event results.
 """
 
+from datetime import UTC
 from unittest.mock import MagicMock, patch
 
 from app.db.models import SoundEvent, Speaker, SpeakerSegment, Task
@@ -310,9 +311,7 @@ class TestEventDetectionResults:
         assert data["events"][0]["confidence"] == 0.92
 
     def test_results_file_not_found(self, client):
-        resp = client.get(
-            "/api/v1/analysis/events/00000000-0000-0000-0000-000000000000/results"
-        )
+        resp = client.get("/api/v1/analysis/events/00000000-0000-0000-0000-000000000000/results")
         assert resp.status_code == 404
 
 
@@ -390,12 +389,22 @@ class TestEventResultsModelFilter:
 
         # Create events from different models
         yamnet_event = SoundEvent(
-            file_id=af.id, label="Speech", category="human",
-            start_time=0.0, end_time=1.0, confidence=0.9, model="yamnet",
+            file_id=af.id,
+            label="Speech",
+            category="human",
+            start_time=0.0,
+            end_time=1.0,
+            confidence=0.9,
+            model="yamnet",
         )
         beats_event = SoundEvent(
-            file_id=af.id, label="Music", category="music",
-            start_time=1.0, end_time=2.0, confidence=0.85, model="beats",
+            file_id=af.id,
+            label="Music",
+            category="music",
+            start_time=1.0,
+            end_time=2.0,
+            confidence=0.85,
+            model="beats",
         )
         db_session.add_all([yamnet_event, beats_event])
         db_session.flush()
@@ -417,8 +426,12 @@ class TestEventResultsModelFilter:
     def test_event_results_include_model_field(self, client, db_session, create_audio_file):
         af = create_audio_file()
         event = SoundEvent(
-            file_id=af.id, label="Dog", start_time=0, end_time=1,
-            confidence=0.8, model="ast",
+            file_id=af.id,
+            label="Dog",
+            start_time=0,
+            end_time=1,
+            confidence=0.8,
+            model="ast",
         )
         db_session.add(event)
         db_session.flush()
@@ -517,9 +530,7 @@ class TestEmotionResults:
         assert data["segments"][0]["model"] == "emotion2vec_plus"
 
     def test_results_file_not_found(self, client):
-        resp = client.get(
-            "/api/v1/analysis/emotions/00000000-0000-0000-0000-000000000000/results"
-        )
+        resp = client.get("/api/v1/analysis/emotions/00000000-0000-0000-0000-000000000000/results")
         assert resp.status_code == 404
 
 
@@ -595,12 +606,20 @@ class TestVadResults:
         db_session.flush()
 
         speech = VadSegment(
-            file_id=af.id, start_time=0.0, end_time=2.5,
-            confidence=0.95, is_speech=True, model="silero_vad",
+            file_id=af.id,
+            start_time=0.0,
+            end_time=2.5,
+            confidence=0.95,
+            is_speech=True,
+            model="silero_vad",
         )
         silence = VadSegment(
-            file_id=af.id, start_time=2.5, end_time=4.0,
-            confidence=0.88, is_speech=False, model="silero_vad",
+            file_id=af.id,
+            start_time=2.5,
+            end_time=4.0,
+            confidence=0.88,
+            is_speech=False,
+            model="silero_vad",
         )
         db_session.add_all([speech, silence])
         db_session.flush()
@@ -615,7 +634,94 @@ class TestVadResults:
         assert data["segments"][0]["model"] == "silero_vad"
 
     def test_results_file_not_found(self, client):
-        resp = client.get(
-            "/api/v1/analysis/vad/00000000-0000-0000-0000-000000000000/results"
+        resp = client.get("/api/v1/analysis/vad/00000000-0000-0000-0000-000000000000/results")
+        assert resp.status_code == 404
+
+
+class TestEnhancementResults:
+    def test_enhancement_results_empty(self, client, db_session, create_audio_file):
+        af = create_audio_file()
+        db_session.flush()
+
+        resp = client.get(f"/api/v1/analysis/enhancement/{af.id}/results")
+        assert resp.status_code == 200
+        assert resp.json() == []
+
+    @patch("app.services.minio_service.minio_service.get_presigned_url")
+    def test_enhancement_results_with_completed(
+        self, mock_presigned, client, db_session, create_audio_file
+    ):
+        af = create_audio_file()
+        db_session.flush()
+
+        from datetime import datetime
+
+        task = Task(
+            file_id=af.id,
+            task_type="enhancement",
+            status="completed",
+            parameters={"noise_reduction": 0.8, "atten_limit": 100.0},
+            result={
+                "file_id": str(af.id),
+                "output_path": "some-task-id/enhanced.wav",
+                "filename": "enhanced.wav",
+            },
+            completed_at=datetime(2025, 1, 1, tzinfo=UTC),
         )
+        db_session.add(task)
+        db_session.flush()
+
+        mock_presigned.side_effect = [
+            "https://minio/exports/enhanced.wav?signed",
+            "https://minio/audio/original.wav?signed",
+        ]
+
+        resp = client.get(f"/api/v1/analysis/enhancement/{af.id}/results")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data) == 1
+        assert data[0]["task_id"] == str(task.id)
+        assert data[0]["file_id"] == str(af.id)
+        assert data[0]["noise_reduction"] == 0.8
+        assert "original" in data[0]["stream_urls"]
+        assert "enhanced" in data[0]["stream_urls"]
+        assert data[0]["completed_at"] is not None
+
+    def test_enhancement_results_file_not_found(self, client):
+        resp = client.get(
+            "/api/v1/analysis/enhancement/00000000-0000-0000-0000-000000000000/results"
+        )
+        assert resp.status_code == 404
+
+    @patch("app.services.minio_service.minio_service.client")
+    def test_enhancement_delete_success(
+        self, mock_minio_client, client, db_session, create_audio_file
+    ):
+        af = create_audio_file()
+        db_session.flush()
+
+        task = Task(
+            file_id=af.id,
+            task_type="enhancement",
+            status="completed",
+            parameters={"noise_reduction": 0.5},
+            result={
+                "file_id": str(af.id),
+                "output_path": "task-123/enhanced.wav",
+                "filename": "enhanced.wav",
+            },
+        )
+        db_session.add(task)
+        db_session.flush()
+
+        resp = client.delete(f"/api/v1/analysis/enhancement/{task.id}")
+        assert resp.status_code == 200
+        assert "deleted" in resp.json()["message"]
+
+        # Verify task was deleted from DB
+        deleted_task = db_session.query(Task).filter(Task.id == task.id).first()
+        assert deleted_task is None
+
+    def test_enhancement_delete_not_found(self, client):
+        resp = client.delete("/api/v1/analysis/enhancement/00000000-0000-0000-0000-000000000000")
         assert resp.status_code == 404

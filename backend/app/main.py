@@ -9,13 +9,13 @@ sound event detection, and audio enhancement.
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import settings
-from app.services.opensearch_service import ensure_indices_exist
 
 # Configure logging
 logging.basicConfig(
@@ -31,12 +31,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     Application lifespan manager.
 
     Handles startup and shutdown events:
-    - Startup: Run database migrations, ensure OpenSearch indices exist, initialize services
+    - Startup: Run database migrations, initialize services
     - Shutdown: Cleanup resources, close connections
     """
     # Startup
     logger.info("Starting OpenAudio Backend...")
-    logger.info(f"Authentication: {'ENABLED' if settings.AUTH_ENABLED else 'DISABLED (bypass mode)'}")
+    logger.info(
+        f"Authentication: {'ENABLED' if settings.AUTH_ENABLED else 'DISABLED (bypass mode)'}"
+    )
 
     # Run database migrations
     try:
@@ -63,16 +65,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.warning(f"Failed to create first admin: {e}")
 
     # Backend no longer pre-loads ML models - all models are loaded in Celery workers
-    # CLAP text embeddings are generated via Celery tasks on the embedding queue
-
-    try:
-        # Ensure OpenSearch indices exist
-        logger.info("Ensuring OpenSearch indices exist...")
-        ensure_indices_exist()
-        logger.info("OpenSearch indices ready")
-    except Exception as e:
-        logger.warning(f"Failed to initialize OpenSearch indices: {e}")
-        # Continue startup even if OpenSearch is unavailable
 
     logger.info("OpenAudio Backend started successfully")
 
@@ -93,15 +85,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("OpenAudio Backend shutdown complete")
 
 
+# Enable API docs in development or when DEBUG is set
+_enable_docs = settings.DEBUG or settings.ENVIRONMENT != "production"
+
 # Create FastAPI application
 app = FastAPI(
     title="OpenAudio API",
     description="AI-powered audio analysis platform with speaker diarization, "
     "source separation, sound event detection, and audio enhancement.",
     version=settings.APP_VERSION,
-    docs_url="/docs" if settings.DEBUG else None,
-    redoc_url="/redoc" if settings.DEBUG else None,
-    openapi_url="/openapi.json" if settings.DEBUG else None,
+    docs_url="/docs" if _enable_docs else None,
+    redoc_url="/redoc" if _enable_docs else None,
+    openapi_url="/openapi.json" if _enable_docs else None,
     lifespan=lifespan,
 )
 
@@ -152,19 +147,23 @@ async def health_check() -> dict:
         health_status["redis"] = f"error: {e!s}"
         health_status["status"] = "degraded"
 
-    # Check OpenSearch connection
+    # Check pgvector extension
     try:
-        from app.services.opensearch_service import get_opensearch_client
+        from sqlalchemy import text
 
-        client = get_opensearch_client()
-        if client:
-            client.info()
-            health_status["opensearch"] = "connected"
-        else:
-            health_status["opensearch"] = "not initialized"
-            health_status["status"] = "degraded"
+        from app.db.session import engine
+
+        with engine.connect() as conn:
+            result = conn.execute(
+                text("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+            ).fetchone()
+            if result:
+                health_status["pgvector"] = f"v{result[0]}"
+            else:
+                health_status["pgvector"] = "extension not installed"
+                health_status["status"] = "degraded"
     except Exception as e:
-        health_status["opensearch"] = f"error: {e!s}"
+        health_status["pgvector"] = f"error: {e!s}"
         health_status["status"] = "degraded"
 
     # Check MinIO connection
@@ -192,7 +191,7 @@ async def worker_health() -> dict:
     Returns which workers are online, their queues, and active task counts.
     Used by the frontend to show system status indicators.
     """
-    workers_info = {
+    workers_info: dict[str, Any] = {
         "workers": [],
         "queues": {},
         "total_workers": 0,
@@ -224,15 +223,17 @@ async def worker_health() -> dict:
             if has_gpu:
                 workers_info["gpu_available"] = True
 
-            workers_info["workers"].append({
-                "name": worker_name,
-                "queues": queue_names,
-                "active_tasks": active_count,
-                "reserved_tasks": reserved_count,
-                "concurrency": worker_stats.get("pool", {}).get("max-concurrency", 0),
-                "has_gpu": has_gpu,
-                "status": "online",
-            })
+            workers_info["workers"].append(
+                {
+                    "name": worker_name,
+                    "queues": queue_names,
+                    "active_tasks": active_count,
+                    "reserved_tasks": reserved_count,
+                    "concurrency": worker_stats.get("pool", {}).get("max-concurrency", 0),
+                    "has_gpu": has_gpu,
+                    "status": "online",
+                }
+            )
 
             for q in queue_names:
                 if q not in queue_summary:
@@ -256,6 +257,7 @@ async def model_health() -> dict:
     """Check which models are available and loadable."""
     try:
         from app.ml.registry import model_registry
+
         return model_registry.get_stats()
     except Exception as e:
         return {"error": str(e)}
@@ -272,7 +274,7 @@ async def root() -> dict:
         "name": "OpenAudio API",
         "version": settings.APP_VERSION,
         "description": "AI-powered audio analysis platform",
-        "docs": "/docs" if settings.DEBUG else "Documentation disabled in production",
+        "docs": "/docs" if _enable_docs else "Documentation disabled in production",
     }
 
 

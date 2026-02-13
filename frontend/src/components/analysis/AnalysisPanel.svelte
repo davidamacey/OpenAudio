@@ -7,7 +7,6 @@
     Loader2,
     Activity,
     Heart,
-    Scissors,
     CheckCircle2,
     AlertCircle,
   } from "lucide-svelte";
@@ -18,7 +17,6 @@
     startEventDetection,
     startVad,
     startEmotionDetection,
-    startSeparation,
     startFullAnalysis,
     startCollectionAnalysis,
     type AnalysisOptions,
@@ -37,7 +35,7 @@
   let { collectionId, files = [], mode = "collection", onAnalysisComplete }: Props = $props();
 
   let selectedAnalysis = $state<
-    "diarization" | "events" | "vad" | "emotion" | "separation" | "full"
+    "diarization" | "events" | "vad" | "emotion" | "full"
   >("full");
   let selectedModel = $state("");
   let isRunning = $state(false);
@@ -46,11 +44,6 @@
 
   // Options
   let numSpeakers = $state<number | undefined>(undefined);
-
-  // Separation options
-  let separationModel = $state<"demucs" | "sam_audio">("sam_audio");
-  let textPrompt = $state("");
-  let selectedFileId = $state<string>("");
 
   const fileIds = $derived(files.map((f) => f.id));
 
@@ -84,12 +77,6 @@
       label: "Emotion Detection",
       icon: Heart,
       description: "Detect emotions in speech",
-    },
-    {
-      id: "separation" as const,
-      label: "Source Separation",
-      icon: Scissors,
-      description: "SAM Audio / Demucs",
     },
   ];
 
@@ -126,18 +113,6 @@
           const response = await startFullAnalysis(collectionId, options);
           successMessage = `${response.message} (${response.task_ids.length} tasks queued)`;
         }
-      } else if (selectedAnalysis === "separation") {
-        if (!selectedFileId) {
-          error = "Please select a file to separate";
-          isRunning = false;
-          return;
-        }
-        await startSeparation(
-          selectedFileId,
-          separationModel,
-          separationModel === "sam_audio" ? textPrompt : undefined,
-        );
-        successMessage = "Source separation task submitted";
       } else {
         // Individual analysis type across all files in collection
         const options: AnalysisOptions = {
@@ -252,61 +227,6 @@
       </div>
     {/if}
 
-    {#if selectedAnalysis === "separation"}
-      <h3 class="text-sm font-medium text-gray-300 mb-3">Separation Options</h3>
-      <div class="space-y-4">
-        <div>
-          <label class="block text-sm text-gray-400 mb-1" for="fileSelect">
-            Select File
-          </label>
-          <select
-            id="fileSelect"
-            bind:value={selectedFileId}
-            class="input"
-            disabled={isRunning}
-          >
-            <option value="">Choose a file...</option>
-            {#each files as file}
-              <option value={file.id}>{file.originalFilename}</option>
-            {/each}
-          </select>
-        </div>
-
-        <div>
-          <label class="block text-sm text-gray-400 mb-1" for="sepModel">
-            Model
-          </label>
-          <select
-            id="sepModel"
-            bind:value={separationModel}
-            class="input"
-            disabled={isRunning}
-          >
-            <option value="sam_audio">SAM Audio (text-guided)</option>
-            <option value="demucs">Demucs (stems)</option>
-          </select>
-        </div>
-
-        {#if separationModel === "sam_audio"}
-          <div>
-            <label class="block text-sm text-gray-400 mb-1" for="textPrompt">
-              Text Prompt (what to extract)
-            </label>
-            <input
-              id="textPrompt"
-              type="text"
-              placeholder="e.g., 'violin', 'drums', 'speech'"
-              bind:value={textPrompt}
-              class="input"
-              disabled={isRunning}
-            />
-            <p class="text-xs text-gray-500 mt-1">
-              Describe the audio source you want to isolate
-            </p>
-          </div>
-        {/if}
-      </div>
-    {/if}
   </div>
 
   <!-- Success Message -->
@@ -331,7 +251,7 @@
   {/if}
 
   <!-- File Count Info -->
-  {#if files.length > 0 && selectedAnalysis !== "separation"}
+  {#if files.length > 0}
     <p class="text-xs text-gray-500">
       Will process {files.length} file{files.length !== 1 ? "s" : ""} in this collection.
     </p>

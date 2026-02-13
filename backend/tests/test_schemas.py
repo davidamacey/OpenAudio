@@ -3,10 +3,8 @@ Tests for Pydantic schemas — verifies ORM-to-schema mapping works correctly,
 especially the metadata field aliasing that caused serialization bugs.
 """
 
-import uuid
-from datetime import datetime, timezone
 
-from app.db.models import AudioFile, Collection, Speaker
+from app.db.models import Speaker
 from app.schemas.collection import (
     CollectionCreate,
     CollectionResponse,

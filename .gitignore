@@ -20,8 +20,10 @@ yarn-error.log*
 lerna-debug.log*
 .pnpm-debug.log*
 
-# Database data
-/data/
+# Runtime data directories
+data/
+backend/data/
+backend/flower-db/
 models_ai/
 flower.db
 *.sqlite3
@@ -89,7 +91,7 @@ cover/
 notebooks/
 
 # Celery
-celerybeat-schedule
+celerybeat-schedule*
 celerybeat.pid
 
 # Node.js

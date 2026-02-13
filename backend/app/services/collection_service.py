@@ -96,14 +96,11 @@ class CollectionService:
             .subquery()
         )
 
-        query = (
-            self.db.query(
-                Collection,
-                func.coalesce(file_count_sq.c.file_count, 0).label("file_count"),
-                func.coalesce(file_count_sq.c.total_duration, 0).label("total_duration"),
-            )
-            .outerjoin(file_count_sq, Collection.id == file_count_sq.c.collection_id)
-        )
+        query = self.db.query(
+            Collection,
+            func.coalesce(file_count_sq.c.file_count, 0).label("file_count"),
+            func.coalesce(file_count_sq.c.total_duration, 0).label("total_duration"),
+        ).outerjoin(file_count_sq, Collection.id == file_count_sq.c.collection_id)
 
         if search:
             search_term = f"%{search}%"
@@ -116,16 +113,18 @@ class CollectionService:
 
         results = []
         for collection, fc, td in rows:
-            results.append({
-                "id": collection.id,
-                "name": collection.name,
-                "description": collection.description,
-                "metadata": collection.collection_metadata,
-                "created_at": collection.created_at,
-                "updated_at": collection.updated_at,
-                "file_count": fc,
-                "total_duration": float(td),
-            })
+            results.append(
+                {
+                    "id": collection.id,
+                    "name": collection.name,
+                    "description": collection.description,
+                    "metadata": collection.collection_metadata,
+                    "created_at": collection.created_at,
+                    "updated_at": collection.updated_at,
+                    "file_count": fc,
+                    "total_duration": float(td),
+                }
+            )
         return results
 
     def update_collection(

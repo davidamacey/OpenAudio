@@ -34,7 +34,6 @@ services:
     volumes:
       - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
       - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
-      - ${MODEL_CACHE_DIR:-./models}/sentence-transformers:/home/openaudio/.cache/sentence-transformers
     environment:
       - LOG_LEVEL=INFO
     deploy:
@@ -169,11 +168,3 @@ services:
           memory: 2G
         reservations:
           memory: 512M
-
-  opensearch:
-    deploy:
-      resources:
-        limits:
-          memory: 4G
-        reservations:
-          memory: 2G

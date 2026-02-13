@@ -217,9 +217,9 @@ async def retry_task(
             **task.parameters,
         )
     elif task.task_type == "separation":
-        from workers.gpu_tasks import separate_sources
+        from workers.sam_tasks import separate_with_sam
 
-        celery_task = separate_sources.delay(
+        celery_task = separate_with_sam.delay(
             str(task.file_id),
             str(task.id),
             **task.parameters,

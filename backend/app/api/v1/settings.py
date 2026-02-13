@@ -28,9 +28,7 @@ def _flatten_update(data: SettingsUpdate) -> dict[str, Any]:
         flat["diarization.max_speakers"] = am.diarization.max_speakers
         flat["event_detection.enabled"] = am.event_detection.enabled
         flat["event_detection.model"] = am.event_detection.model
-        flat["event_detection.confidence_threshold"] = (
-            am.event_detection.confidence_threshold
-        )
+        flat["event_detection.confidence_threshold"] = am.event_detection.confidence_threshold
         flat["emotion_detection.enabled"] = am.emotion_detection.enabled
         flat["emotion_detection.use_diarization"] = am.emotion_detection.use_diarization
         flat["vad.enabled"] = am.vad.enabled

@@ -7,9 +7,8 @@ Create Date: 2025-02-01 00:00:00.000000
 """
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import JSONB, UUID
-
 from alembic import op
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 # revision identifiers
 revision = "004_new_ml_models"
@@ -100,7 +99,9 @@ def upgrade() -> None:
     op.create_index("ix_emotion_segments_start_time", "emotion_segments", ["start_time"])
     op.create_index("ix_emotion_segments_end_time", "emotion_segments", ["end_time"])
     op.create_index("ix_emotion_segments_emotion", "emotion_segments", ["emotion"])
-    op.create_index("ix_emotion_segments_speaker_segment_id", "emotion_segments", ["speaker_segment_id"])
+    op.create_index(
+        "ix_emotion_segments_speaker_segment_id", "emotion_segments", ["speaker_segment_id"]
+    )
 
 
 def downgrade() -> None:
