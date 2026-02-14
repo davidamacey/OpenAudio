@@ -16,7 +16,7 @@ from workers.utils import update_task_status
 logger = logging.getLogger(__name__)
 
 
-@shared_task(bind=True, queue="gpu")
+@shared_task(bind=True, queue="cpu")
 def detect_sound_events(
     self,
     file_id: str,
@@ -85,18 +85,22 @@ def detect_sound_events(
                 SoundEvent.model == "yamnet",
             ).delete()
 
-            # Store events
-            for event in events:
-                db_event = SoundEvent(
-                    file_id=file_id,
-                    label=event["label"],
-                    category=event.get("category"),
-                    start_time=event["start"],
-                    end_time=event["end"],
-                    confidence=event.get("confidence"),
-                    model="yamnet",
-                )
-                db.add(db_event)
+            # Bulk insert events
+            db.bulk_insert_mappings(
+                SoundEvent,
+                [
+                    {
+                        "file_id": file_id,
+                        "label": event["label"],
+                        "category": event.get("category"),
+                        "start_time": event["start"],
+                        "end_time": event["end"],
+                        "confidence": event.get("confidence"),
+                        "model": "yamnet",
+                    }
+                    for event in events
+                ],
+            )
 
             db.commit()
 
@@ -146,12 +150,14 @@ def diarize_audio(
     from app.db.models.audio_file import AudioFile
     from app.db.models.speaker import Speaker
     from app.db.models.speaker_segment import SpeakerSegment
+    from app.db.models.vad_segment import VadSegment
     from app.db.session import SessionManager
     from app.ml.pyannote_v4 import extract_embeddings_from_pipeline, run_diarization
     from app.services.minio_service import minio_service
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
 
+    temp_path = os.path.join(settings.UPLOAD_DIR, f"diarize_{file_id}.tmp")
     try:
         with SessionManager() as db:
             # Get audio file
@@ -159,8 +165,22 @@ def diarize_audio(
             if not audio_file:
                 raise ValueError(f"Audio file {file_id} not found")
 
+            # Skip if VAD has run and found no speech (avoids wasting GPU)
+            vad_segments = db.query(VadSegment).filter(VadSegment.file_id == file_id).all()
+            if vad_segments and not any(s.is_speech for s in vad_segments):
+                logger.info(f"No speech detected by VAD in {file_id}, skipping diarization")
+                result = {
+                    "file_id": str(file_id),
+                    "speaker_count": 0,
+                    "segment_count": 0,
+                    "overlap_count": 0,
+                    "skipped": True,
+                    "reason": "No speech detected by VAD",
+                }
+                update_task_status(task_id, TaskStatus.COMPLETED, progress=100, result=result)
+                return result
+
             # Download file
-            temp_path = os.path.join(settings.UPLOAD_DIR, f"diarize_{file_id}.tmp")
             os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
             minio_service.download_file(
@@ -208,16 +228,18 @@ def diarize_audio(
                     )
                     db.add(segment)
 
-            # Update speaker stats
+            # Update speaker stats (single-pass)
+            stats: dict[str, dict] = {}
+            for seg in results["segments"]:
+                name = seg["speaker"]
+                if name not in stats:
+                    stats[name] = {"count": 0, "time": 0.0}
+                stats[name]["count"] += 1
+                stats[name]["time"] += seg["end"] - seg["start"]
             for speaker in speaker_map.values():
-                speaker.segment_count = len(
-                    [s for s in results["segments"] if s["speaker"] == speaker.name]
-                )
-                speaker.total_speaking_time = sum(
-                    s["end"] - s["start"]
-                    for s in results["segments"]
-                    if s["speaker"] == speaker.name
-                )
+                s = stats.get(speaker.name, {"count": 0, "time": 0.0})
+                speaker.segment_count = s["count"]
+                speaker.total_speaking_time = s["time"]
 
             db.commit()
 
@@ -244,10 +266,6 @@ def diarize_audio(
                 except Exception as emb_err:
                     logger.warning(f"Embedding extraction failed (non-blocking): {emb_err}")
 
-            # Cleanup
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
-
             result = {
                 "file_id": str(file_id),
                 "speaker_count": len(results["speakers"]),
@@ -262,6 +280,9 @@ def diarize_audio(
         logger.error(f"Diarization failed: {e}")
         update_task_status(task_id, TaskStatus.FAILED, error=str(e))
         raise
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 @shared_task(bind=True, queue="gpu")
@@ -331,18 +352,21 @@ def detect_events_beats(
                 SoundEvent.model == "beats",
             ).delete()
 
-            for event in events:
-                db.add(
-                    SoundEvent(
-                        file_id=file_id,
-                        label=event["label"],
-                        category=event.get("category"),
-                        start_time=event["start"],
-                        end_time=event["end"],
-                        confidence=event.get("confidence"),
-                        model="beats",
-                    )
-                )
+            db.bulk_insert_mappings(
+                SoundEvent,
+                [
+                    {
+                        "file_id": file_id,
+                        "label": event["label"],
+                        "category": event.get("category"),
+                        "start_time": event["start"],
+                        "end_time": event["end"],
+                        "confidence": event.get("confidence"),
+                        "model": "beats",
+                    }
+                    for event in events
+                ],
+            )
             db.commit()
 
             result = {
@@ -430,18 +454,21 @@ def detect_events_ast(
                 SoundEvent.model == "ast",
             ).delete()
 
-            for event in events:
-                db.add(
-                    SoundEvent(
-                        file_id=file_id,
-                        label=event["label"],
-                        category=event.get("category"),
-                        start_time=event["start"],
-                        end_time=event["end"],
-                        confidence=event.get("confidence"),
-                        model="ast",
-                    )
-                )
+            db.bulk_insert_mappings(
+                SoundEvent,
+                [
+                    {
+                        "file_id": file_id,
+                        "label": event["label"],
+                        "category": event.get("category"),
+                        "start_time": event["start"],
+                        "end_time": event["end"],
+                        "confidence": event.get("confidence"),
+                        "model": "ast",
+                    }
+                    for event in events
+                ],
+            )
             db.commit()
 
             result = {
@@ -492,26 +519,29 @@ def detect_emotions(
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
 
+    temp_path = os.path.join(settings.UPLOAD_DIR, f"emotion_{file_id}.tmp")
     try:
         with SessionManager() as db:
             audio_file = db.query(AudioFile).filter(AudioFile.id == file_id).first()
             if not audio_file:
                 raise ValueError(f"Audio file {file_id} not found")
 
-            # Check if voice/speech was detected via VAD before processing
-            vad_segments = (
-                db.query(VadSegment)
-                .filter(VadSegment.file_id == file_id, VadSegment.is_speech.is_(True))
-                .all()
-            )
-
-            # Also check for speaker segments as alternative voice indicator
-            speaker_segments = (
-                db.query(SpeakerSegment)
-                .filter(SpeakerSegment.file_id == file_id)
-                .order_by(SpeakerSegment.start_time)
-                .all()
-            )
+            # Load speaker segments if using diarization
+            speaker_segments = []
+            vad_segments = []
+            if use_diarization:
+                speaker_segments = (
+                    db.query(SpeakerSegment)
+                    .filter(SpeakerSegment.file_id == file_id)
+                    .order_by(SpeakerSegment.start_time)
+                    .all()
+                )
+            if not speaker_segments:
+                vad_segments = (
+                    db.query(VadSegment)
+                    .filter(VadSegment.file_id == file_id, VadSegment.is_speech.is_(True))
+                    .all()
+                )
 
             if not vad_segments and not speaker_segments:
                 logger.info(f"No voice/speech detected in {file_id}, skipping emotion detection")
@@ -525,7 +555,6 @@ def detect_emotions(
                 update_task_status(task_id, TaskStatus.COMPLETED, progress=100, result=result_data)
                 return result_data
 
-            temp_path = os.path.join(settings.UPLOAD_DIR, f"emotion_{file_id}.tmp")
             os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
             minio_service.download_file(
                 settings.MINIO_BUCKET_AUDIO,
@@ -542,6 +571,7 @@ def detect_emotions(
                 update_task_status(task_id, TaskStatus.FAILED, error=f"Failed to load model: {e!s}")
                 return None
 
+            results = []
             if use_diarization and speaker_segments:
                 # Use speaker segments for emotion detection
                 seg_dicts = [
@@ -552,39 +582,45 @@ def detect_emotions(
 
                 update_task_status(task_id, TaskStatus.PROCESSING, progress=80)
 
-                for i, result in enumerate(results):
-                    db.add(
-                        EmotionSegment(
-                            file_id=file_id,
-                            speaker_segment_id=speaker_segments[i].id
+                db.bulk_insert_mappings(
+                    EmotionSegment,
+                    [
+                        {
+                            "file_id": file_id,
+                            "speaker_segment_id": speaker_segments[i].id
                             if i < len(speaker_segments)
                             else None,
-                            start_time=result["start"],
-                            end_time=result["end"],
-                            emotion=result["emotion"],
-                            confidence=result["confidence"],
-                            scores=result["scores"],
-                            model="emotion2vec_plus",
-                        )
-                    )
+                            "start_time": result["start"],
+                            "end_time": result["end"],
+                            "emotion": result["emotion"],
+                            "confidence": result["confidence"],
+                            "scores": result["scores"],
+                            "model": "emotion2vec_plus",
+                        }
+                        for i, result in enumerate(results)
+                    ],
+                )
             elif vad_segments:
                 # Use VAD speech segments for emotion detection
                 seg_dicts = [{"start": s.start_time, "end": s.end_time} for s in vad_segments]
                 results = emotion_model.predict_segments(audio, seg_dicts, sr)
                 update_task_status(task_id, TaskStatus.PROCESSING, progress=80)
 
-                for result in results:
-                    db.add(
-                        EmotionSegment(
-                            file_id=file_id,
-                            start_time=result["start"],
-                            end_time=result["end"],
-                            emotion=result["emotion"],
-                            confidence=result["confidence"],
-                            scores=result["scores"],
-                            model="emotion2vec_plus",
-                        )
-                    )
+                db.bulk_insert_mappings(
+                    EmotionSegment,
+                    [
+                        {
+                            "file_id": file_id,
+                            "start_time": result["start"],
+                            "end_time": result["end"],
+                            "emotion": result["emotion"],
+                            "confidence": result["confidence"],
+                            "scores": result["scores"],
+                            "model": "emotion2vec_plus",
+                        }
+                        for result in results
+                    ],
+                )
             else:
                 # Fallback: chunk into 3s windows (only reached if we have speakers but no VAD)
                 chunk_duration = 3.0
@@ -599,28 +635,28 @@ def detect_emotions(
                 results = emotion_model.predict_segments(audio, seg_dicts, sr)
                 update_task_status(task_id, TaskStatus.PROCESSING, progress=80)
 
-                for result in results:
-                    db.add(
-                        EmotionSegment(
-                            file_id=file_id,
-                            start_time=result["start"],
-                            end_time=result["end"],
-                            emotion=result["emotion"],
-                            confidence=result["confidence"],
-                            scores=result["scores"],
-                            model="emotion2vec_plus",
-                        )
-                    )
+                db.bulk_insert_mappings(
+                    EmotionSegment,
+                    [
+                        {
+                            "file_id": file_id,
+                            "start_time": result["start"],
+                            "end_time": result["end"],
+                            "emotion": result["emotion"],
+                            "confidence": result["confidence"],
+                            "scores": result["scores"],
+                            "model": "emotion2vec_plus",
+                        }
+                        for result in results
+                    ],
+                )
 
             db.commit()
-
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
 
             result_data = {
                 "file_id": str(file_id),
                 "model": "emotion2vec_plus",
-                "segment_count": len(results) if "results" in dir() else 0,
+                "segment_count": len(results),
             }
             update_task_status(task_id, TaskStatus.COMPLETED, progress=100, result=result_data)
             return result_data
@@ -629,6 +665,9 @@ def detect_emotions(
         logger.error(f"Emotion detection failed: {e}")
         update_task_status(task_id, TaskStatus.FAILED, error=str(e))
         raise
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 @shared_task(bind=True, queue="gpu")
@@ -657,6 +696,7 @@ def extract_speaker_embedding(
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
 
+    temp_path = os.path.join(settings.UPLOAD_DIR, f"embed_{speaker_id}.tmp")
     try:
         with SessionManager() as db:
             # Get speaker
@@ -679,7 +719,6 @@ def extract_speaker_embedding(
                 raise ValueError(f"Audio file not found for speaker {speaker_id}")
 
             # Download file
-            temp_path = os.path.join(settings.UPLOAD_DIR, f"embed_{speaker_id}.tmp")
             os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
             minio_service.download_file(
@@ -716,10 +755,6 @@ def extract_speaker_embedding(
             speaker.embedding_model = "pyannote"
             db.commit()
 
-            # Cleanup
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
-
             result = {
                 "speaker_id": str(speaker_id),
                 "segment_count": len(segments),
@@ -733,3 +768,6 @@ def extract_speaker_embedding(
         logger.error(f"Embedding extraction failed: {e}")
         update_task_status(task_id, TaskStatus.FAILED, error=str(e))
         raise
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)

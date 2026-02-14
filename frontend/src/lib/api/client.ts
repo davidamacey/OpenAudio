@@ -82,9 +82,6 @@ function createApiClient(): AxiosInstance {
             localStorage.removeItem("auth_token");
             localStorage.removeItem("auth_refresh_token");
             localStorage.removeItem("auth_user");
-            if (typeof window !== "undefined") {
-              window.location.href = "/login";
-            }
             return Promise.reject(error);
           }
         }

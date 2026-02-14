@@ -9,6 +9,9 @@
     Scissors,
     ChevronsDown,
     ChevronsUp,
+    MousePointer2,
+    BoxSelect,
+    Maximize2,
   } from "lucide-svelte";
   import WaveformTrack from "./WaveformTrack.svelte";
   import TimeRuler from "./TimeRuler.svelte";
@@ -17,6 +20,7 @@
   import AlignmentControls from "./AlignmentControls.svelte";
   import { playbackStore } from "$lib/stores/playback.svelte";
   import { selectionStore } from "$lib/stores/selection.svelte";
+  import { timelineStore } from "$lib/stores/timeline.svelte";
   import { formatDuration } from "$lib/utils/time";
   import { clampZoom } from "$lib/utils/waveform";
   import type {
@@ -65,14 +69,39 @@
   let pixelsPerSecond = $state(100);
   let syncDialogOpen = $state(false);
   let trackScrollLeft = $state(0);
-  let expandedTracks = $state<Set<string>>(new Set());
   let selectedExportTracks = $state<Set<string>>(new Set());
+  let regionSelectMode = $state(false);
 
   // Sync from parent prop
   $effect(() => {
     pixelsPerSecond = pixelsPerSecondProp;
   });
   let scrollContainer: HTMLDivElement;
+  let hasAutoFit = false;
+
+  // Auto-zoom to fit the full file when first loaded
+  $effect(() => {
+    if (scrollContainer && maxDuration > 0 && !hasAutoFit) {
+      hasAutoFit = true;
+      // Run after layout so clientWidth is available
+      requestAnimationFrame(() => zoomToFit());
+    }
+  });
+
+  // Re-fit when container is resized (e.g. side panel collapse/expand)
+  let lastContainerWidth = 0;
+  $effect(() => {
+    if (!scrollContainer) return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? 0;
+      if (lastContainerWidth > 0 && Math.abs(width - lastContainerWidth) > 1) {
+        zoomToFit();
+      }
+      lastContainerWidth = width;
+    });
+    observer.observe(scrollContainer);
+    return () => observer.disconnect();
+  });
 
   const maxDuration = $derived(
     Math.max(
@@ -117,27 +146,7 @@
   }
 
   // Compute track height for RegionSelector overlay
-  const totalTrackHeight = $derived.by(() => {
-    let total = 0;
-    for (const file of collection.files) {
-      // Base waveform height (80px) + possible speaker strip (6px)
-      total += 86;
-      // If expanded, add analysis panel height (~80px max)
-      if (expandedTracks.has(file.id)) {
-        const fileSpeakers = getFileSpeakers(file.id);
-        const fileEvents = getFileEvents(file.id);
-        const fileVad = getFileVad(file.id);
-        const fileEmotions = getFileEmotions(file.id);
-        const rowCount =
-          (fileSpeakers.length > 0 ? 1 : 0) +
-          (fileEvents.length > 0 ? 1 : 0) +
-          (fileVad.length > 0 ? 1 : 0) +
-          (fileEmotions.length > 0 ? 1 : 0);
-        total += rowCount * 20;
-      }
-    }
-    return total;
-  });
+  const totalTrackHeight = $derived(collection.files.length * 80);
 
   function togglePlayback() {
     playbackStore.togglePlay();
@@ -161,9 +170,34 @@
     onzoomchange?.(pixelsPerSecond);
   }
 
+  function zoomToFit() {
+    if (!scrollContainer || maxDuration <= 0) return;
+    // Available width = container width minus 192px track labels, minus small padding
+    const availableWidth = scrollContainer.clientWidth - 192 - 16;
+    if (availableWidth > 0) {
+      pixelsPerSecond = clampZoom(availableWidth / maxDuration);
+      onzoomchange?.(pixelsPerSecond);
+    }
+  }
+
   function clearSelection() {
     selectionStore.clear();
   }
+
+  function playSelection() {
+    if (selectionStore.hasSelection && selectionStore.start !== null && selectionStore.end !== null) {
+      const start = Math.min(selectionStore.start, selectionStore.end);
+      const end = Math.max(selectionStore.start, selectionStore.end);
+      playbackStore.setLoopRegion(start, end);
+      playbackStore.seek(start);
+      playbackStore.play();
+    }
+  }
+
+  function toggleRegionSelectMode() {
+    regionSelectMode = !regionSelectMode;
+  }
+
 
   function getTrackColor(index: number): string {
     return SPEAKER_COLORS[index % SPEAKER_COLORS.length];
@@ -176,22 +210,20 @@
     onalignmentchange?.(fileId, changes);
   }
 
-  function toggleTrackExpand(fileId: string) {
-    const next = new Set(expandedTracks);
-    if (next.has(fileId)) {
-      next.delete(fileId);
+  const allExpanded = $derived(
+    !timelineStore.isGroupCollapsed('_timeline_speech') &&
+    !timelineStore.isGroupCollapsed('_timeline_events'),
+  );
+
+  function toggleExpandAll() {
+    if (allExpanded) {
+      timelineStore.collapseAll(
+        ["vad", "speakers", "events", "emotion"],
+        ["_timeline_speech", "_timeline_events"],
+      );
     } else {
-      next.add(fileId);
+      timelineStore.expandAll();
     }
-    expandedTracks = next;
-  }
-
-  function expandAllTracks() {
-    expandedTracks = new Set(collection.files.map((f) => f.id));
-  }
-
-  function collapseAllTracks() {
-    expandedTracks = new Set();
   }
 
   function toggleExportTrack(fileId: string) {
@@ -293,41 +325,69 @@
 
     <!-- View Controls -->
     <div class="flex items-center gap-2">
-      {#if selectionStore.hasSelection}
+      <!-- Cursor / Region Select Mode Toggle -->
+      <div class="flex items-center bg-gray-800 rounded-lg border border-gray-700">
         <button
           type="button"
-          class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-primary-600/20 text-primary-400 hover:bg-primary-600/30 transition-colors"
-          onclick={clearSelection}
-          title="Clear selection"
+          class="flex items-center gap-1 px-2.5 py-1.5 rounded-l-lg text-xs transition-colors
+                 {!regionSelectMode ? 'bg-primary-600/30 text-primary-400' : 'text-gray-400 hover:text-white'}"
+          onclick={() => (regionSelectMode = false)}
+          title="Seek mode — click to seek &amp; play"
         >
-          <Scissors class="w-4 h-4" />
-          <span class="text-sm"
-            >Selection: {formatDuration(selectionStore.duration)}</span
-          >
+          <MousePointer2 class="w-3.5 h-3.5" />
+          Seek
         </button>
+        <button
+          type="button"
+          class="flex items-center gap-1 px-2.5 py-1.5 rounded-r-lg text-xs transition-colors
+                 {regionSelectMode ? 'bg-primary-600/30 text-primary-400' : 'text-gray-400 hover:text-white'}"
+          onclick={() => (regionSelectMode = true)}
+          title="Select mode — drag to select region"
+        >
+          <BoxSelect class="w-3.5 h-3.5" />
+          Select
+        </button>
+      </div>
+
+      {#if selectionStore.hasSelection}
+        <div class="flex items-center gap-1">
+          <button
+            type="button"
+            class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-primary-600/20 text-primary-400 hover:bg-primary-600/30 transition-colors"
+            onclick={playSelection}
+            title="Play selected region"
+          >
+            <Play class="w-3.5 h-3.5" />
+            <span class="text-sm">{formatDuration(selectionStore.duration)}</span>
+          </button>
+          <button
+            type="button"
+            class="p-1.5 rounded-lg text-gray-500 hover:text-white hover:bg-gray-700 transition-colors"
+            onclick={clearSelection}
+            title="Clear selection"
+          >
+            <Scissors class="w-3.5 h-3.5" />
+          </button>
+        </div>
       {/if}
 
-      <!-- Expand/Collapse All -->
+      <!-- Expand/Collapse Toggle -->
       <button
         type="button"
         class="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs
                bg-gray-700/50 hover:bg-gray-600 text-gray-400 hover:text-white transition-colors"
-        onclick={expandAllTracks}
-        title="Expand all tracks"
+        onclick={toggleExpandAll}
+        title={allExpanded ? "Collapse all" : "Expand all"}
       >
-        <ChevronsDown class="w-3.5 h-3.5" />
-        Expand
+        {#if allExpanded}
+          <ChevronsUp class="w-3.5 h-3.5" />
+          Collapse
+        {:else}
+          <ChevronsDown class="w-3.5 h-3.5" />
+          Expand
+        {/if}
       </button>
-      <button
-        type="button"
-        class="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs
-               bg-gray-700/50 hover:bg-gray-600 text-gray-400 hover:text-white transition-colors"
-        onclick={collapseAllTracks}
-        title="Collapse all tracks"
-      >
-        <ChevronsUp class="w-3.5 h-3.5" />
-        Collapse
-      </button>
+
 
       {#if collection.files.length > 1}
         <button
@@ -363,6 +423,15 @@
         >
           <ZoomIn class="w-5 h-5" />
         </button>
+
+        <button
+          type="button"
+          class="p-1.5 rounded-lg hover:bg-gray-700 text-gray-400 hover:text-white transition-colors"
+          onclick={zoomToFit}
+          title="Zoom to fit"
+        >
+          <Maximize2 class="w-4 h-4" />
+        </button>
       </div>
     </div>
   </div>
@@ -395,6 +464,7 @@
           duration={maxDuration}
           {pixelsPerSecond}
           height={totalTrackHeight}
+          {regionSelectMode}
         />
       </div>
 
@@ -417,15 +487,9 @@
             color={getTrackColor(index)}
             {pixelsPerSecond}
             isPrimaryTrack={index === 0}
-            expanded={expandedTracks.has(file.id)}
             selectedForExport={selectedExportTracks.has(file.id)}
-            onexpandtoggle={() => toggleTrackExpand(file.id)}
             onexportselect={() => toggleExportTrack(file.id)}
             onactionmenu={onactionmenu}
-            fileSpeakers={getFileSpeakers(file.id)}
-            fileEvents={getFileEvents(file.id)}
-            fileVad={getFileVad(file.id)}
-            fileEmotions={getFileEmotions(file.id)}
             onalignmentchange={(changes: Partial<TrackAlignment>) =>
               handleAlignmentChange(file.id, changes)}
           />
@@ -457,7 +521,7 @@
       {/if}
     </div>
     <div>
-      <span>Press Space to play/pause | Arrow keys to seek</span>
+      <span>Space: play/pause | Arrows: seek | {regionSelectMode ? 'Drag to select region' : 'Click to seek & play'}</span>
     </div>
   </div>
 </div>

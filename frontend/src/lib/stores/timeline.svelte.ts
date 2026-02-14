@@ -1,7 +1,8 @@
 /**
  * Timeline Store
  *
- * Manages timeline UI state: collapsed rows, selected segments.
+ * Manages timeline UI state: collapsed rows, selected segments,
+ * and group-level collapse for Speech/Events groups.
  */
 
 import type { AnalysisRowType } from "$lib/types/analysis";
@@ -9,6 +10,7 @@ import type { AnalysisRowType } from "$lib/types/analysis";
 function createTimelineStore() {
   let collapsedRows = $state<Set<AnalysisRowType>>(new Set());
   let hiddenRows = $state<Set<AnalysisRowType>>(new Set());
+  let collapsedGroups = $state<Set<string>>(new Set());
   let selectedRowType = $state<AnalysisRowType | null>(null);
   let selectedSegmentId = $state<string | null>(null);
 
@@ -18,6 +20,9 @@ function createTimelineStore() {
     },
     get hiddenRows() {
       return hiddenRows;
+    },
+    get collapsedGroups() {
+      return collapsedGroups;
     },
     get selectedRowType() {
       return selectedRowType;
@@ -32,6 +37,20 @@ function createTimelineStore() {
 
     isHidden(type: AnalysisRowType): boolean {
       return hiddenRows.has(type);
+    },
+
+    isGroupCollapsed(group: string): boolean {
+      return collapsedGroups.has(group);
+    },
+
+    toggleGroupCollapse(group: string) {
+      const next = new Set(collapsedGroups);
+      if (next.has(group)) {
+        next.delete(group);
+      } else {
+        next.add(group);
+      }
+      collapsedGroups = next;
     },
 
     toggleCollapse(type: AnalysisRowType) {
@@ -62,10 +81,14 @@ function createTimelineStore() {
 
     expandAll() {
       collapsedRows = new Set();
+      collapsedGroups = new Set();
     },
 
-    collapseAll(types: AnalysisRowType[]) {
+    collapseAll(types: AnalysisRowType[], groups?: string[]) {
       collapsedRows = new Set(types);
+      if (groups) {
+        collapsedGroups = new Set(groups);
+      }
     },
 
     selectSegment(rowType: AnalysisRowType, segmentId: string) {

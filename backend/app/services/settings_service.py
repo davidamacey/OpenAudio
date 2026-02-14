@@ -38,7 +38,6 @@ _SETTINGS_MAP: dict[str, tuple[str, type]] = {
     "event_detection.confidence_threshold": ("YAMNET_CONFIDENCE_THRESHOLD", float),
     "emotion_detection.enabled": ("", bool),
     "emotion_detection.use_diarization": ("", bool),
-    "vad.enabled": ("", bool),
     "vad.threshold": ("SILERO_VAD_THRESHOLD", float),
     "separation.enabled": ("", bool),
     "separation.model": ("", str),
@@ -155,7 +154,6 @@ class SettingsService:
                     "use_diarization": r("emotion_detection.use_diarization", True),
                 },
                 vad={
-                    "enabled": r("vad.enabled", False),
                     "threshold": r("vad.threshold", 0.5),
                 },
             ),

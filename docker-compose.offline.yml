@@ -17,14 +17,14 @@ services:
     pull_policy: never
 
   backend:
-    image: openaudio/openaudio-backend:latest
+    image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
     pull_policy: never
     environment:
       - HF_HUB_OFFLINE=1
       - LOG_LEVEL=INFO
 
   celery-torch-worker:
-    image: openaudio/openaudio-torch:latest
+    image: davidamacey/openaudio-torch:${IMAGE_TAG:-latest}
     pull_policy: never
     volumes:
       - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/huggingface:/home/openaudio/.cache/huggingface
@@ -34,7 +34,7 @@ services:
       - LOG_LEVEL=INFO
 
   celery-sam-worker:
-    image: openaudio/openaudio-sam:latest
+    image: davidamacey/openaudio-sam:${IMAGE_TAG:-latest}
     pull_policy: never
     volumes:
       - ${MODEL_CACHE_DIR:-/opt/openaudio/models}/huggingface:/home/openaudio/.cache/huggingface
@@ -44,28 +44,28 @@ services:
       - LOG_LEVEL=INFO
 
   celery-enhance-worker:
-    image: openaudio/openaudio-enhance:latest
+    image: davidamacey/openaudio-enhance:${IMAGE_TAG:-latest}
     pull_policy: never
     environment:
       - HF_HUB_OFFLINE=1
       - LOG_LEVEL=INFO
 
   celery-cpu-worker:
-    image: openaudio/openaudio-backend:latest
+    image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
     pull_policy: never
     environment:
       - HF_HUB_OFFLINE=1
       - LOG_LEVEL=INFO
 
   celery-beat:
-    image: openaudio/openaudio-backend:latest
+    image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
     pull_policy: never
     environment:
       - HF_HUB_OFFLINE=1
       - LOG_LEVEL=INFO
 
   frontend:
-    image: openaudio/openaudio-frontend:latest
+    image: davidamacey/openaudio-frontend:${IMAGE_TAG:-latest}
     pull_policy: never
     ports:
       - "${FRONTEND_PORT:-5473}:8080"
@@ -79,7 +79,7 @@ services:
       start_period: 10s
 
   flower:
-    image: openaudio/openaudio-backend:latest
+    image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
     pull_policy: never
     ports:
       - "${FLOWER_PORT:-5475}:5555"

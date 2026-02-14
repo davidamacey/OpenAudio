@@ -63,7 +63,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Create non-root user
 RUN groupadd -r openaudio && \
     useradd -r -g openaudio -u 1000 -m -s /bin/bash openaudio && \
-    mkdir -p /app/data/uploads /app/data/outputs /app/data/temp && \
+    mkdir -p /app/data/uploads /app/data/outputs /app/data/temp /app/flower-db && \
     chown -R openaudio:openaudio /app && \
     mkdir -p /home/openaudio/.cache/huggingface \
              /home/openaudio/.cache/torch \

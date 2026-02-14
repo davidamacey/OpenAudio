@@ -36,21 +36,16 @@ class Settings(BaseSettings):
     API_PORT: int = 8000
     API_WORKERS: int = 4
 
-    # CORS
-    CORS_ORIGINS: list[str] = Field(
-        default_factory=lambda: [
-            "http://localhost:5473",
-            "http://localhost:3000",
-            "http://localhost:8080",
-        ]
-    )
+    # CORS — in production the frontend reverse-proxy makes most requests
+    # same-origin, but some browsers still send an Origin header on XHR.
+    # Use "*" or add your LAN/public URL to CORS_ORIGINS in .env.
+    # Comma-separated string, e.g. "*" or "http://localhost:5473,http://10.0.0.5:5473"
+    CORS_ORIGINS: str = "*"
 
-    @field_validator("CORS_ORIGINS", mode="before")
-    @classmethod
-    def parse_cors_origins(cls, v):
-        if isinstance(v, str):
-            return [origin.strip() for origin in v.split(",")]
-        return v
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Parse CORS_ORIGINS string into a list."""
+        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
 
     # Database (PostgreSQL)
     POSTGRES_HOST: str = "localhost"

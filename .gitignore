@@ -115,6 +115,9 @@ out
 .svelte-kit/
 .cache
 
+# FFmpeg WASM (copied from node_modules by postinstall)
+frontend/static/ffmpeg/
+
 # TypeScript
 *.tsbuildinfo
 

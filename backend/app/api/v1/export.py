@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.constants import EXPORT_BIT_DEPTHS, EXPORT_SAMPLE_RATES, ExportFormat, TaskStatus
+from app.core.utils import sanitize_filename
 from app.db.session import get_db
 
 
@@ -415,6 +416,134 @@ async def export_multi_region(
     }
 
 
+@router.get("/separation-region")
+async def export_separation_region(
+    task_id: UUID = Query(..., description="Separation task ID"),
+    mode: str = Query(..., description="Audio mode: extracted or residual"),
+    start_time: float = Query(..., ge=0, description="Start time in seconds"),
+    end_time: float = Query(..., gt=0, description="End time in seconds"),
+    format: str = Query("wav", description="Export format"),
+    sample_rate: int = Query(44100, description="Sample rate"),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """
+    Export a time region from a separation result.
+
+    Downloads the separated audio from storage, extracts the specified
+    region, and streams it back as a direct download. No task queue needed.
+    """
+    import os
+    import tempfile
+
+    from starlette.background import BackgroundTask
+
+    from app.db.models.task import Task
+    from app.services.export_service import export_service
+    from app.services.minio_service import minio_service
+
+    if end_time <= start_time:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="end_time must be greater than start_time",
+        )
+
+    if mode not in ("extracted", "residual"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="mode must be 'extracted' or 'residual'",
+        )
+
+    if format not in (ExportFormat.WAV, ExportFormat.MP3, ExportFormat.FLAC, ExportFormat.OGG):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid format. Supported: wav, mp3, flac, ogg",
+        )
+
+    if sample_rate not in EXPORT_SAMPLE_RATES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid sample rate. Supported: {EXPORT_SAMPLE_RATES}",
+        )
+
+    # Look up the separation task
+    task = db.query(Task).filter(Task.id == task_id).first()
+    if not task:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Separation task {task_id} not found",
+        )
+
+    if task.status != TaskStatus.COMPLETED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Separation task not completed. Status: {task.status}",
+        )
+
+    # Get the MinIO path for the requested mode
+    result = task.result or {}
+    output_paths = result.get("output_paths", {})
+    minio_path = output_paths.get(mode)
+    if not minio_path:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No {mode} audio found for this separation",
+        )
+
+    # Download, extract region, and stream back
+    temp_dir = tempfile.mkdtemp()
+    temp_input = os.path.join(temp_dir, "source.wav")
+    output_filename = f"{mode}_{start_time:.1f}-{end_time:.1f}.{format}"
+    temp_output = os.path.join(temp_dir, output_filename)
+
+    def cleanup():
+        import shutil
+
+        if os.path.exists(temp_dir):
+            shutil.rmtree(temp_dir)
+
+    try:
+        minio_service.download_file(
+            settings.MINIO_BUCKET_EXPORTS,
+            minio_path,
+            temp_input,
+        )
+
+        export_service.extract_region(
+            temp_input,
+            temp_output,
+            start_time,
+            end_time,
+            sample_rate,
+        )
+
+        # Determine content type
+        content_types = {
+            "wav": "audio/wav",
+            "mp3": "audio/mpeg",
+            "flac": "audio/flac",
+            "ogg": "audio/ogg",
+        }
+        content_type = content_types.get(format, "application/octet-stream")
+
+        return StreamingResponse(
+            open(temp_output, "rb"),  # noqa: SIM115
+            media_type=content_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{sanitize_filename(output_filename)}"'
+            },
+            background=BackgroundTask(cleanup),
+        )
+    except HTTPException:
+        cleanup()
+        raise
+    except Exception as e:
+        cleanup()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to export separation region: {e!s}",
+        )
+
+
 @router.get("/download/{task_id}")
 async def download_export(
     task_id: UUID,
@@ -470,7 +599,9 @@ async def download_export(
         return StreamingResponse(
             file_data,
             media_type=content_type,
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            headers={
+                "Content-Disposition": f'attachment; filename="{sanitize_filename(filename)}"'
+            },
         )
     except Exception as e:
         raise HTTPException(

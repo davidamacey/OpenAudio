@@ -6,7 +6,7 @@ Represents a detected emotion segment in audio files.
 
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import Column, Float, ForeignKey, String
+from sqlalchemy import Column, Float, ForeignKey, Index, String
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, relationship
 
@@ -34,6 +34,7 @@ class EmotionSegment(Base):
     """
 
     __tablename__ = "emotion_segments"
+    __table_args__ = (Index("ix_emotion_segment_file_start", "file_id", "start_time"),)
 
     # Timing
     start_time = Column(Float, nullable=False, index=True)

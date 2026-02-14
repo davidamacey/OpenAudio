@@ -28,7 +28,7 @@ class SeparationSettings(BaseModel):
 
 class EnhancementSettings(BaseModel):
     enabled: bool = False
-    noise_reduction: float = Field(0.5, ge=0.0, le=1.0)
+    noise_reduction: float = Field(0.5, ge=0.0, le=2.0)
 
 
 class EmotionDetectionSettings(BaseModel):
@@ -37,7 +37,6 @@ class EmotionDetectionSettings(BaseModel):
 
 
 class VadSettings(BaseModel):
-    enabled: bool = False
     threshold: float = Field(0.5, ge=0.0, le=1.0)
 
 

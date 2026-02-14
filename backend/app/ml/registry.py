@@ -84,9 +84,9 @@ class ModelRegistry:
     def _get_available_vram(self) -> int:
         """Get available VRAM in MB."""
         if not HAS_TORCH:
-            return float("inf")
+            return 999_999
         if self._device.type != "cuda":
-            return float("inf")
+            return 999_999
 
         try:
             free_memory = torch.cuda.mem_get_info()[0]
@@ -100,9 +100,9 @@ class ModelRegistry:
             return self._max_vram
 
         if not HAS_TORCH:
-            return float("inf")
+            return 999_999
         if self._device.type != "cuda":
-            return float("inf")
+            return 999_999
 
         try:
             total = torch.cuda.get_device_properties(0).total_memory

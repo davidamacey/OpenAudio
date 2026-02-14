@@ -26,6 +26,8 @@
     type AnalysisOptions,
   } from "$lib/api/analysis";
   import { settingsStore } from "$lib/stores/settings.svelte";
+  import { tasksStore } from "$lib/stores/tasks.svelte";
+  import { TaskStatus } from "$lib/types/task";
 
   import type { AudioFile, SpeakerData } from "$lib/types/collection";
 
@@ -110,6 +112,12 @@
       if (selectedAnalysis === "full") {
         const options: AnalysisOptions = {
           numSpeakers: numSpeakers || undefined,
+          minSpeakers: settingsStore.analysisModels.diarization.minSpeakers,
+          maxSpeakers: settingsStore.analysisModels.diarization.maxSpeakers,
+        };
+        const overrides = {
+          vadThreshold: settingsStore.analysisModels.vad.threshold,
+          emotionUseDiarization: settingsStore.analysisModels.emotionDetection.useDiarization,
         };
 
         if (mode === "file") {
@@ -119,7 +127,7 @@
           const errors: string[] = [];
 
           for (const type of types) {
-            const result = await startCollectionAnalysis(fileIds, type, options);
+            const result = await startCollectionAnalysis(fileIds, type, options, overrides);
             totalTasks += result.taskCount;
             errors.push(...result.errors);
           }
@@ -139,8 +147,15 @@
         const noiseReduction = settingsStore.analysisModels.enhancement.noiseReduction;
         for (const fileId of fileIds) {
           try {
-            await startEnhancement(fileId, noiseReduction);
+            const response = await startEnhancement(fileId, noiseReduction);
             taskCount++;
+            tasksStore.startPolling(response.task_id, (task) => {
+              if (task.status === TaskStatus.COMPLETED) {
+                onAnalysisComplete?.();
+              } else if (task.status === TaskStatus.FAILED) {
+                error = `Enhancement failed: ${task.error?.message || "Unknown error"}`;
+              }
+            });
           } catch (err) {
             errors.push(
               `File ${fileId}: ${err instanceof Error ? err.message : "Unknown error"}`,
@@ -157,15 +172,26 @@
         // Individual analysis type across all files in collection
         const options: AnalysisOptions = {
           numSpeakers: numSpeakers || undefined,
+          minSpeakers: selectedAnalysis === "diarization" ? settingsStore.analysisModels.diarization.minSpeakers : undefined,
+          maxSpeakers: selectedAnalysis === "diarization" ? settingsStore.analysisModels.diarization.maxSpeakers : undefined,
           model:
             selectedAnalysis === "events"
               ? (selectedModel || settingsStore.analysisModels.eventDetection.model)
               : undefined,
+          minConfidence:
+            selectedAnalysis === "events"
+              ? settingsStore.analysisModels.eventDetection.confidenceThreshold
+              : undefined,
+        };
+        const overrides = {
+          vadThreshold: settingsStore.analysisModels.vad.threshold,
+          emotionUseDiarization: settingsStore.analysisModels.emotionDetection.useDiarization,
         };
         const result = await startCollectionAnalysis(
           fileIds,
           selectedAnalysis,
           options,
+          overrides,
         );
 
         if (result.errors.length > 0) {

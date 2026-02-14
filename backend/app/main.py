@@ -13,6 +13,10 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
+from starlette.middleware.gzip import GZipMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import settings
@@ -23,6 +27,9 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+# Rate limiter keyed by client IP, backed by Redis for persistence across restarts
+limiter = Limiter(key_func=get_remote_address, storage_uri=settings.REDIS_URL)
 
 
 @asynccontextmanager
@@ -64,6 +71,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         except Exception as e:
             logger.warning(f"Failed to create first admin: {e}")
 
+    # Warn if JWT secret is still the default placeholder
+    default_secret = "CHANGE_ME_auto_generated_on_install"  # noqa: S105  # nosec B105
+    if settings.AUTH_ENABLED and default_secret == settings.JWT_SECRET_KEY:
+        logger.critical(
+            "JWT_SECRET_KEY is using the default placeholder! "
+            "Set a strong secret in .env or environment variables before deploying."
+        )
+
     # Backend no longer pre-loads ML models - all models are loaded in Celery workers
 
     logger.info("OpenAudio Backend started successfully")
@@ -100,10 +115,17 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Rate limiting
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# Compress large JSON responses (speaker segments, events, etc.)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
 # Configure CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
+    allow_origins=settings.cors_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -133,7 +155,8 @@ async def health_check() -> dict:
             conn.execute(text("SELECT 1"))
         health_status["database"] = "connected"
     except Exception as e:
-        health_status["database"] = f"error: {e!s}"
+        logger.debug("Health check: database error: %s", e)
+        health_status["database"] = "unavailable"
         health_status["status"] = "degraded"
 
     # Check Redis connection
@@ -144,7 +167,8 @@ async def health_check() -> dict:
         r.ping()
         health_status["redis"] = "connected"
     except Exception as e:
-        health_status["redis"] = f"error: {e!s}"
+        logger.debug("Health check: redis error: %s", e)
+        health_status["redis"] = "unavailable"
         health_status["status"] = "degraded"
 
     # Check pgvector extension
@@ -163,7 +187,8 @@ async def health_check() -> dict:
                 health_status["pgvector"] = "extension not installed"
                 health_status["status"] = "degraded"
     except Exception as e:
-        health_status["pgvector"] = f"error: {e!s}"
+        logger.debug("Health check: pgvector error: %s", e)
+        health_status["pgvector"] = "unavailable"
         health_status["status"] = "degraded"
 
     # Check MinIO connection
@@ -177,7 +202,8 @@ async def health_check() -> dict:
             health_status["minio"] = "not initialized"
             health_status["status"] = "degraded"
     except Exception as e:
-        health_status["minio"] = f"error: {e!s}"
+        logger.debug("Health check: minio error: %s", e)
+        health_status["minio"] = "unavailable"
         health_status["status"] = "degraded"
 
     return health_status

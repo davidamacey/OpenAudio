@@ -2,6 +2,7 @@
   import { Search, Loader2 } from "lucide-svelte";
   import { startSeparation } from "$lib/api/analysis";
   import { separationsStore } from "$lib/stores/separations.svelte";
+  import { settingsStore } from "$lib/stores/settings.svelte";
   import { toast } from "$components/common/Toast.svelte";
 
   interface FileOption {
@@ -36,8 +37,11 @@
     try {
       const response = await startSeparation(
         selectedFileId,
-        "sam_audio",
         trimmed,
+        {
+          modelSize: settingsStore.analysisModels.separation.samModelSize,
+          chunkDuration: settingsStore.analysisModels.separation.chunkDuration,
+        },
       );
       separationsStore.addPending(response.task_id, trimmed, selectedFileId);
       prompt = "";

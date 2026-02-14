@@ -10,13 +10,23 @@ OpenAudio is an AI-powered audio processing platform for multi-file audio analys
 
 ## Build & Run Commands
 
-### Quick Start (Docker)
+### One-Liner Install (No Clone Required)
 ```bash
-# First-time setup
+# Install on a new machine — downloads compose files, pulls DockerHub images,
+# downloads ML models via containers. No git clone, no local Python, no building.
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/main/setup-openaudio.sh | bash
+```
+
+### Quick Start (Cloned Repo)
+```bash
+# First-time setup (detects repo, offers build-from-source or DockerHub pull)
 ./setup-openaudio.sh
 
-# Start development mode
+# Start development mode (builds from source, live reload)
 ./openaudio.sh start dev
+
+# Start production mode (pulls pre-built images from DockerHub)
+./openaudio.sh start prod
 
 # Start with GPU support
 ./openaudio.sh start gpu
@@ -79,6 +89,30 @@ docker compose exec celery-cpu-worker pytest tests/test_ml_pipeline.py -m cpu -v
 # Unit/auth tests (backend container):
 docker compose exec backend pytest tests/ -m "not (torch or sam or enhance)" -v --timeout=120
 ```
+
+### Docker Images & Deployment
+```bash
+# Download ML models (via Docker containers, no host Python needed)
+./scripts/download-models.sh
+
+# Build and push images to DockerHub (from cloned repo only)
+./scripts/build-push.sh                    # Build + push as :latest
+./scripts/build-push.sh --version=1.0      # Build + push as :1.0 and :latest
+./scripts/build-push.sh --no-push          # Build only, no push
+./openaudio.sh push                        # Shortcut for build-push.sh
+```
+
+**DockerHub Images** (davidamacey/openaudio-*):
+
+| Image | Dockerfile | Used by |
+|-------|------------|---------|
+| `openaudio-backend` | `backend/Dockerfile` | backend, cpu-worker, beat, flower |
+| `openaudio-torch` | `backend/Dockerfile.torch` | celery-torch-worker |
+| `openaudio-sam` | `backend/Dockerfile.sam` | celery-sam-worker |
+| `openaudio-enhance` | `backend/Dockerfile.enhance` | celery-enhance-worker |
+| `openaudio-frontend` | `frontend/Dockerfile.prod` | frontend |
+
+**Version pinning**: Set `IMAGE_TAG=1.0` in `.env` to pin a release (default: `latest`).
 
 ## Architecture
 

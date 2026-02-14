@@ -1,6 +1,5 @@
 <script lang="ts">
   import type {
-    SpeakerData,
     AudioEvent,
     VadSegmentData,
     EmotionSegmentData,
@@ -8,7 +7,6 @@
   import { playbackStore } from "$lib/stores/playback.svelte";
 
   interface Props {
-    fileSpeakers: SpeakerData[];
     fileEvents: AudioEvent[];
     fileVad: VadSegmentData[];
     fileEmotions: EmotionSegmentData[];
@@ -18,7 +16,6 @@
   }
 
   let {
-    fileSpeakers,
     fileEvents,
     fileVad,
     fileEmotions,
@@ -43,38 +40,12 @@
 
   const ROW_HEIGHT = 20;
 
-  interface FlatSpeakerSegment {
-    start: number;
-    end: number;
-    color: string;
-    label: string;
-    speakerId: string;
-  }
-
-  let flatSpeakerSegments = $derived.by(() => {
-    const segments: FlatSpeakerSegment[] = [];
-    for (const speaker of fileSpeakers) {
-      for (const seg of speaker.segments) {
-        segments.push({
-          start: seg.start,
-          end: seg.end,
-          color: speaker.color,
-          label: speaker.label,
-          speakerId: speaker.speakerId,
-        });
-      }
-    }
-    return segments.sort((a, b) => a.start - b.start);
-  });
-
-  let hasSpeakers = $derived(flatSpeakerSegments.length > 0);
   let hasEvents = $derived(fileEvents.length > 0);
   let hasVad = $derived(fileVad.length > 0);
   let hasEmotions = $derived(fileEmotions.length > 0);
 
   let visibleRowCount = $derived(
-    (hasSpeakers ? 1 : 0) +
-      (hasEvents ? 1 : 0) +
+    (hasEvents ? 1 : 0) +
       (hasVad ? 1 : 0) +
       (hasEmotions ? 1 : 0),
   );
@@ -106,14 +77,6 @@
   >
     <!-- Labels column -->
     <div class="flex w-[192px] min-w-[192px] flex-col">
-      {#if hasSpeakers}
-        <div
-          class="flex items-center px-2 text-[10px] font-medium uppercase tracking-wider text-gray-500"
-          style:height="{ROW_HEIGHT}px"
-        >
-          Speakers
-        </div>
-      {/if}
       {#if hasEvents}
         <div
           class="flex items-center px-2 text-[10px] font-medium uppercase tracking-wider text-gray-500"
@@ -143,33 +106,9 @@
     <!-- Segments area -->
     <div class="relative min-w-0 flex-1 overflow-hidden">
       <div class="relative" style:width="{totalWidth}px" style:height="{visibleRowCount * ROW_HEIGHT}px">
-        <!-- Speaker segments -->
-        {#if hasSpeakers}
-          {@const rowTop = 0}
-          {#each flatSpeakerSegments as seg (seg.speakerId + '-' + seg.start)}
-            <button
-              class="absolute flex cursor-pointer items-center overflow-hidden rounded-sm border-0 px-0.5"
-              style:left="{segmentLeft(seg.start)}px"
-              style:width="{segmentWidth(seg.start, seg.end)}px"
-              style:top="{rowTop}px"
-              style:height="{ROW_HEIGHT - 2}px"
-              style:background-color="{seg.color}"
-              style:opacity="0.65"
-              title="{seg.label}: {seg.start.toFixed(1)}s - {seg.end.toFixed(1)}s"
-              onclick={() => seekTo(seg.start)}
-            >
-              {#if segmentWidth(seg.start, seg.end) > 30}
-                <span class="truncate text-[9px] font-medium leading-none text-white">
-                  {seg.label}
-                </span>
-              {/if}
-            </button>
-          {/each}
-        {/if}
-
         <!-- Event segments -->
         {#if hasEvents}
-          {@const rowTop = (hasSpeakers ? 1 : 0) * ROW_HEIGHT}
+          {@const rowTop = 0}
           {#each fileEvents as evt (evt.id)}
             <button
               class="absolute flex cursor-pointer items-center overflow-hidden rounded-sm border-0 px-0.5"
@@ -193,7 +132,7 @@
 
         <!-- Emotion segments -->
         {#if hasEmotions}
-          {@const rowTop = ((hasSpeakers ? 1 : 0) + (hasEvents ? 1 : 0)) * ROW_HEIGHT}
+          {@const rowTop = (hasEvents ? 1 : 0) * ROW_HEIGHT}
           {#each fileEmotions as emo (emo.id)}
             <button
               class="absolute flex cursor-pointer items-center overflow-hidden rounded-sm border-0 px-0.5"
@@ -217,7 +156,7 @@
 
         <!-- VAD segments -->
         {#if hasVad}
-          {@const rowTop = ((hasSpeakers ? 1 : 0) + (hasEvents ? 1 : 0) + (hasEmotions ? 1 : 0)) * ROW_HEIGHT}
+          {@const rowTop = ((hasEvents ? 1 : 0) + (hasEmotions ? 1 : 0)) * ROW_HEIGHT}
           {#each fileVad as vad (vad.id)}
             <button
               class="absolute flex cursor-pointer items-center overflow-hidden rounded-sm border-0"

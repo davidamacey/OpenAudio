@@ -60,7 +60,7 @@ function createSeparationsStore() {
   function setMode(taskId: string, mode: "extracted" | "residual") {
     const track = tracks.get(taskId);
     if (track) {
-      track.activeMode = mode;
+      tracks.set(taskId, { ...track, activeMode: mode });
       tracks = new Map(tracks);
     }
   }
@@ -68,7 +68,7 @@ function createSeparationsStore() {
   function toggleMute(taskId: string) {
     const track = tracks.get(taskId);
     if (track) {
-      track.muted = !track.muted;
+      tracks.set(taskId, { ...track, muted: !track.muted });
       tracks = new Map(tracks);
     }
   }
@@ -76,7 +76,7 @@ function createSeparationsStore() {
   function toggleSolo(taskId: string) {
     const track = tracks.get(taskId);
     if (track) {
-      track.solo = !track.solo;
+      tracks.set(taskId, { ...track, solo: !track.solo });
       tracks = new Map(tracks);
     }
   }
@@ -84,7 +84,10 @@ function createSeparationsStore() {
   function setVolume(taskId: string, volume: number) {
     const track = tracks.get(taskId);
     if (track) {
-      track.volume = Math.max(0, Math.min(1, volume));
+      tracks.set(taskId, {
+        ...track,
+        volume: Math.max(0, Math.min(1, volume)),
+      });
       tracks = new Map(tracks);
     }
   }
@@ -92,7 +95,7 @@ function createSeparationsStore() {
   function setReady(taskId: string, ready: boolean) {
     const track = tracks.get(taskId);
     if (track) {
-      track.isReady = ready;
+      tracks.set(taskId, { ...track, isReady: ready });
       tracks = new Map(tracks);
     }
   }

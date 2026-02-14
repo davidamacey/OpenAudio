@@ -368,10 +368,20 @@ async def remove_file_from_collection(
     return CollectionResponse.model_validate(collection)
 
 
+class AlignmentEntry(BaseModel):
+    """A single track alignment entry."""
+
+    file_id: str
+    offset: float = 0
+    gain: float = 1.0
+    muted: bool = False
+    solo: bool = False
+
+
 class AlignmentUpdateRequest(BaseModel):
     """Request body for updating track alignments."""
 
-    alignments: list[dict]
+    alignments: list[AlignmentEntry]
 
 
 @router.put("/{collection_id}/alignments", response_model=CollectionWithFiles)
@@ -394,16 +404,16 @@ async def update_alignments(
             detail=f"Collection {collection_id} not found",
         )
 
-    # Normalize alignment keys to snake_case before storing
+    # Normalize alignment entries to dicts for storage
     normalized = []
     for a in request.alignments:
         normalized.append(
             {
-                "file_id": a.get("file_id") or a.get("fileId", ""),
-                "offset": a.get("offset", 0),
-                "gain": a.get("gain", 1),
-                "muted": a.get("muted", False),
-                "solo": a.get("solo", False),
+                "file_id": a.file_id,
+                "offset": a.offset,
+                "gain": a.gain,
+                "muted": a.muted,
+                "solo": a.solo,
             }
         )
 

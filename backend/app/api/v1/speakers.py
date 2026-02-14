@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.constants import TaskStatus
+from app.core.utils import escape_like
 from app.db.session import get_db
 from app.schemas.speaker import (
     SpeakerMatchResponse,
@@ -46,7 +47,7 @@ async def list_speakers(
         query = query.filter(Speaker.collection_id == collection_id)
 
     if search:
-        query = query.filter(Speaker.name.ilike(f"%{search}%"))
+        query = query.filter(Speaker.name.ilike(f"%{escape_like(search)}%"))
 
     query = query.order_by(Speaker.created_at.desc())
     speakers = query.offset(skip).limit(limit).all()
@@ -304,34 +305,38 @@ async def get_speaker_appearances(
             detail=f"Speaker {speaker_id} not found",
         )
 
-    # Get all segments for this speaker
-    segments = db.query(SpeakerSegment).filter(SpeakerSegment.speaker_id == speaker_id).all()
+    # Single JOIN query for segments with file names
+    rows = (
+        db.query(
+            SpeakerSegment.file_id,
+            AudioFile.name,
+            SpeakerSegment.start_time,
+            SpeakerSegment.end_time,
+        )
+        .join(AudioFile, SpeakerSegment.file_id == AudioFile.id)
+        .filter(SpeakerSegment.speaker_id == speaker_id)
+        .order_by(SpeakerSegment.file_id, SpeakerSegment.start_time)
+        .all()
+    )
 
     # Group by file
     file_segments: dict[str, dict] = {}
-    for seg in segments:
-        file_id = str(seg.file_id)
-        if file_id not in file_segments:
-            file_segments[file_id] = {
-                "file_id": file_id,
+    for file_id_val, file_name, start_time, end_time in rows:
+        fid = str(file_id_val)
+        if fid not in file_segments:
+            file_segments[fid] = {
+                "file_id": fid,
+                "file_name": file_name or "Unknown",
                 "segments": [],
                 "total_duration": 0,
             }
-        file_segments[file_id]["segments"].append(
+        file_segments[fid]["segments"].append(
             {
-                "start": seg.start_time,
-                "end": seg.end_time,
+                "start": start_time,
+                "end": end_time,
             }
         )
-        file_segments[file_id]["total_duration"] += seg.end_time - seg.start_time
-
-    # Get file names
-    file_ids = list(file_segments.keys())
-    files = db.query(AudioFile).filter(AudioFile.id.in_(file_ids)).all()
-    file_names = {str(f.id): f.name for f in files}
-
-    for file_id, data in file_segments.items():
-        data["file_name"] = file_names.get(file_id, "Unknown")
+        file_segments[fid]["total_duration"] += end_time - start_time
 
     return {
         "speaker_id": str(speaker_id),

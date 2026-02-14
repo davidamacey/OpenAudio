@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.constants import TaskStatus
+from app.core.url_validation import validate_url
 from app.db.session import get_db
 
 router = APIRouter()
@@ -21,7 +22,11 @@ def verify_api_key(x_api_key: str | None = Header(None)) -> str:
     Verify the API key for plugin access.
     """
     if not settings.PLUGIN_API_KEY:
-        # If no API key is configured, allow all requests (development mode)
+        if settings.ENVIRONMENT == "production":
+            raise HTTPException(
+                status_code=status.HTTP_501_NOT_IMPLEMENTED,
+                detail="Plugin API key not configured. Set PLUGIN_API_KEY in production.",
+            )
         return "development"
 
     if not x_api_key or x_api_key != settings.PLUGIN_API_KEY:
@@ -47,6 +52,11 @@ async def plugin_diarize(
     Accepts an audio URL, downloads the file, runs diarization,
     and optionally posts results to a callback URL.
     """
+    try:
+        validate_url(audio_url)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
     from app.db.models.task import Task
 
     # Create task record
@@ -98,6 +108,11 @@ async def plugin_detect_events(
     Accepts an audio URL, downloads the file, runs event detection,
     and optionally posts results to a callback URL.
     """
+    try:
+        validate_url(audio_url)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
     from app.db.models.task import Task
 
     # Create task record
@@ -138,7 +153,7 @@ async def plugin_detect_events(
 async def plugin_separate(
     audio_url: str,
     callback_url: str | None = None,
-    model: str = "demucs",
+    model: str = "sam_audio",
     stems: list[str] | None = None,
     text_prompt: str | None = None,
     api_key: str = Depends(verify_api_key),
@@ -150,6 +165,11 @@ async def plugin_separate(
     Accepts an audio URL, downloads the file, runs separation,
     and optionally posts results to a callback URL.
     """
+    try:
+        validate_url(audio_url)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
     from app.db.models.task import Task
 
     # Create task record
@@ -201,6 +221,11 @@ async def plugin_enhance(
     Accepts an audio URL, downloads the file, runs enhancement,
     and optionally posts results to a callback URL.
     """
+    try:
+        validate_url(audio_url)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
     from app.db.models.task import Task
 
     # Create task record
@@ -282,6 +307,11 @@ async def test_webhook(
     Sends a test payload to verify the callback endpoint is working.
     """
     import httpx
+
+    try:
+        validate_url(callback_url)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
     test_payload = {
         "event": "test",

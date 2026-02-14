@@ -6,6 +6,24 @@
 # Usage: source ./scripts/common.sh
 
 #######################
+# CONSTANTS
+#######################
+
+# DockerHub image names (used by build-push.sh, setup, and compose files)
+# shellcheck disable=SC2034
+DOCKERHUB_IMAGES=(
+    "davidamacey/openaudio-backend"
+    "davidamacey/openaudio-torch"
+    "davidamacey/openaudio-sam"
+    "davidamacey/openaudio-enhance"
+    "davidamacey/openaudio-frontend"
+)
+
+# GitHub raw URL base for downloading files in standalone mode
+# shellcheck disable=SC2034
+GITHUB_RAW_BASE="https://raw.githubusercontent.com/davidamacey/OpenAudio/main"
+
+#######################
 # COLOR DEFINITIONS
 #######################
 

@@ -116,8 +116,8 @@
         },
         {
           name: "YAMNet",
-          desc: "Audio event classification (TF)",
-          url: "https://github.com/tensorflow/models/tree/master/research/audioset/yamnet",
+          desc: "Audio event classification (PyTorch)",
+          url: "https://github.com/w-hc/torch_audioset",
         },
         {
           name: "BEATs",
@@ -145,9 +145,9 @@
           url: "https://github.com/Rikorose/DeepFilterNet",
         },
         {
-          name: "Essentia",
+          name: "librosa",
           desc: "Audio analysis (BPM, key, loudness)",
-          url: "https://github.com/MTG/essentia",
+          url: "https://github.com/librosa/librosa",
         },
       ],
     },
@@ -298,7 +298,7 @@
     <!-- Version -->
     <div class="text-center pt-4 border-t border-gray-700">
       <p class="text-xs text-gray-500 italic">
-        OpenAudio v1.0.0
+        OpenAudio v0.1.0
       </p>
     </div>
   </div>

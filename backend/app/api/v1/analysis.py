@@ -102,21 +102,47 @@ async def run_full_analysis(
     """
     Run full analysis pipeline on all files in a collection.
 
-    This queues:
-    - VAD (Voice Activity Detection)
-    - Speaker Diarization
-    - Event Detection (YAMNet + BEATs + AST)
-    - Emotion Detection
+    Reads user settings to determine which tasks are enabled and what
+    parameters to use. Query params override settings for diarization
+    speaker counts.
+
+    Pipeline structure:
+    - Speech pipeline (chain): VAD → Diarization → Emotion Detection
+      VAD always runs (CPU-only, fast, required by downstream tasks).
+      Diarization/emotion steps are conditional on settings.
+    - Event detection: runs the user-selected model only, if enabled.
     """
+    import uuid
+
+    from celery import chain, group
+
     from app.db.models.collection import Collection
     from app.db.models.task import Task
+    from app.services.settings_service import SettingsService
     from workers.cpu_tasks import detect_voice_activity
-    from workers.gpu_tasks import (
-        detect_emotions,
-        detect_events_ast,
-        detect_events_beats,
-        detect_sound_events,
-        diarize_audio,
+
+    # Load user settings
+    svc = SettingsService(db)
+    app_settings = svc.get_settings()
+    am = app_settings.analysis_models
+
+    # Check that at least one analysis type beyond VAD is enabled
+    diarization_enabled = am.diarization.enabled
+    event_detection_enabled = am.event_detection.enabled
+    emotion_enabled = am.emotion_detection.enabled
+
+    if not diarization_enabled and not event_detection_enabled and not emotion_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No analysis types are enabled. Enable at least one in Settings.",
+        )
+
+    # Resolve diarization speaker counts: query params override settings
+    effective_min_speakers = (
+        min_speakers if min_speakers is not None else am.diarization.min_speakers
+    )
+    effective_max_speakers = (
+        max_speakers if max_speakers is not None else am.diarization.max_speakers
     )
 
     # Verify collection exists
@@ -134,104 +160,162 @@ async def run_full_analysis(
         )
 
     task_ids = []
+    pipeline_configs = []
 
-    # Queue analysis for each file
+    # Phase 1: Create all task records and pre-generate Celery task IDs
     for audio_file in collection.files:
         file_id_str = str(audio_file.id)
+        config: dict = {"file_id": file_id_str}
 
-        # 1. VAD (CPU queue - fastest)
+        # 1. VAD task record (always runs)
+        vad_celery_id = str(uuid.uuid4())
         vad_task = Task(
             file_id=audio_file.id,
             task_type="vad",
             status=TaskStatus.PENDING,
+            parameters={"threshold": am.vad.threshold},
         )
+        vad_task.celery_task_id = vad_celery_id
         db.add(vad_task)
         db.flush()
-
-        celery_vad = detect_voice_activity.delay(file_id_str, str(vad_task.id))
-        vad_task.celery_task_id = celery_vad.id
         task_ids.append(str(vad_task.id))
+        config["vad_task_id"] = str(vad_task.id)
+        config["vad_celery_id"] = vad_celery_id
 
-        # 2. Event Detection (GPU queue)
-        event_task = Task(
-            file_id=audio_file.id,
-            task_type="event_detection",
-            status=TaskStatus.PENDING,
-            parameters={"model": "yamnet"},
-        )
-        db.add(event_task)
-        db.flush()
+        # 2. Diarization task record (if enabled)
+        if diarization_enabled:
+            diarize_celery_id = str(uuid.uuid4())
+            diarize_task = Task(
+                file_id=audio_file.id,
+                task_type="diarization",
+                status=TaskStatus.PENDING,
+                parameters={
+                    "min_speakers": effective_min_speakers,
+                    "max_speakers": effective_max_speakers,
+                    "extract_embeddings": True,
+                },
+            )
+            diarize_task.celery_task_id = diarize_celery_id
+            db.add(diarize_task)
+            db.flush()
+            task_ids.append(str(diarize_task.id))
+            config["diarize_task_id"] = str(diarize_task.id)
+            config["diarize_celery_id"] = diarize_celery_id
 
-        celery_events = detect_sound_events.delay(file_id_str, str(event_task.id))
-        event_task.celery_task_id = celery_events.id
-        task_ids.append(str(event_task.id))
+        # 3. Emotion Detection task record (if enabled)
+        if emotion_enabled:
+            emotion_celery_id = str(uuid.uuid4())
+            emotion_task = Task(
+                file_id=audio_file.id,
+                task_type="emotion_detection",
+                status=TaskStatus.PENDING,
+                parameters={"use_diarization": am.emotion_detection.use_diarization},
+            )
+            emotion_task.celery_task_id = emotion_celery_id
+            db.add(emotion_task)
+            db.flush()
+            task_ids.append(str(emotion_task.id))
+            config["emotion_task_id"] = str(emotion_task.id)
+            config["emotion_celery_id"] = emotion_celery_id
 
-        # 2b. BEATs Event Detection (GPU queue)
-        beats_event_task = Task(
-            file_id=audio_file.id,
-            task_type="event_detection",
-            status=TaskStatus.PENDING,
-            parameters={"model": "beats"},
-        )
-        db.add(beats_event_task)
-        db.flush()
+        # 4. Event Detection task record (if enabled, only the selected model)
+        if event_detection_enabled:
+            event_celery_id = str(uuid.uuid4())
+            event_model = am.event_detection.model  # "yamnet", "beats", or "ast"
+            event_task = Task(
+                file_id=audio_file.id,
+                task_type="event_detection",
+                status=TaskStatus.PENDING,
+                parameters={
+                    "model": event_model,
+                    "confidence_threshold": am.event_detection.confidence_threshold,
+                },
+            )
+            event_task.celery_task_id = event_celery_id
+            db.add(event_task)
+            db.flush()
+            task_ids.append(str(event_task.id))
+            config["event_model"] = event_model
+            config["event_task_id"] = str(event_task.id)
+            config["event_celery_id"] = event_celery_id
 
-        celery_beats = detect_events_beats.delay(file_id_str, str(beats_event_task.id))
-        beats_event_task.celery_task_id = celery_beats.id
-        task_ids.append(str(beats_event_task.id))
+        pipeline_configs.append(config)
 
-        # 2c. AST Event Detection (GPU queue)
-        ast_event_task = Task(
-            file_id=audio_file.id,
-            task_type="event_detection",
-            status=TaskStatus.PENDING,
-            parameters={"model": "ast"},
-        )
-        db.add(ast_event_task)
-        db.flush()
-
-        celery_ast = detect_events_ast.delay(file_id_str, str(ast_event_task.id))
-        ast_event_task.celery_task_id = celery_ast.id
-        task_ids.append(str(ast_event_task.id))
-
-        # 3. Diarization (GPU queue)
-        diarize_task = Task(
-            file_id=audio_file.id,
-            task_type="diarization",
-            status=TaskStatus.PENDING,
-            parameters={
-                "min_speakers": min_speakers,
-                "max_speakers": max_speakers,
-                "extract_embeddings": True,
-            },
-        )
-        db.add(diarize_task)
-        db.flush()
-
-        celery_diarize = diarize_audio.delay(
-            file_id_str,
-            str(diarize_task.id),
-            min_speakers=min_speakers,
-            max_speakers=max_speakers,
-            extract_embeddings=True,
-        )
-        diarize_task.celery_task_id = celery_diarize.id
-        task_ids.append(str(diarize_task.id))
-
-        # 4. Emotion Detection (GPU queue)
-        emotion_task = Task(
-            file_id=audio_file.id,
-            task_type="emotion_detection",
-            status=TaskStatus.PENDING,
-        )
-        db.add(emotion_task)
-        db.flush()
-
-        celery_emotion = detect_emotions.delay(file_id_str, str(emotion_task.id))
-        emotion_task.celery_task_id = celery_emotion.id
-        task_ids.append(str(emotion_task.id))
-
+    # Commit all task records before dispatching to workers
     db.commit()
+
+    # Resolve event detection task function by model name
+    _event_task_map = {}
+    if event_detection_enabled:
+        from workers.gpu_tasks import (
+            detect_events_ast,
+            detect_events_beats,
+            detect_sound_events,
+        )
+
+        _event_task_map = {
+            "yamnet": detect_sound_events,
+            "beats": detect_events_beats,
+            "ast": detect_events_ast,
+        }
+
+    # Import speech pipeline tasks as needed
+    if diarization_enabled:
+        from workers.gpu_tasks import diarize_audio
+    if emotion_enabled:
+        from workers.gpu_tasks import detect_emotions
+
+    # Phase 2: Dispatch pipelines for each file
+    for config in pipeline_configs:
+        # Speech pipeline: VAD → (optional) Diarization → (optional) Emotion
+        # Uses chain() to ensure sequential execution. Each task checks its
+        # prerequisites in the DB and skips gracefully if upstream found
+        # no speech/speakers. Using .si() (immutable signatures) because
+        # each task receives explicit arguments, not previous results.
+        speech_steps = [
+            detect_voice_activity.si(
+                config["file_id"],
+                config["vad_task_id"],
+                threshold=am.vad.threshold,
+            ).set(task_id=config["vad_celery_id"]),
+        ]
+
+        if diarization_enabled:
+            speech_steps.append(
+                diarize_audio.si(
+                    config["file_id"],
+                    config["diarize_task_id"],
+                    min_speakers=effective_min_speakers,
+                    max_speakers=effective_max_speakers,
+                    extract_embeddings=True,
+                ).set(task_id=config["diarize_celery_id"]),
+            )
+
+        if emotion_enabled:
+            speech_steps.append(
+                detect_emotions.si(
+                    config["file_id"],
+                    config["emotion_task_id"],
+                    use_diarization=am.emotion_detection.use_diarization,
+                ).set(task_id=config["emotion_celery_id"]),
+            )
+
+        speech_pipeline = chain(*speech_steps)
+
+        # Event detection: dispatch the user-selected model if enabled
+        if event_detection_enabled:
+            event_model = config["event_model"]
+            event_fn = _event_task_map[event_model]
+            event_sig = event_fn.si(
+                config["file_id"],
+                config["event_task_id"],
+                confidence_threshold=am.event_detection.confidence_threshold,
+            ).set(task_id=config["event_celery_id"])
+
+            # Launch speech pipeline and event detection concurrently
+            group(speech_pipeline, event_sig).apply_async()
+        else:
+            speech_pipeline.apply_async()
 
     return {
         "message": f"Analysis started for {len(collection.files)} files",
@@ -444,10 +528,11 @@ async def separate_sources(
         task_type="separation",
         status=TaskStatus.PENDING,
         parameters={
-            "model": request.model,
             "text_prompt": request.text_prompt,
             "start_time": request.start_time,
             "end_time": request.end_time,
+            "model_size": request.model_size,
+            "chunk_duration": request.chunk_duration,
         },
     )
     db.add(task)
@@ -461,6 +546,8 @@ async def separate_sources(
         str(file_id),
         str(task.id),
         text_prompt=request.text_prompt or "",
+        model_size=request.model_size,
+        chunk_duration=request.chunk_duration,
         start_time=request.start_time,
         end_time=request.end_time,
     )
@@ -1091,7 +1178,6 @@ async def semantic_search(
             task_type="separation",
             status=TaskStatus.PENDING,
             parameters={
-                "model": "sam_audio",
                 "text_prompt": query,
             },
         )

@@ -6,7 +6,7 @@ Represents a voice activity detection segment in audio files.
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Column, Float, ForeignKey, String
+from sqlalchemy import Boolean, Column, Float, ForeignKey, Index, String
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, relationship
 
@@ -31,6 +31,7 @@ class VadSegment(Base):
     """
 
     __tablename__ = "vad_segments"
+    __table_args__ = (Index("ix_vad_segment_file_speech", "file_id", "is_speech"),)
 
     # Timing
     start_time = Column(Float, nullable=False, index=True)

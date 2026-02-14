@@ -1,8 +1,19 @@
 <script lang="ts">
   import { Edit2, Trash2, GitMerge, MoreVertical, Play, ChevronDown, ChevronRight, FileAudio, Link } from "lucide-svelte";
   import SpeakerBadge from "./SpeakerBadge.svelte";
+  import SpeakerLabelEditor from "$components/timeline/SpeakerLabelEditor.svelte";
   import { formatDuration } from "$lib/utils/time";
   import { playbackStore } from "$lib/stores/playback.svelte";
+
+  // Svelte action to portal an element to document.body (escapes all overflow containers)
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return {
+      destroy() {
+        node.remove();
+      },
+    };
+  }
   import type { SpeakerData, AudioFile } from "$lib/types/collection";
   import type { Speaker } from "$lib/types/speaker";
   import { SPEAKER_COLORS } from "$lib/types/speaker";
@@ -13,6 +24,7 @@
     selectedSpeakerId?: string | null;
     onselect?: (speakerId: string) => void;
     onedit?: (speakerId: string) => void;
+    onrename?: (speakerId: string, newName: string) => void;
     onmerge?: (speakerId: string) => void;
     onmergegroup?: (speakerIds: string[]) => void;
     ondelete?: (speakerId: string) => void;
@@ -24,6 +36,7 @@
     selectedSpeakerId = null,
     onselect,
     onedit,
+    onrename,
     onmerge,
     onmergegroup,
     ondelete,
@@ -31,6 +44,8 @@
 
   let openMenuId = $state<string | null>(null);
   let expandedSpeakerId = $state<string | null>(null);
+  let menuButtonEls = $state<Map<string, HTMLButtonElement>>(new Map());
+  let menuPosition = $state({ top: 0, left: 0 });
 
   // Group speakers by clusterId when available
   interface ClusterGroup {
@@ -102,8 +117,16 @@
     });
   }
 
-  function toggleMenu(speakerId: string) {
-    openMenuId = openMenuId === speakerId ? null : speakerId;
+  function toggleMenu(speakerId: string, buttonEl?: HTMLButtonElement) {
+    if (openMenuId === speakerId) {
+      openMenuId = null;
+    } else {
+      if (buttonEl) {
+        const rect = buttonEl.getBoundingClientRect();
+        menuPosition = { top: rect.bottom + 4, left: rect.right - 160 };
+      }
+      openMenuId = speakerId;
+    }
   }
 
   function handleEdit(speakerId: string) {
@@ -183,7 +206,29 @@
                 {/if}
               </div>
 
-              <SpeakerBadge speaker={getSpeaker(speaker)} size="md" />
+              <!-- Speaker color dot + inline editable name -->
+              <div
+                class="inline-flex items-center px-2 rounded-full h-8 text-sm gap-2"
+                style="background-color: {speaker.color}20; color: {speaker.color}"
+              >
+                <span
+                  class="rounded-full w-3 h-3 flex-shrink-0"
+                  style="background-color: {speaker.color}"
+                ></span>
+                {#if onrename}
+                  <!-- svelte-ignore a11y_click_events_have_key_events -->
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <span onclick={(e) => e.stopPropagation()}>
+                    <SpeakerLabelEditor
+                      speakerId={speaker.speakerId}
+                      currentLabel={speaker.label}
+                      onsave={onrename}
+                    />
+                  </span>
+                {:else}
+                  <span class="font-medium truncate max-w-24">{speaker.label}</span>
+                {/if}
+              </div>
 
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-3 text-xs text-gray-400">
@@ -203,55 +248,18 @@
                 {/if}
               </div>
 
-              <div class="relative">
+              <div>
                 <button
                   type="button"
                   class="p-1.5 rounded opacity-0 group-hover:opacity-100 hover:bg-gray-600 text-gray-400 hover:text-white transition-all"
                   onclick={(e) => {
                     e.stopPropagation();
-                    toggleMenu(speaker.speakerId);
+                    toggleMenu(speaker.speakerId, e.currentTarget as HTMLButtonElement);
                   }}
                   aria-label="Speaker options"
                 >
                   <MoreVertical class="w-4 h-4" />
                 </button>
-
-                {#if openMenuId === speaker.speakerId}
-                  <div
-                    class="absolute right-0 top-full mt-1 w-40 py-1 bg-gray-800 border border-gray-700 rounded-lg shadow-xl z-20"
-                  >
-                    {#if onedit}
-                      <button
-                        type="button"
-                        class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
-                        onclick={() => handleEdit(speaker.speakerId)}
-                      >
-                        <Edit2 class="w-4 h-4" />
-                        Rename
-                      </button>
-                    {/if}
-                    {#if onmerge}
-                      <button
-                        type="button"
-                        class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
-                        onclick={() => handleMerge(speaker.speakerId)}
-                      >
-                        <GitMerge class="w-4 h-4" />
-                        Merge with...
-                      </button>
-                    {/if}
-                    {#if ondelete}
-                      <button
-                        type="button"
-                        class="flex items-center gap-2 w-full px-3 py-2 text-sm text-red-400 hover:bg-gray-700 hover:text-red-300"
-                        onclick={() => handleDelete(speaker.speakerId)}
-                      >
-                        <Trash2 class="w-4 h-4" />
-                        Delete
-                      </button>
-                    {/if}
-                  </div>
-                {/if}
               </div>
             </div>
 
@@ -308,8 +316,29 @@
           {/if}
         </div>
 
-        <!-- Speaker Badge -->
-        <SpeakerBadge speaker={getSpeaker(speaker)} size="md" />
+        <!-- Speaker color dot + inline editable name -->
+        <div
+          class="inline-flex items-center px-2 rounded-full h-8 text-sm gap-2"
+          style="background-color: {speaker.color}20; color: {speaker.color}"
+        >
+          <span
+            class="rounded-full w-3 h-3 flex-shrink-0"
+            style="background-color: {speaker.color}"
+          ></span>
+          {#if onrename}
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <span onclick={(e) => e.stopPropagation()}>
+              <SpeakerLabelEditor
+                speakerId={speaker.speakerId}
+                currentLabel={speaker.label}
+                onsave={onrename}
+              />
+            </span>
+          {:else}
+            <span class="font-medium truncate max-w-24">{speaker.label}</span>
+          {/if}
+        </div>
 
         <!-- Stats -->
         <div class="flex-1 min-w-0">
@@ -331,57 +360,18 @@
         </div>
 
         <!-- Actions Menu -->
-        <div class="relative">
+        <div>
           <button
             type="button"
             class="p-1.5 rounded opacity-0 group-hover:opacity-100 hover:bg-gray-600 text-gray-400 hover:text-white transition-all"
             onclick={(e) => {
               e.stopPropagation();
-              toggleMenu(speaker.speakerId);
+              toggleMenu(speaker.speakerId, e.currentTarget as HTMLButtonElement);
             }}
             aria-label="Speaker options"
           >
             <MoreVertical class="w-4 h-4" />
           </button>
-
-          {#if openMenuId === speaker.speakerId}
-            <div
-              class="absolute right-0 top-full mt-1 w-40 py-1 bg-gray-800 border border-gray-700 rounded-lg shadow-xl z-20"
-            >
-              {#if onedit}
-                <button
-                  type="button"
-                  class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
-                  onclick={() => handleEdit(speaker.speakerId)}
-                >
-                  <Edit2 class="w-4 h-4" />
-                  Rename
-                </button>
-              {/if}
-
-              {#if onmerge}
-                <button
-                  type="button"
-                  class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
-                  onclick={() => handleMerge(speaker.speakerId)}
-                >
-                  <GitMerge class="w-4 h-4" />
-                  Merge with...
-                </button>
-              {/if}
-
-              {#if ondelete}
-                <button
-                  type="button"
-                  class="flex items-center gap-2 w-full px-3 py-2 text-sm text-red-400 hover:bg-gray-700 hover:text-red-300"
-                  onclick={() => handleDelete(speaker.speakerId)}
-                >
-                  <Trash2 class="w-4 h-4" />
-                  Delete
-                </button>
-              {/if}
-            </div>
-          {/if}
         </div>
       </div>
 
@@ -415,5 +405,45 @@
     </div>
   {/if}
 </div>
+
+<!-- Speaker action menu portalled to document.body to escape overflow clipping -->
+{#if openMenuId}
+  <div
+    use:portal
+    class="fixed w-40 py-1 bg-gray-800 border border-gray-700 rounded-lg shadow-xl"
+    style="top: {menuPosition.top}px; left: {menuPosition.left}px; z-index: 9999"
+  >
+    {#if onedit}
+      <button
+        type="button"
+        class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
+        onclick={() => handleEdit(openMenuId!)}
+      >
+        <Edit2 class="w-4 h-4" />
+        Rename
+      </button>
+    {/if}
+    {#if onmerge}
+      <button
+        type="button"
+        class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
+        onclick={() => handleMerge(openMenuId!)}
+      >
+        <GitMerge class="w-4 h-4" />
+        Merge with...
+      </button>
+    {/if}
+    {#if ondelete}
+      <button
+        type="button"
+        class="flex items-center gap-2 w-full px-3 py-2 text-sm text-red-400 hover:bg-gray-700 hover:text-red-300"
+        onclick={() => handleDelete(openMenuId!)}
+      >
+        <Trash2 class="w-4 h-4" />
+        Delete
+      </button>
+    {/if}
+  </div>
+{/if}
 
 <svelte:window onclick={() => (openMenuId = null)} />

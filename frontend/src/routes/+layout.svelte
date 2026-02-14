@@ -21,10 +21,10 @@
       {@render children()}
     </main>
 
-    <footer class="border-t border-gray-800 py-6">
+    <footer class="flex-shrink-0 border-t border-gray-800 py-2">
       <div class="container mx-auto px-4">
-        <div class="flex items-center justify-between text-sm text-gray-500">
-          <p>OpenAudio - Multi-track Audio Analysis Platform</p>
+        <div class="flex items-center justify-between text-xs text-gray-500">
+          <p>&copy; 2026 OpenAudio. All rights reserved.</p>
           <p>Built with SvelteKit + FastAPI</p>
         </div>
       </div>

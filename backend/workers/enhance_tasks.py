@@ -7,41 +7,22 @@ Runs in a dedicated container with the DeepFilterNet Rust binary.
 
 import logging
 import os
-from datetime import datetime
 
 from celery import shared_task
 
 from app.core.config import settings
 from app.core.constants import TaskStatus
+from workers.utils import update_task_status
 
 logger = logging.getLogger(__name__)
 
+# Validate DeepFilterNet availability at import time (logged, not fatal)
+try:
+    import df  # noqa: F401
 
-def update_task_status(
-    task_id: str,
-    status: str,
-    progress: float = 0,
-    result: dict | None = None,
-    error: str | None = None,
-):
-    """Update task status in database."""
-    from app.db.models.task import Task
-    from app.db.session import SessionManager
-
-    with SessionManager() as db:
-        task = db.query(Task).filter(Task.id == task_id).first()
-        if task:
-            task.status = status
-            task.progress = progress
-            if result:
-                task.result = result
-            if error:
-                task.error = error
-            if status == TaskStatus.PROCESSING and not task.started_at:
-                task.started_at = datetime.utcnow()
-            if status in [TaskStatus.COMPLETED, TaskStatus.FAILED]:
-                task.completed_at = datetime.utcnow()
-            db.commit()
+    logger.info("DeepFilterNet package available")
+except ImportError:
+    logger.error("DeepFilterNet package NOT installed — enhance tasks will fail")
 
 
 @shared_task(bind=True, queue="enhance")
@@ -73,6 +54,8 @@ def enhance_audio(
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
 
+    temp_path = os.path.join(settings.UPLOAD_DIR, f"enhance_{file_id}.tmp")
+    output_path = os.path.join(settings.OUTPUT_DIR, f"{task_id}_enhanced.wav")
     try:
         with SessionManager() as db:
             # Get audio file
@@ -81,8 +64,6 @@ def enhance_audio(
                 raise ValueError(f"Audio file {file_id} not found")
 
             # Download file
-            temp_path = os.path.join(settings.UPLOAD_DIR, f"enhance_{file_id}.tmp")
-            output_path = os.path.join(settings.OUTPUT_DIR, f"{task_id}_enhanced.wav")
             os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
             os.makedirs(settings.OUTPUT_DIR, exist_ok=True)
 
@@ -118,12 +99,6 @@ def enhance_audio(
                 minio_path,
             )
 
-            # Cleanup
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
-            if os.path.exists(output_path):
-                os.remove(output_path)
-
             result = {
                 "file_id": str(file_id),
                 "output_path": minio_path,
@@ -137,3 +112,8 @@ def enhance_audio(
         logger.error(f"Enhancement failed: {e}")
         update_task_status(task_id, TaskStatus.FAILED, error=str(e))
         raise
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+        if os.path.exists(output_path):
+            os.remove(output_path)

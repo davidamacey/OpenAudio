@@ -151,7 +151,7 @@
       // Replace the video file with the extracted audio
       preview.originalSize = preview.file.size;
       preview.file = new File([result.blob], result.filename, {
-        type: "audio/mpeg",
+        type: result.mimeType,
       });
       preview.extractionMessage = `Extracted (${formatFileSize(result.originalSize)} -> ${formatFileSize(result.extractedSize)})`;
       preview.progress = 0;

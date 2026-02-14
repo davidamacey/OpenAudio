@@ -43,7 +43,7 @@ celery_app.conf.update(
     task_reject_on_worker_lost=True,
     # Worker settings
     worker_prefetch_multiplier=settings.CELERY_WORKER_PREFETCH_MULTIPLIER,
-    worker_concurrency=1,  # GPU tasks should run one at a time
+    worker_concurrency=int(os.environ.get("CELERY_WORKER_CONCURRENCY", "1")),
     # Result backend
     result_expires=settings.TASK_RESULT_EXPIRES,
     result_extended=True,
@@ -61,6 +61,7 @@ celery_app.conf.update(
         "workers.gpu_tasks.detect_events_ast": {"queue": "gpu"},
         "workers.gpu_tasks.detect_emotions": {"queue": "gpu"},
         # CPU-intensive tasks
+        "workers.gpu_tasks.detect_sound_events": {"queue": "cpu"},
         "workers.cpu_tasks.detect_voice_activity": {"queue": "cpu"},
         "workers.cpu_tasks.align_audio": {"queue": "cpu"},
         "workers.cpu_tasks.extract_audio_features": {"queue": "cpu"},
@@ -123,6 +124,9 @@ celery_app.conf.update(
         "*": {
             "max_retries": settings.TASK_MAX_RETRIES,
             "default_retry_delay": settings.TASK_RETRY_DELAY,
+            "retry_backoff": True,
+            "retry_backoff_max": 600,
+            "retry_jitter": True,
         }
     },
     # Beat scheduler (if needed for periodic tasks)
@@ -132,7 +136,7 @@ celery_app.conf.update(
         # Clean up temporary files every hour
         "cleanup-temp-files": {
             "task": "workers.utility_tasks.cleanup_temp_files",
-            "schedule": 3600.0,  # Every hour
+            "schedule": 900.0,  # Every 15 minutes
         },
     },
 )

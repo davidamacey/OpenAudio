@@ -6,7 +6,7 @@ Represents a time segment where a speaker is talking.
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Column, Float, ForeignKey
+from sqlalchemy import Boolean, Column, Float, ForeignKey, Index
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, relationship
 
@@ -33,6 +33,7 @@ class SpeakerSegment(Base):
     """
 
     __tablename__ = "speaker_segments"
+    __table_args__ = (Index("ix_speaker_segment_file_start", "file_id", "start_time"),)
 
     # Timing
     start_time = Column(Float, nullable=False, index=True)

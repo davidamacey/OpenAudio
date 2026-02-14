@@ -158,7 +158,7 @@ class TestSettingsSchemas:
         assert hasattr(s, "emotion_detection")
         assert hasattr(s, "vad")
         assert s.emotion_detection.enabled is False
-        assert s.vad.enabled is False
+        assert s.vad.threshold == 0.5
 
     def test_app_settings_full_structure(self):
         from app.schemas.settings import AppSettings
@@ -668,7 +668,6 @@ class TestSettingsService:
     def test_settings_map_has_vad_keys(self):
         from app.services.settings_service import _SETTINGS_MAP
 
-        assert "vad.enabled" in _SETTINGS_MAP
         assert "vad.threshold" in _SETTINGS_MAP
 
 

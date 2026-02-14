@@ -6,5 +6,9 @@
 # Pin numpy<2.0: deepfilterlib (Rust binary) is compiled against numpy 1.x ABI
 numpy>=1.26.0,<2.0
 
+# PyTorch backend (required by deepfilternet's internal LibTorch/torchaudio usage)
+torch>=2.5.0,<3.0
+torchaudio>=2.5.0,<3.0
+
 # Audio enhancement (includes deepfilterlib Rust binary)
 deepfilternet>=0.5.6

@@ -191,6 +191,71 @@ export async function exportMultiRegion(
   });
 }
 
+/**
+ * Export a time region from a separation result.
+ * Backend: GET /export/separation-region?task_id=...&mode=...&start_time=...&end_time=...
+ * Returns a direct download (StreamingResponse).
+ */
+export function exportSeparationRegion(
+  taskId: string,
+  mode: string,
+  startTime: number,
+  endTime: number,
+  filename: string,
+  options?: {
+    format?: ExportFormat;
+    sampleRate?: number;
+  },
+): void {
+  const baseUrl = import.meta.env.VITE_API_URL || "/api/v1";
+  const params = new URLSearchParams();
+  params.set("task_id", taskId);
+  params.set("mode", mode);
+  params.set("start_time", String(startTime));
+  params.set("end_time", String(endTime));
+  if (options?.format) params.set("format", options.format);
+  if (options?.sampleRate)
+    params.set("sample_rate", String(options.sampleRate));
+
+  const url = `${baseUrl}/export/separation-region?${params.toString()}`;
+  const token = localStorage.getItem("auth_token");
+
+  const doDownload = (response: Response) => {
+    if (!response.ok) {
+      response
+        .json()
+        .then((body) => {
+          console.error(
+            "Separation export failed:",
+            body.detail || response.status,
+          );
+        })
+        .catch(() => {
+          console.error("Separation export failed:", response.status);
+        });
+      return;
+    }
+    response.blob().then((blob) => {
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+    });
+  };
+
+  if (token) {
+    fetch(url, { headers: { Authorization: `Bearer ${token}` } }).then(
+      doDownload,
+    );
+  } else {
+    fetch(url).then(doDownload);
+  }
+}
+
 export function getDefaultExportOptions(
   format: ExportFormat,
 ): Partial<{ sampleRate: number; bitDepth: number; bitrate: number }> {

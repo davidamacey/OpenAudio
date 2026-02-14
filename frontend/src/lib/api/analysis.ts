@@ -95,8 +95,13 @@ export async function startEventDetection(
  * Start VAD for a single file.
  * Backend: POST /analysis/vad/{file_id}
  */
-export async function startVad(fileId: string): Promise<AnalysisTaskResponse> {
-  return post<AnalysisTaskResponse>(`/analysis/vad/${fileId}`, {});
+export async function startVad(
+  fileId: string,
+  opts?: { threshold?: number },
+): Promise<AnalysisTaskResponse> {
+  return post<AnalysisTaskResponse>(`/analysis/vad/${fileId}`, {
+    threshold: opts?.threshold ?? 0.5,
+  });
 }
 
 /**
@@ -105,9 +110,10 @@ export async function startVad(fileId: string): Promise<AnalysisTaskResponse> {
  */
 export async function startEmotionDetection(
   fileId: string,
+  opts?: { useDiarization?: boolean },
 ): Promise<AnalysisTaskResponse> {
   return post<AnalysisTaskResponse>(`/analysis/detect-emotions/${fileId}`, {
-    use_diarization: true,
+    use_diarization: opts?.useDiarization ?? true,
   });
 }
 
@@ -117,16 +123,20 @@ export async function startEmotionDetection(
  */
 export async function startSeparation(
   fileId: string,
-  model: "sam_audio",
   textPrompt?: string,
-  startTime?: number,
-  endTime?: number,
+  opts?: {
+    startTime?: number;
+    endTime?: number;
+    modelSize?: string;
+    chunkDuration?: number;
+  },
 ): Promise<AnalysisTaskResponse> {
   return post<AnalysisTaskResponse>(`/analysis/separate/${fileId}`, {
-    model,
     text_prompt: textPrompt,
-    start_time: startTime ?? null,
-    end_time: endTime ?? null,
+    start_time: opts?.startTime ?? null,
+    end_time: opts?.endTime ?? null,
+    model_size: opts?.modelSize ?? "base",
+    chunk_duration: opts?.chunkDuration ?? 25,
   });
 }
 
@@ -159,6 +169,10 @@ export async function startCollectionAnalysis(
   fileIds: string[],
   analysisType: "diarization" | "events" | "vad" | "emotion",
   options?: AnalysisOptions,
+  overrides?: {
+    vadThreshold?: number;
+    emotionUseDiarization?: boolean;
+  },
 ): Promise<{ taskCount: number; errors: string[] }> {
   const errors: string[] = [];
   let taskCount = 0;
@@ -173,10 +187,12 @@ export async function startCollectionAnalysis(
           await startEventDetection(fileId, options);
           break;
         case "vad":
-          await startVad(fileId);
+          await startVad(fileId, { threshold: overrides?.vadThreshold });
           break;
         case "emotion":
-          await startEmotionDetection(fileId);
+          await startEmotionDetection(fileId, {
+            useDiarization: overrides?.emotionUseDiarization,
+          });
           break;
       }
       taskCount++;

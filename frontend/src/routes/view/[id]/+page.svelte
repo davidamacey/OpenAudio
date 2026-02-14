@@ -9,6 +9,13 @@
     Wand2,
     Play,
     FileAudio,
+    ChevronDown,
+    ChevronRight,
+    ChevronsLeft,
+    ChevronsRight,
+    Activity,
+    Heart,
+    Mic,
   } from "lucide-svelte";
   import { formatDuration as formatTime } from "$lib/utils/time";
   import MultiTrackEditor from "$components/waveform/MultiTrackEditor.svelte";
@@ -28,6 +35,7 @@
   import { playbackStore } from "$lib/stores/playback.svelte";
   import { separationsStore } from "$lib/stores/separations.svelte";
   import { enhancementsStore } from "$lib/stores/enhancements.svelte";
+  import { settingsStore } from "$lib/stores/settings.svelte";
   import {
     uploadFileToCollection,
     updateTrackAlignments,
@@ -45,9 +53,12 @@
     startVad,
     startEmotionDetection,
   } from "$lib/api/analysis";
+  import { exportSeparationRegion } from "$lib/api/export";
   import { getSpeakerColor } from "$lib/types/speaker";
-  import { post } from "$lib/api/client";
+  import { post, put, del } from "$lib/api/client";
   import { toast } from "$components/common/Toast.svelte";
+  import { tasksStore } from "$lib/stores/tasks.svelte";
+  import { TaskStatus } from "$lib/types/task";
   import type { Collection, TrackAlignment } from "$lib/types/collection";
   import type { ViewPageData } from "./+page";
 
@@ -70,6 +81,11 @@
   });
 
   let activePanel = $state<"speakers" | "events" | "analysis" | null>("analysis");
+  let sidePanelOpen = $state(
+    typeof localStorage !== "undefined"
+      ? localStorage.getItem("sidePanelOpen") !== "false"
+      : true,
+  );
   let uploadModalOpen = $state(false);
   let exportDialogOpen = $state(false);
   let pixelsPerSecond = $state(100);
@@ -100,6 +116,10 @@
     if (collection.files.length > 1 && hasAnyAnalysis) {
       timelineStore.collapseAll(["vad", "speakers", "events", "emotion"]);
     }
+  });
+
+  $effect(() => {
+    localStorage.setItem("sidePanelOpen", String(sidePanelOpen));
   });
 
   // Search results
@@ -174,6 +194,28 @@
         err instanceof Error ? err.message : "Unknown error",
       );
     }
+  }
+
+  function handleSeparationExportRegion(
+    taskId: string,
+    mode: string,
+    start: number,
+    end: number,
+  ) {
+    const track = separationTracks.find((t) => t.result.taskId === taskId);
+    if (!track) {
+      toast.error("Export failed", "Separation track not found");
+      return;
+    }
+
+    const promptSlug = (track.result.textPrompt || "separation")
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .substring(0, 30);
+    const filename = `${promptSlug}_${mode}_${start.toFixed(1)}s-${end.toFixed(1)}s.wav`;
+
+    exportSeparationRegion(taskId, mode, start, end, filename);
+    toast.success("Exporting region", filename);
   }
 
   const separationTracks = $derived(
@@ -285,6 +327,32 @@
     await refreshCollection();
   }
 
+  // Restore persisted collapse state, default Events group collapsed
+  const COLLAPSE_STORAGE_KEY = "openaudio:sidebar-collapsed";
+  function loadCollapsedSections(): Set<string> {
+    try {
+      const stored = localStorage.getItem(COLLAPSE_STORAGE_KEY);
+      if (stored) return new Set(JSON.parse(stored));
+    } catch { /* ignore */ }
+    // Default: Events group collapsed
+    return new Set(["_events_group"]);
+  }
+
+  let collapsedEventSections = $state<Set<string>>(loadCollapsedSections());
+
+  function toggleEventSection(key: string) {
+    const next = new Set(collapsedEventSections);
+    if (next.has(key)) {
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    collapsedEventSections = next;
+    try {
+      localStorage.setItem(COLLAPSE_STORAGE_KEY, JSON.stringify([...next]));
+    } catch { /* ignore */ }
+  }
+
   let separationPromptOpen = $state(false);
   let separationPromptFileId = $state<string>("");
   let separationPromptText = $state("");
@@ -293,8 +361,16 @@
     switch (action) {
       case "enhance":
         try {
-          await startEnhancement(fileId, 0.5);
+          const response = await startEnhancement(fileId, 0.5);
           toast.success("Enhancement started", "Processing audio...");
+          tasksStore.startPolling(response.task_id, async (task) => {
+            if (task.status === TaskStatus.COMPLETED) {
+              await refreshEnhancementResults();
+              toast.success("Enhancement complete", "Enhanced audio track added");
+            } else if (task.status === TaskStatus.FAILED) {
+              toast.error("Enhancement failed", task.error?.message || "Unknown error");
+            }
+          });
         } catch (err) {
           toast.error(
             "Enhancement failed",
@@ -310,10 +386,20 @@
       case "analyze":
         try {
           await Promise.all([
-            startDiarization(fileId),
-            startEventDetection(fileId),
-            startVad(fileId),
-            startEmotionDetection(fileId),
+            startDiarization(fileId, {
+              minSpeakers: settingsStore.analysisModels.diarization.minSpeakers,
+              maxSpeakers: settingsStore.analysisModels.diarization.maxSpeakers,
+            }),
+            startEventDetection(fileId, {
+              model: settingsStore.analysisModels.eventDetection.model,
+              minConfidence: settingsStore.analysisModels.eventDetection.confidenceThreshold,
+            }),
+            startVad(fileId, {
+              threshold: settingsStore.analysisModels.vad.threshold,
+            }),
+            startEmotionDetection(fileId, {
+              useDiarization: settingsStore.analysisModels.emotionDetection.useDiarization,
+            }),
           ]);
           toast.success("Analysis started", "Running full analysis on file...");
         } catch (err) {
@@ -334,8 +420,11 @@
     try {
       await startSeparation(
         separationPromptFileId,
-        "sam_audio",
         separationPromptText || undefined,
+        {
+          modelSize: settingsStore.analysisModels.separation.samModelSize,
+          chunkDuration: settingsStore.analysisModels.separation.chunkDuration,
+        },
       );
       toast.success("Separation started", "Processing audio...");
     } catch (err) {
@@ -499,6 +588,32 @@
     await refreshSeparationResults();
     await refreshEnhancementResults();
   }
+
+  async function handleSpeakerRename(speakerId: string, newName: string) {
+    try {
+      await put(`/speakers/${speakerId}`, { name: newName });
+      await refreshCollection();
+      toast.success("Speaker renamed");
+    } catch (err) {
+      toast.error(
+        "Failed to rename speaker",
+        err instanceof Error ? err.message : "Unknown error",
+      );
+    }
+  }
+
+  async function handleSpeakerDelete(speakerId: string) {
+    try {
+      await del(`/speakers/${speakerId}`);
+      await refreshCollection();
+      toast.success("Speaker deleted");
+    } catch (err) {
+      toast.error(
+        "Failed to delete speaker",
+        err instanceof Error ? err.message : "Unknown error",
+      );
+    }
+  }
 </script>
 
 <svelte:head>
@@ -579,35 +694,6 @@
               <!-- Analysis Timeline -->
               {#if hasAnyAnalysis}
                 <div class="border-t border-gray-800">
-                  <div
-                    class="flex items-center justify-between px-4 py-1.5 bg-gray-800/30 sticky left-0"
-                  >
-                    <span class="text-xs font-medium text-gray-400 uppercase"
-                      >Analysis Results</span
-                    >
-                    <div class="flex items-center gap-2">
-                      <button
-                        type="button"
-                        class="text-xs text-gray-500 hover:text-gray-300 transition-colors"
-                        onclick={() => timelineStore.expandAll()}
-                      >
-                        Expand All
-                      </button>
-                      <button
-                        type="button"
-                        class="text-xs text-gray-500 hover:text-gray-300 transition-colors"
-                        onclick={() =>
-                          timelineStore.collapseAll([
-                            "vad",
-                            "speakers",
-                            "events",
-                            "emotion",
-                          ])}
-                      >
-                        Collapse All
-                      </button>
-                    </div>
-                  </div>
                   <UnifiedTimeline
                     speakers={collection.speakers}
                     events={collection.events}
@@ -637,6 +723,7 @@
                       {pixelsPerSecond}
                       offsetSeconds={fileAlignment?.offset ?? 0}
                       onremove={() => handleRemoveSeparation(track.result.taskId)}
+                      onexportregion={handleSeparationExportRegion}
                     />
                   {/each}
                 </div>
@@ -676,7 +763,6 @@
             filename: f.originalFilename || f.filename,
           }))}
           defaultFileId={collection.files[0]?.id}
-          onsearch={handleSearch}
         />
 
         <!-- Search Results -->
@@ -787,8 +873,25 @@
       {/if}
     </div>
 
+    <!-- Panel Toggle -->
+    <button
+      type="button"
+      class="flex-shrink-0 w-5 flex items-center justify-center border-l border-gray-800 bg-gray-900/30 hover:bg-gray-800 text-gray-500 hover:text-white transition-colors"
+      onclick={() => (sidePanelOpen = !sidePanelOpen)}
+      title={sidePanelOpen ? "Collapse panel" : "Expand panel"}
+    >
+      {#if sidePanelOpen}
+        <ChevronsRight class="w-3.5 h-3.5" />
+      {:else}
+        <ChevronsLeft class="w-3.5 h-3.5" />
+      {/if}
+    </button>
+
     <!-- Side Panel -->
-    <div class="w-96 border-l border-gray-800 flex flex-col bg-gray-900/50">
+    <div
+      class="flex-shrink-0 border-l border-gray-800 flex flex-col bg-gray-900/50 transition-[width] duration-200 overflow-hidden
+             {sidePanelOpen ? 'w-96' : 'w-0 border-l-0'}"
+    >
       <!-- Panel Tabs -->
       <div class="flex border-b border-gray-800">
         <button
@@ -832,7 +935,11 @@
       <div class="flex-1 overflow-y-auto p-4">
         {#if activePanel === "speakers"}
           {#if hasSpeakers}
-            <SpeakerList speakers={collection.speakers} />
+            <SpeakerList
+              speakers={collection.speakers}
+              onrename={handleSpeakerRename}
+              ondelete={handleSpeakerDelete}
+            />
           {:else}
             <div class="text-center py-8 text-gray-500">
               <Users class="w-8 h-8 mx-auto mb-2 opacity-50" />
@@ -841,7 +948,7 @@
             </div>
           {/if}
         {:else if activePanel === "events"}
-          {#if hasEvents}
+          {#if hasEvents || hasVadData || hasEmotionData || hasSpeakers}
             {@const modelMap = collection.events.reduce((acc: Map<string, typeof collection.events>, e: (typeof collection.events)[0]) => {
               const model = e.model || "unknown";
               if (!acc.has(model)) acc.set(model, []);
@@ -849,43 +956,306 @@
               return acc;
             }, new Map())}
             {@const modelNames: Record<string, string> = { yamnet: "YAMNet", beats: "BEATs", ast: "AST" }}
-            <div class="space-y-4">
-              <p class="text-xs text-gray-500">{collection.events.length} events detected</p>
-              {#each [...modelMap.entries()] as [model, modelEvents]}
+            {@const totalEventCount = collection.events.length}
+            {@const allSpeakerSegments = collection.speakers.flatMap(s => s.segments.map(seg => ({ ...seg, speakerLabel: s.label, speakerColor: s.color })))}
+            {@const totalSpeechCount = (collection.vadSegments?.length ?? 0) + allSpeakerSegments.length + (collection.emotionSegments?.length ?? 0)}
+            <div class="space-y-3">
+
+              <!-- ═══════════════════════════════════════ -->
+              <!-- SPEECH GROUP HEADER                     -->
+              <!-- ═══════════════════════════════════════ -->
+              {#if hasSpeakers || hasVadData || hasEmotionData}
                 <div>
-                  <p class="text-[10px] font-medium text-gray-500 uppercase tracking-wider mb-2">
-                    {modelNames[model] || model}
-                    <span class="text-gray-600 normal-case">({modelEvents.length})</span>
-                  </p>
-                  <div class="space-y-1">
-                    {#each [...modelEvents].sort((a, b) => a.start - b.start) as event (event.id)}
-                      <button
-                        type="button"
-                        class="w-full flex items-center gap-3 p-2.5 bg-gray-800/50 hover:bg-gray-800 rounded-lg text-left transition-colors group"
-                        onclick={() => playbackStore.seek(event.start)}
-                        title="{event.label} — {modelNames[model] || model}"
-                      >
-                        <Play class="w-3.5 h-3.5 text-gray-500 group-hover:text-amber-400 flex-shrink-0 transition-colors" />
-                        <div class="flex-1 min-w-0">
-                          <p class="text-sm font-medium text-white truncate">{event.label}</p>
-                          <div class="flex items-center gap-2 text-xs text-gray-400">
-                            <span class="font-mono">{formatTime(event.start)} - {formatTime(event.end)}</span>
-                            {#if event.confidence < 1}
-                              <span class="text-gray-500">{Math.round(event.confidence * 100)}%</span>
-                            {/if}
-                          </div>
+                  <button
+                    type="button"
+                    class="w-full flex items-center gap-2 px-3 py-2 hover:bg-gray-800/30 rounded-lg transition-colors"
+                    onclick={() => toggleEventSection('_speech_group')}
+                  >
+                    <span class="text-gray-400">
+                      {#if collapsedEventSections.has('_speech_group')}
+                        <ChevronRight class="w-4 h-4" />
+                      {:else}
+                        <ChevronDown class="w-4 h-4" />
+                      {/if}
+                    </span>
+                    <Mic class="w-4 h-4 text-blue-400" />
+                    <span class="text-sm font-semibold text-gray-200">Speech</span>
+                    <span class="text-xs text-gray-500 ml-1">({totalSpeechCount})</span>
+                  </button>
+
+                  {#if !collapsedEventSections.has('_speech_group')}
+                    <div class="space-y-2 ml-3 mt-1">
+
+                      <!-- Pyannote / Speaker Diarization subsection -->
+                      {#if hasSpeakers}
+
+                        <div class="rounded-lg bg-gray-800/30">
+                          <button
+                            type="button"
+                            class="w-full flex items-center gap-2 px-3 py-2 hover:bg-gray-800/50 rounded-lg transition-colors"
+                            onclick={() => toggleEventSection('pyannote')}
+                          >
+                            <span class="text-gray-500">
+                              {#if collapsedEventSections.has('pyannote')}
+                                <ChevronRight class="w-3.5 h-3.5" />
+                              {:else}
+                                <ChevronDown class="w-3.5 h-3.5" />
+                              {/if}
+                            </span>
+                            <Users class="w-3.5 h-3.5 text-blue-400" />
+                            <span class="text-xs font-medium text-gray-300">
+                              Pyannote
+                            </span>
+                            <span class="text-[10px] text-gray-600 ml-auto">
+                              {collection.speakers.length} speakers / {allSpeakerSegments.length} segs
+                            </span>
+                          </button>
+
+                          {#if !collapsedEventSections.has('pyannote')}
+                            <div class="space-y-1 px-2 pb-2">
+                              {#each [...allSpeakerSegments].sort((a, b) => a.start - b.start) as seg (seg.id)}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-3 p-2 bg-blue-500/5 hover:bg-blue-500/10 rounded-lg text-left transition-colors group"
+                                  onclick={() => playbackStore.seek(seg.start)}
+                                >
+                                  <Play class="w-3 h-3 text-blue-600 group-hover:text-blue-400 flex-shrink-0 transition-colors" />
+                                  <div class="flex items-center gap-1.5 flex-shrink-0">
+                                    <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: {seg.speakerColor}"></span>
+                                    <span class="text-xs font-medium truncate max-w-20" style="color: {seg.speakerColor}">
+                                      {seg.speakerLabel}
+                                    </span>
+                                  </div>
+                                  <span class="text-xs font-mono text-gray-400 flex-1">
+                                    {formatTime(seg.start)} - {formatTime(seg.end)}
+                                  </span>
+                                  <span class="text-[10px] text-gray-600">
+                                    {formatTime(seg.end - seg.start)}
+                                  </span>
+                                </button>
+                              {/each}
+                            </div>
+                          {/if}
                         </div>
-                      </button>
-                    {/each}
-                  </div>
+                      {/if}
+
+                      <!-- Voice Activity Detection subsection -->
+                      {#if hasVadData}
+                        {@const allVad = collection.vadSegments ?? []}
+                        {@const speechSegs = allVad.filter(v => v.isSpeech)}
+                        {@const silenceSegs = allVad.filter(v => !v.isSpeech)}
+                        <div class="rounded-lg bg-gray-800/30">
+                          <button
+                            type="button"
+                            class="w-full flex items-center gap-2 px-3 py-2 hover:bg-gray-800/50 rounded-lg transition-colors"
+                            onclick={() => toggleEventSection('vad')}
+                          >
+                            <span class="text-gray-500">
+                              {#if collapsedEventSections.has('vad')}
+                                <ChevronRight class="w-3.5 h-3.5" />
+                              {:else}
+                                <ChevronDown class="w-3.5 h-3.5" />
+                              {/if}
+                            </span>
+                            <Activity class="w-3.5 h-3.5 text-green-400" />
+                            <span class="text-xs font-medium text-gray-300">
+                              VAD
+                            </span>
+                            <span class="text-[10px] text-gray-600 ml-auto">
+                              {speechSegs.length} speech / {silenceSegs.length} silence
+                            </span>
+                          </button>
+
+                          {#if !collapsedEventSections.has('vad')}
+                            <div class="space-y-1 px-2 pb-2">
+                              {#each [...allVad].sort((a, b) => a.startTime - b.startTime) as seg (seg.id)}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-3 p-2 rounded-lg text-left transition-colors group
+                                         {seg.isSpeech ? 'bg-green-500/5 hover:bg-green-500/10' : 'bg-gray-800/50 hover:bg-gray-800'}"
+                                  onclick={() => playbackStore.seek(seg.startTime)}
+                                >
+                                  <Play class="w-3 h-3 flex-shrink-0 transition-colors
+                                               {seg.isSpeech ? 'text-green-600 group-hover:text-green-400' : 'text-gray-600 group-hover:text-gray-400'}" />
+                                  <div class="flex-1 min-w-0">
+                                    <div class="flex items-center gap-2">
+                                      <span class="text-xs font-medium {seg.isSpeech ? 'text-green-300' : 'text-gray-500'}">
+                                        {seg.isSpeech ? "Speech" : "Silence"}
+                                      </span>
+                                      <span class="text-xs font-mono text-gray-400">
+                                        {formatTime(seg.startTime)} - {formatTime(seg.endTime)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <span class="text-[10px] text-gray-600">
+                                    {formatTime(seg.endTime - seg.startTime)}
+                                  </span>
+                                </button>
+                              {/each}
+                            </div>
+                          {/if}
+                        </div>
+                      {/if}
+
+                      <!-- Emotion Detection subsection -->
+                      {#if hasEmotionData}
+                        {@const allEmotion = collection.emotionSegments ?? []}
+                        {@const emotionCounts = allEmotion.reduce((acc, e) => {
+                          acc.set(e.emotion, (acc.get(e.emotion) ?? 0) + 1);
+                          return acc;
+                        }, new Map())}
+                        <div class="rounded-lg bg-gray-800/30">
+                          <button
+                            type="button"
+                            class="w-full flex items-center gap-2 px-3 py-2 hover:bg-gray-800/50 rounded-lg transition-colors"
+                            onclick={() => toggleEventSection('emotion')}
+                          >
+                            <span class="text-gray-500">
+                              {#if collapsedEventSections.has('emotion')}
+                                <ChevronRight class="w-3.5 h-3.5" />
+                              {:else}
+                                <ChevronDown class="w-3.5 h-3.5" />
+                              {/if}
+                            </span>
+                            <Heart class="w-3.5 h-3.5 text-pink-400" />
+                            <span class="text-xs font-medium text-gray-300">
+                              Emotion
+                            </span>
+                            <span class="text-[10px] text-gray-600 ml-auto">
+                              {allEmotion.length} segments
+                            </span>
+                          </button>
+
+                          {#if !collapsedEventSections.has('emotion')}
+                            <!-- Emotion summary chips -->
+                            <div class="flex flex-wrap gap-1 px-3 pb-1.5">
+                              {#each [...emotionCounts.entries()].sort((a, b) => b[1] - a[1]) as [emotion, count]}
+                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 bg-pink-500/10 rounded text-[10px] text-pink-300">
+                                  {emotion} <span class="text-pink-500">{count}</span>
+                                </span>
+                              {/each}
+                            </div>
+                            <div class="space-y-1 px-2 pb-2">
+                              {#each [...allEmotion].sort((a, b) => a.startTime - b.startTime) as seg (seg.id)}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-3 p-2 bg-pink-500/5 hover:bg-pink-500/10 rounded-lg text-left transition-colors group"
+                                  onclick={() => playbackStore.seek(seg.startTime)}
+                                >
+                                  <Play class="w-3 h-3 text-pink-600 group-hover:text-pink-400 flex-shrink-0 transition-colors" />
+                                  <div class="flex-1 min-w-0">
+                                    <div class="flex items-center gap-2">
+                                      <span class="text-xs font-medium text-pink-300 capitalize">
+                                        {seg.emotion}
+                                      </span>
+                                      <span class="text-xs font-mono text-gray-400">
+                                        {formatTime(seg.startTime)} - {formatTime(seg.endTime)}
+                                      </span>
+                                      {#if seg.confidence < 1}
+                                        <span class="text-[10px] text-gray-500">
+                                          {Math.round(seg.confidence * 100)}%
+                                        </span>
+                                      {/if}
+                                    </div>
+                                  </div>
+                                  <span class="text-[10px] text-gray-600">
+                                    {formatTime(seg.endTime - seg.startTime)}
+                                  </span>
+                                </button>
+                              {/each}
+                            </div>
+                          {/if}
+                        </div>
+                      {/if}
+
+                    </div>
+                  {/if}
                 </div>
-              {/each}
+              {/if}
+
+              <!-- ═══════════════════════════════════════ -->
+              <!-- EVENTS GROUP HEADER                     -->
+              <!-- ═══════════════════════════════════════ -->
+              {#if hasEvents}
+                <div>
+                  <button
+                    type="button"
+                    class="w-full flex items-center gap-2 px-3 py-2 hover:bg-gray-800/30 rounded-lg transition-colors"
+                    onclick={() => toggleEventSection('_events_group')}
+                  >
+                    <span class="text-gray-400">
+                      {#if collapsedEventSections.has('_events_group')}
+                        <ChevronRight class="w-4 h-4" />
+                      {:else}
+                        <ChevronDown class="w-4 h-4" />
+                      {/if}
+                    </span>
+                    <Calendar class="w-4 h-4 text-amber-400" />
+                    <span class="text-sm font-semibold text-gray-200">Events</span>
+                    <span class="text-xs text-gray-500 ml-1">({totalEventCount})</span>
+                  </button>
+
+                  {#if !collapsedEventSections.has('_events_group')}
+                    <div class="space-y-2 ml-3 mt-1">
+                      {#each [...modelMap.entries()] as [model, modelEvents]}
+                        <div class="rounded-lg bg-gray-800/30">
+                          <button
+                            type="button"
+                            class="w-full flex items-center gap-2 px-3 py-2 hover:bg-gray-800/50 rounded-lg transition-colors"
+                            onclick={() => toggleEventSection(model)}
+                          >
+                            <span class="text-gray-500">
+                              {#if collapsedEventSections.has(model)}
+                                <ChevronRight class="w-3.5 h-3.5" />
+                              {:else}
+                                <ChevronDown class="w-3.5 h-3.5" />
+                              {/if}
+                            </span>
+                            <Calendar class="w-3.5 h-3.5 text-amber-400" />
+                            <span class="text-xs font-medium text-gray-300">
+                              {modelNames[model] || model}
+                            </span>
+                            <span class="text-[10px] text-gray-600 ml-auto">
+                              {modelEvents.length}
+                            </span>
+                          </button>
+
+                          {#if !collapsedEventSections.has(model)}
+                            <div class="space-y-1 px-2 pb-2">
+                              {#each [...modelEvents].sort((a, b) => a.start - b.start) as event (event.id)}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-3 p-2.5 bg-gray-800/50 hover:bg-gray-800 rounded-lg text-left transition-colors group"
+                                  onclick={() => playbackStore.seek(event.start)}
+                                  title="{event.label} — {modelNames[model] || model}"
+                                >
+                                  <Play class="w-3.5 h-3.5 text-gray-500 group-hover:text-amber-400 flex-shrink-0 transition-colors" />
+                                  <div class="flex-1 min-w-0">
+                                    <p class="text-sm font-medium text-white truncate">{event.label}</p>
+                                    <div class="flex items-center gap-2 text-xs text-gray-400">
+                                      <span class="font-mono">{formatTime(event.start)} - {formatTime(event.end)}</span>
+                                      {#if event.confidence < 1}
+                                        <span class="text-gray-500">{Math.round(event.confidence * 100)}%</span>
+                                      {/if}
+                                    </div>
+                                  </div>
+                                </button>
+                              {/each}
+                            </div>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              {/if}
+
             </div>
           {:else}
             <div class="text-center py-8 text-gray-500">
               <Calendar class="w-8 h-8 mx-auto mb-2 opacity-50" />
-              <p class="text-sm">No events detected</p>
-              <p class="text-xs mt-1">Run analysis to detect events</p>
+              <p class="text-sm">No analysis data</p>
+              <p class="text-xs mt-1">Run analysis to detect events and speech</p>
             </div>
           {/if}
         {:else if activePanel === "analysis"}

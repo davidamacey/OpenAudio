@@ -47,7 +47,6 @@ class EventDetectionResponse(BaseModel):
 class SeparationRequest(BaseModel):
     """Schema for source separation request."""
 
-    model: str = Field("sam_audio", description="Model to use: sam_audio")
     text_prompt: str | None = Field(None, description="Text prompt for SAM Audio separation")
     start_time: float | None = Field(
         None, ge=0, description="Start time in seconds for region-scoped separation"
@@ -55,6 +54,8 @@ class SeparationRequest(BaseModel):
     end_time: float | None = Field(
         None, gt=0, description="End time in seconds for region-scoped separation"
     )
+    model_size: str = Field("base", description="SAM Audio model size: small, base, large")
+    chunk_duration: int = Field(25, ge=5, le=120, description="Chunk duration in seconds")
 
 
 class SeparationResponse(BaseModel):

@@ -20,7 +20,6 @@ export interface ApiEmotionDetectionSettings {
 }
 
 export interface ApiVadSettings {
-  enabled: boolean;
   threshold: number;
 }
 

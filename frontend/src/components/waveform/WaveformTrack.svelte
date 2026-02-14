@@ -1,29 +1,26 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import WaveSurfer from "wavesurfer.js";
-  import RegionsPlugin from "wavesurfer.js/dist/plugins/regions";
+
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return { destroy() { node.remove(); } };
+  }
   import {
     Volume2,
     VolumeX,
     Headphones,
-    ChevronDown,
-    ChevronRight,
     MoreHorizontal,
     Wand2,
     Sparkles,
     Scissors as SplitIcon,
     Download,
   } from "lucide-svelte";
-  import TrackAnalysisPanel from "./TrackAnalysisPanel.svelte";
   import { playbackStore } from "$lib/stores/playback.svelte";
   import { selectionStore } from "$lib/stores/selection.svelte";
   import type {
     AudioFile,
     TrackAlignment,
-    SpeakerData,
-    AudioEvent,
-    VadSegmentData,
-    EmotionSegmentData,
   } from "$lib/types/collection";
   import { getFileStreamUrl } from "$lib/api/files";
 
@@ -34,43 +31,10 @@
     height?: number;
     pixelsPerSecond?: number;
     isPrimaryTrack?: boolean;
-    expanded?: boolean;
     selectedForExport?: boolean;
     onalignmentchange?: (alignment: Partial<TrackAlignment>) => void;
-    onexpandtoggle?: () => void;
     onexportselect?: () => void;
     onactionmenu?: (action: string, fileId: string) => void;
-    fileSpeakers?: SpeakerData[];
-    fileEvents?: AudioEvent[];
-    fileVad?: VadSegmentData[];
-    fileEmotions?: EmotionSegmentData[];
-    speakerSegments?: Array<{
-      id: string;
-      start: number;
-      end: number;
-      speakerLabel: string;
-      color: string;
-    }>;
-    vadSegments?: Array<{
-      id: string;
-      start: number;
-      end: number;
-      isSpeech: boolean;
-    }>;
-    emotionSegments?: Array<{
-      id: string;
-      start: number;
-      end: number;
-      emotion: string;
-      confidence: number;
-    }>;
-    soundEvents?: Array<{
-      id: string;
-      start: number;
-      end: number;
-      label: string;
-      confidence: number;
-    }>;
   }
 
   let {
@@ -80,20 +44,10 @@
     height = 80,
     pixelsPerSecond = 100,
     isPrimaryTrack = false,
-    expanded = false,
     selectedForExport = false,
     onalignmentchange,
-    onexpandtoggle,
     onexportselect,
     onactionmenu,
-    fileSpeakers,
-    fileEvents,
-    fileVad,
-    fileEmotions,
-    speakerSegments,
-    vadSegments,
-    emotionSegments,
-    soundEvents,
   }: Props = $props();
 
   let containerElement: HTMLDivElement;
@@ -102,9 +56,10 @@
   let loadError = $state<string | null>(null);
   let isLoading = $state(true);
   let retryCount = $state(0);
-  let regions: RegionsPlugin | null = $state(null);
   let localVolume = $state(1);
   let actionMenuOpen = $state(false);
+  let menuButtonEl: HTMLButtonElement;
+  let menuPosition = $state({ top: 0, left: 0 });
 
   $effect(() => {
     localVolume = alignment.gain;
@@ -114,18 +69,6 @@
   const isSolo = $derived(alignment.solo);
   const effectiveVolume = $derived(isMuted ? 0 : localVolume);
   const MAX_RETRIES = 3;
-
-  const hasSpeakerData = $derived(
-    (speakerSegments && speakerSegments.length > 0) ||
-      (fileSpeakers && fileSpeakers.length > 0),
-  );
-
-  const hasAnalysisData = $derived(
-    (fileSpeakers && fileSpeakers.length > 0) ||
-      (fileEvents && fileEvents.length > 0) ||
-      (fileVad && fileVad.length > 0) ||
-      (fileEmotions && fileEmotions.length > 0),
-  );
 
   async function loadAudio() {
     if (!wavesurfer) return;
@@ -169,13 +112,11 @@
       barGap: 1,
       barRadius: 2,
       normalize: true,
-      interact: true,
+      interact: false,
       fillParent: false,
       hideScrollbar: true,
       minPxPerSec: pixelsPerSecond,
     });
-
-    regions = wavesurfer.registerPlugin(RegionsPlugin.create());
 
     // Load audio
     loadAudio();
@@ -205,32 +146,47 @@
       }
     });
 
-    wavesurfer.on("seeking", (time) => {
-      playbackStore.seek(time);
-    });
-
-    wavesurfer.on("click", (relativeX) => {
-      const time = relativeX * wavesurfer!.getDuration();
-      playbackStore.seek(time);
-    });
+    // Sync playback state to WaveSurfer. Time updates are batched via
+    // requestAnimationFrame so rapid seek calls (e.g. scrubbing) only
+    // trigger one setTime() per frame for smooth cursor tracking.
+    let rafId: number | null = null;
+    let pendingTime: number | null = null;
 
     const unsubscribe = playbackStore.subscribe((state) => {
       if (!wavesurfer || !isReady) return;
 
       if (state.isPlaying && !wavesurfer.isPlaying()) {
+        // Sync position immediately before starting playback so the
+        // cursor doesn't lag behind the caret after scrubbing.
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        pendingTime = null;
+        wavesurfer.setTime(state.currentTime);
         wavesurfer.play();
       } else if (!state.isPlaying && wavesurfer.isPlaying()) {
         wavesurfer.pause();
       }
 
-      const currentTime = wavesurfer.getCurrentTime();
-      if (Math.abs(currentTime - state.currentTime) > 0.05) {
-        wavesurfer.seekTo(state.currentTime / wavesurfer.getDuration());
+      // Batch seek updates while paused or during playback time sync
+      pendingTime = state.currentTime;
+      if (rafId === null) {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          if (pendingTime !== null && wavesurfer) {
+            const cur = wavesurfer.getCurrentTime();
+            if (Math.abs(cur - pendingTime) > 0.001) {
+              wavesurfer.setTime(pendingTime);
+            }
+          }
+        });
       }
     });
 
     return () => {
       unsubscribe();
+      if (rafId !== null) cancelAnimationFrame(rafId);
     };
   });
 
@@ -247,68 +203,6 @@
   $effect(() => {
     if (wavesurfer && isReady) {
       wavesurfer.zoom(pixelsPerSecond);
-    }
-  });
-
-  // Render speaker regions on waveform with increased opacity
-  $effect(() => {
-    if (regions && isReady && speakerSegments) {
-      // Clear existing speaker regions
-      for (const r of regions.getRegions()) {
-        if (r.id?.startsWith("speaker-")) r.remove();
-      }
-      for (const seg of speakerSegments) {
-        regions.addRegion({
-          id: `speaker-${seg.id}`,
-          start: seg.start,
-          end: seg.end,
-          color: (seg.color || "#3b82f6") + "55",
-          content: seg.speakerLabel,
-          drag: false,
-          resize: false,
-        });
-      }
-    }
-  });
-
-  // Render VAD as background tint
-  $effect(() => {
-    if (regions && isReady && vadSegments) {
-      for (const r of regions.getRegions()) {
-        if (r.id?.startsWith("vad-")) r.remove();
-      }
-      for (const seg of vadSegments) {
-        regions.addRegion({
-          id: `vad-${seg.id}`,
-          start: seg.start,
-          end: seg.end,
-          color: seg.isSpeech
-            ? "rgba(34, 197, 94, 0.08)"
-            : "rgba(107, 114, 128, 0.08)",
-          drag: false,
-          resize: false,
-        });
-      }
-    }
-  });
-
-  // Render event markers
-  $effect(() => {
-    if (regions && isReady && soundEvents) {
-      for (const r of regions.getRegions()) {
-        if (r.id?.startsWith("event-")) r.remove();
-      }
-      for (const evt of soundEvents) {
-        regions.addRegion({
-          id: `event-${evt.id}`,
-          start: evt.start,
-          end: evt.end,
-          color: "rgba(249, 115, 22, 0.20)",
-          content: evt.label,
-          drag: false,
-          resize: false,
-        });
-      }
     }
   });
 
@@ -333,8 +227,7 @@
 </script>
 
 <div
-  class="timeline-track bg-gray-800/30 rounded-lg overflow-hidden border-l-[3px] transition-all duration-150 {playbackStore.isPlaying ? 'ring-1 ring-primary-500/20' : ''}"
-  style="border-left-color: {color}"
+  class="timeline-track bg-gray-800/30 overflow-hidden transition-all duration-150 {playbackStore.isPlaying ? 'ring-1 ring-primary-500/20' : ''}"
 >
   <div class="flex items-center">
     <!-- Track Controls -->
@@ -343,22 +236,6 @@
       style="height: {height}px"
     >
       <div class="flex items-center gap-1 mb-1">
-        <!-- Expand Chevron -->
-        {#if hasAnalysisData}
-          <button
-            type="button"
-            class="p-0.5 rounded hover:bg-gray-700 text-gray-500 hover:text-white transition-colors flex-shrink-0"
-            onclick={onexpandtoggle}
-            title={expanded ? "Collapse analysis" : "Expand analysis"}
-          >
-            {#if expanded}
-              <ChevronDown class="w-3 h-3" />
-            {:else}
-              <ChevronRight class="w-3 h-3" />
-            {/if}
-          </button>
-        {/if}
-
         <p
           class="text-xs font-medium text-white truncate flex-1"
           title={file.originalFilename}
@@ -420,63 +297,29 @@
         />
 
         <!-- Action Menu -->
-        <div class="relative ml-auto">
+        <div class="ml-auto">
           <button
+            bind:this={menuButtonEl}
             type="button"
             class="p-0.5 rounded hover:bg-gray-700 text-gray-500 hover:text-white transition-colors"
             onclick={(e) => {
               e.stopPropagation();
+              if (!actionMenuOpen && menuButtonEl) {
+                const rect = menuButtonEl.getBoundingClientRect();
+                menuPosition = { top: rect.bottom + 4, left: rect.right - 176 };
+              }
               actionMenuOpen = !actionMenuOpen;
             }}
             title="Track actions"
           >
             <MoreHorizontal class="w-3.5 h-3.5" />
           </button>
-
-          {#if actionMenuOpen}
-            <div
-              class="absolute right-0 top-full mt-1 w-44 py-1 bg-gray-800 border border-gray-700 rounded-lg shadow-xl z-30"
-            >
-              <button
-                type="button"
-                class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
-                onclick={() => handleAction("enhance")}
-              >
-                <Sparkles class="w-4 h-4" />
-                Enhance
-              </button>
-              <button
-                type="button"
-                class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
-                onclick={() => handleAction("separate")}
-              >
-                <SplitIcon class="w-4 h-4" />
-                Separate
-              </button>
-              <button
-                type="button"
-                class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
-                onclick={() => handleAction("analyze")}
-              >
-                <Wand2 class="w-4 h-4" />
-                Analyze
-              </button>
-              <button
-                type="button"
-                class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
-                onclick={() => handleAction("export")}
-              >
-                <Download class="w-4 h-4" />
-                Export Region
-              </button>
-            </div>
-          {/if}
         </div>
       </div>
     </div>
 
     <!-- Waveform Area -->
-    <div class="flex-1 relative">
+    <div class="flex-1 relative overflow-hidden" style="height: {height}px">
       <!-- Waveform -->
       <div
         class="relative"
@@ -528,42 +371,51 @@
 
         <div bind:this={containerElement} class="w-full h-full"></div>
       </div>
-
-      <!-- Speaker Color Strip (6px solid bar below waveform) -->
-      {#if hasSpeakerData && speakerSegments && speakerSegments.length > 0}
-        <div
-          class="relative bg-gray-800"
-          style="height: 6px; padding-left: {Math.max(0, (alignment.offset || 0) * pixelsPerSecond)}px"
-        >
-          {#each speakerSegments as seg (seg.id)}
-            <div
-              class="absolute top-0 bottom-0"
-              style="left: {seg.start * pixelsPerSecond}px; width: {Math.max((seg.end - seg.start) * pixelsPerSecond, 1)}px; background-color: {seg.color || '#3b82f6'}"
-            ></div>
-          {/each}
-        </div>
-      {/if}
     </div>
   </div>
-
-  <!-- Expanded Analysis Panel -->
-  {#if expanded && hasAnalysisData}
-    <div
-      class="transition-all duration-150 ease-out"
-      style="max-height: {expanded ? '100px' : '0px'}; opacity: {expanded ? 1 : 0}"
-    >
-      <TrackAnalysisPanel
-        fileSpeakers={fileSpeakers ?? []}
-        fileEvents={fileEvents ?? []}
-        fileVad={fileVad ?? []}
-        fileEmotions={fileEmotions ?? []}
-        {pixelsPerSecond}
-        duration={file.duration}
-        alignmentOffset={alignment.offset || 0}
-      />
-    </div>
-  {/if}
 </div>
+
+<!-- Action menu portalled to document.body to escape all overflow clipping -->
+{#if actionMenuOpen}
+  <div
+    use:portal
+    class="fixed w-44 py-1 bg-gray-800 border border-gray-700 rounded-lg shadow-xl"
+    style="top: {menuPosition.top}px; left: {menuPosition.left}px; z-index: 9999"
+  >
+    <button
+      type="button"
+      class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
+      onclick={() => handleAction("enhance")}
+    >
+      <Sparkles class="w-4 h-4" />
+      Enhance
+    </button>
+    <button
+      type="button"
+      class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
+      onclick={() => handleAction("separate")}
+    >
+      <SplitIcon class="w-4 h-4" />
+      Separate
+    </button>
+    <button
+      type="button"
+      class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
+      onclick={() => handleAction("analyze")}
+    >
+      <Wand2 class="w-4 h-4" />
+      Analyze
+    </button>
+    <button
+      type="button"
+      class="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
+      onclick={() => handleAction("export")}
+    >
+      <Download class="w-4 h-4" />
+      Export Region
+    </button>
+  </div>
+{/if}
 
 <!-- Close action menu on outside click -->
 <svelte:window

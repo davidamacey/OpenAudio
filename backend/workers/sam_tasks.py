@@ -103,7 +103,7 @@ def separate_with_sam(
     from app.ml.models.sam_audio import SAMAudioWrapper, cleanup_gpu_memory
     from app.services.minio_service import minio_service
 
-    start_time = time.time()
+    proc_start = time.time()
     update_task_status(
         task_id, TaskStatus.PROCESSING, progress=0, message="Task received, preparing separation..."
     )
@@ -243,7 +243,7 @@ def separate_with_sam(
             gc.collect()
             cleanup_gpu_memory()
 
-            processing_time = time.time() - start_time
+            processing_time = time.time() - proc_start
             logger.info(
                 f"SAM Audio separation complete: {audio_duration:.1f}s audio in {processing_time:.1f}s"
             )

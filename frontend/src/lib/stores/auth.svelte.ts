@@ -84,7 +84,13 @@ function createAuthStore() {
           return;
         }
       } catch {
-        // If we can't reach the backend, assume auth is enabled
+        // If the auth status check fails for any reason, skip auth guards.
+        // When auth is truly enabled and the backend is up, this call succeeds.
+        // If it fails, either auth isn't configured or the backend is down —
+        // in both cases redirecting to /login would be a dead end.
+        authDisabled = true;
+        setAuthDisabled(true);
+        return;
       }
 
       const stored = loadFromStorage();

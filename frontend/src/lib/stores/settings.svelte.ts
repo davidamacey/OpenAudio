@@ -34,7 +34,6 @@ export interface AnalysisModelSettings {
     useDiarization: boolean;
   };
   vad: {
-    enabled: boolean;
     threshold: number;
   };
 }
@@ -89,7 +88,7 @@ const defaults: AppSettings = {
     },
     enhancement: { enabled: false, noiseReduction: 0.5 },
     emotionDetection: { enabled: false, useDiarization: true },
-    vad: { enabled: false, threshold: 0.5 },
+    vad: { threshold: 0.5 },
   },
   audioProcessing: {
     sampleRate: 16000,
@@ -150,7 +149,6 @@ function mapApiToStore(api: ApiAppSettings): AppSettings {
         useDiarization: api.analysis_models.emotion_detection.use_diarization,
       },
       vad: {
-        enabled: api.analysis_models.vad.enabled,
         threshold: api.analysis_models.vad.threshold,
       },
     },
@@ -206,7 +204,6 @@ function mapStoreToApi(s: AppSettings): ApiAppSettings {
         use_diarization: s.analysisModels.emotionDetection.useDiarization,
       },
       vad: {
-        enabled: s.analysisModels.vad.enabled,
         threshold: s.analysisModels.vad.threshold,
       },
     },

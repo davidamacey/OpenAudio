@@ -2,7 +2,16 @@
 
 # OpenAudio Model Download Script
 # Downloads all required ML models for audio analysis
-# Usage: ./scripts/download-models.sh
+#
+# Default: Downloads via Docker containers (no host Python needed)
+# Usage: ./scripts/download-models.sh [OPTIONS]
+#
+# Options:
+#   (no flags)     Docker-only downloads (default)
+#   --docker       Same as default (backward compat)
+#   --docker-only  Same as default (backward compat)
+#   --host         Also try host-Python downloads before Docker
+#   --help         Show help
 
 set -e
 
@@ -49,12 +58,27 @@ MODEL_DIR="${MODEL_CACHE_DIR:-./models}"
 # Python executable - prefer .venv if available
 if [ -f "$PROJECT_DIR/.venv/bin/python3" ]; then
     PYTHON="$PROJECT_DIR/.venv/bin/python3"
-    log_info "Using venv Python: $PYTHON"
 elif command -v python3 &> /dev/null; then
     PYTHON="python3"
 else
     PYTHON=""
 fi
+
+#######################
+# COMPOSE FILE DETECTION
+#######################
+
+# Determine which compose files to use for `docker compose run`.
+# In standalone installs (no override), we need the prod file for image names.
+get_compose_run_cmd() {
+    if [ -f "docker-compose.prod.yml" ]; then
+        echo "docker compose -f docker-compose.yml -f docker-compose.prod.yml"
+    else
+        echo "docker compose"
+    fi
+}
+
+COMPOSE_RUN="$(get_compose_run_cmd)"
 
 #######################
 # HELPER FUNCTIONS
@@ -64,7 +88,7 @@ fi
 check_hf_token() {
     if [ -z "$HF_TOKEN" ]; then
         log_warn "HF_TOKEN not set in environment"
-        log_info "Some models (like pyannote) require a HuggingFace token"
+        log_info "Some models (like pyannote, SAM Audio) require a HuggingFace token"
         log_info "Get a token at: https://huggingface.co/settings/tokens"
         log_info "Accept license at: https://huggingface.co/pyannote/speaker-diarization-community-1"
         echo ""
@@ -92,120 +116,10 @@ download_file() {
     fi
 }
 
-# Verify file checksum
-verify_checksum() {
-    local FILE="$1"
-    local EXPECTED="$2"
-
-    if [ -z "$EXPECTED" ]; then
-        return 0
-    fi
-
-    log_info "Verifying checksum..."
-
-    if command -v sha256sum &> /dev/null; then
-        ACTUAL=$(sha256sum "$FILE" | cut -d' ' -f1)
-    elif command -v shasum &> /dev/null; then
-        ACTUAL=$(shasum -a 256 "$FILE" | cut -d' ' -f1)
-    else
-        log_warn "Cannot verify checksum - no sha256sum/shasum found"
-        return 0
-    fi
-
-    if [ "$ACTUAL" = "$EXPECTED" ]; then
-        log_success "Checksum verified"
-        return 0
-    else
-        log_error "Checksum mismatch!"
-        log_error "Expected: $EXPECTED"
-        log_error "Actual: $ACTUAL"
-        return 1
-    fi
-}
-
 #######################
-# MODEL DOWNLOADS
+# WGET-ONLY DOWNLOADS
+# (No Python or Docker needed)
 #######################
-
-# Download pyannote models (into HuggingFace cache so Pipeline.from_pretrained finds them)
-download_pyannote() {
-    log_header "Downloading Pyannote Models"
-
-    if [ -z "$HF_TOKEN" ]; then
-        log_warn "Skipping pyannote - HuggingFace token required"
-        log_info "Set HF_TOKEN environment variable and re-run"
-        return 0
-    fi
-
-    # Downloads go into $HF_HOME (set globally in main) so that container
-    # volume mount ./models/huggingface matches /home/openaudio/.cache/huggingface
-    log_step "Downloading pyannote/speaker-diarization-community-1 (with dependencies)..."
-
-    if [ -n "$PYTHON" ]; then
-        # Using Pipeline.from_pretrained is the preferred method — it downloads
-        # the pipeline config AND all sub-models (segmentation, embedding, etc.)
-        $PYTHON -c "
-import os
-os.environ['HF_TOKEN'] = '$HF_TOKEN'
-os.environ['HF_HOME'] = '$MODEL_DIR/huggingface'
-
-try:
-    from pyannote.audio import Pipeline
-    print('Downloading pyannote/speaker-diarization-community-1 via Pipeline...')
-    pipeline = Pipeline.from_pretrained(
-        'pyannote/speaker-diarization-community-1',
-        use_auth_token='$HF_TOKEN',
-    )
-    print('Pipeline and all dependencies downloaded')
-except ImportError:
-    print('pyannote.audio not installed, falling back to huggingface_hub...')
-    from huggingface_hub import snapshot_download
-    snapshot_download(
-        'pyannote/speaker-diarization-community-1',
-        token='$HF_TOKEN',
-    )
-except Exception as e:
-    print(f'Warning: {e}')
-    raise
-" || {
-            log_warn "Failed to download pyannote pipeline"
-            log_info "Install: pip install pyannote.audio (or huggingface_hub)"
-            return 1
-        }
-    elif command -v huggingface-cli &> /dev/null; then
-        huggingface-cli download pyannote/speaker-diarization-community-1 \
-            --token "$HF_TOKEN" || {
-            log_warn "Failed to download via huggingface-cli"
-            return 1
-        }
-    else
-        log_warn "No Python or huggingface-cli available - skipping pyannote download"
-        log_info "Models will be downloaded on first use inside container"
-        return 0
-    fi
-
-    log_step "Downloading pyannote/wespeaker-voxceleb-resnet34-LM (speaker embeddings)..."
-
-    if [ -n "$PYTHON" ]; then
-        $PYTHON -c "
-from huggingface_hub import snapshot_download
-import os
-os.environ['HF_HOME'] = '$MODEL_DIR/huggingface'
-snapshot_download(
-    'pyannote/wespeaker-voxceleb-resnet34-LM',
-    token='$HF_TOKEN',
-)
-print('WeSpeaker embedding model downloaded')
-" || log_warn "Failed to download WeSpeaker model"
-    elif command -v huggingface-cli &> /dev/null; then
-        huggingface-cli download pyannote/wespeaker-voxceleb-resnet34-LM \
-            --token "$HF_TOKEN" || {
-            log_warn "Failed to download WeSpeaker model"
-        }
-    fi
-
-    log_success "Pyannote models downloaded"
-}
 
 # Download YAMNet PyTorch weights (torch_audioset port - no TensorFlow needed)
 download_yamnet() {
@@ -234,66 +148,7 @@ download_yamnet() {
     log_success "YAMNet PyTorch model downloaded ($(du -h "$YAMNET_FILE" | cut -f1))"
 }
 
-# Download SAM Audio models
-download_sam_audio() {
-    log_header "Downloading SAM Audio Models"
-
-    local SAM_DIR="$MODEL_DIR/huggingface"
-    mkdir -p "$SAM_DIR"
-
-    if [ -z "$HF_TOKEN" ]; then
-        log_warn "Skipping SAM Audio - HuggingFace token required"
-        log_info "SAM Audio models are gated and require Meta approval"
-        log_info "Request access at: https://huggingface.co/facebook/sam-audio-base"
-        return 0
-    fi
-
-    log_step "Downloading facebook/sam-audio-base..."
-
-    if command -v huggingface-cli &> /dev/null; then
-        huggingface-cli download facebook/sam-audio-base \
-            --token "$HF_TOKEN" || {
-            log_warn "Failed to download sam-audio-base (may need Meta approval)"
-        }
-
-        log_step "Downloading facebook/sam-audio-small..."
-        huggingface-cli download facebook/sam-audio-small \
-            --token "$HF_TOKEN" || {
-            log_warn "Failed to download sam-audio-small (may need Meta approval)"
-        }
-    elif [ -n "$PYTHON" ]; then
-        log_info "Using Python to download SAM Audio models..."
-        $PYTHON -c "
-from huggingface_hub import snapshot_download
-import os
-os.environ['HF_TOKEN'] = '$HF_TOKEN'
-
-print('Downloading sam-audio-base...')
-try:
-    snapshot_download('facebook/sam-audio-base', token='$HF_TOKEN')
-    print('sam-audio-base downloaded')
-except Exception as e:
-    print(f'Warning: {e}')
-
-print('Downloading sam-audio-small...')
-try:
-    snapshot_download('facebook/sam-audio-small', token='$HF_TOKEN')
-    print('sam-audio-small downloaded')
-except Exception as e:
-    print(f'Warning: {e}')
-" || log_warn "Could not download SAM Audio models"
-    else
-        log_warn "No download tool available - SAM Audio models will be downloaded on first use"
-        return 0
-    fi
-
-    log_success "SAM Audio models setup complete"
-}
-
-#######################
-# BEATS
-#######################
-
+# Download BEATs checkpoint
 download_beats() {
     log_header "BEATs (Microsoft Audio Pre-Training)"
 
@@ -312,7 +167,6 @@ download_beats() {
     else
         log_info "Downloading BEATs_iter3_plus_AS2M.pt (345MB) from HuggingFace..."
 
-        # Primary: HuggingFace dataset (fastest, most reliable)
         download_file \
             "https://huggingface.co/datasets/Bencr/beats-checkpoints/resolve/main/BEATs_iter3_plus_AS2M.pt" \
             "$BEATS_PRETRAINED" \
@@ -340,74 +194,155 @@ download_beats() {
 }
 
 #######################
-# AST
+# HOST-PYTHON DOWNLOADS
+# (Only with --host flag)
 #######################
 
-download_ast() {
-    log_header "AST (Audio Spectrogram Transformer)"
+download_pyannote_host() {
+    log_header "Downloading Pyannote Models (Host Python)"
 
-    if [ -n "$PYTHON" ]; then
-        log_step "Pre-downloading AST model..."
-        $PYTHON -c "
+    if [ -z "$HF_TOKEN" ]; then
+        log_warn "Skipping pyannote - HuggingFace token required"
+        return 0
+    fi
+
+    if [ -z "$PYTHON" ]; then
+        log_warn "No Python available - skipping host pyannote download"
+        return 0
+    fi
+
+    log_step "Downloading pyannote/speaker-diarization-community-1 (with dependencies)..."
+    HF_TOKEN="$HF_TOKEN" HF_HOME="$MODEL_DIR/huggingface" $PYTHON -c "
 import os
-os.environ['HF_HOME'] = '$MODEL_DIR/huggingface'
+hf_token = os.environ.get('HF_TOKEN', '')
+try:
+    from pyannote.audio import Pipeline
+    print('Downloading pyannote/speaker-diarization-community-1 via Pipeline...')
+    pipeline = Pipeline.from_pretrained(
+        'pyannote/speaker-diarization-community-1',
+        use_auth_token=hf_token,
+    )
+    print('Pipeline and all dependencies downloaded')
+except ImportError:
+    print('pyannote.audio not installed, falling back to huggingface_hub...')
+    from huggingface_hub import snapshot_download
+    snapshot_download(
+        'pyannote/speaker-diarization-community-1',
+        token=hf_token,
+    )
+except Exception as e:
+    print(f'Warning: {e}')
+    raise
+" || {
+        log_warn "Failed to download pyannote pipeline"
+        return 1
+    }
+
+    log_step "Downloading pyannote/wespeaker-voxceleb-resnet34-LM (speaker embeddings)..."
+    HF_TOKEN="$HF_TOKEN" HF_HOME="$MODEL_DIR/huggingface" $PYTHON -c "
+import os
+from huggingface_hub import snapshot_download
+snapshot_download(
+    'pyannote/wespeaker-voxceleb-resnet34-LM',
+    token=os.environ.get('HF_TOKEN', ''),
+)
+print('WeSpeaker embedding model downloaded')
+" || log_warn "Failed to download WeSpeaker model"
+
+    log_success "Pyannote models downloaded"
+}
+
+download_sam_audio_host() {
+    log_header "Downloading SAM Audio Models (Host Python)"
+
+    if [ -z "$HF_TOKEN" ]; then
+        log_warn "Skipping SAM Audio - HuggingFace token required"
+        return 0
+    fi
+
+    if [ -z "$PYTHON" ]; then
+        log_warn "No Python available - skipping host SAM Audio download"
+        return 0
+    fi
+
+    log_step "Downloading facebook/sam-audio-base..."
+    HF_TOKEN="$HF_TOKEN" HF_HOME="$MODEL_DIR/huggingface" $PYTHON -c "
+import os
+from huggingface_hub import snapshot_download
+hf_token = os.environ.get('HF_TOKEN', '')
+
+print('Downloading sam-audio-base...')
+try:
+    snapshot_download('facebook/sam-audio-base', token=hf_token)
+    print('sam-audio-base downloaded')
+except Exception as e:
+    print(f'Warning: {e}')
+
+print('Downloading sam-audio-small...')
+try:
+    snapshot_download('facebook/sam-audio-small', token=hf_token)
+    print('sam-audio-small downloaded')
+except Exception as e:
+    print(f'Warning: {e}')
+" || log_warn "Could not download SAM Audio models"
+
+    log_success "SAM Audio models setup complete"
+}
+
+download_ast_host() {
+    log_header "AST (Audio Spectrogram Transformer) - Host Python"
+
+    if [ -z "$PYTHON" ]; then
+        log_warn "Python not found - AST model will be downloaded on first use"
+        return 0
+    fi
+
+    log_step "Pre-downloading AST model..."
+    HF_HOME="$MODEL_DIR/huggingface" $PYTHON -c "
 from transformers import ASTFeatureExtractor, ASTForAudioClassification
 print('Pre-downloading AST model...')
 ASTFeatureExtractor.from_pretrained('MIT/ast-finetuned-audioset-10-10-0.4593')
 ASTForAudioClassification.from_pretrained('MIT/ast-finetuned-audioset-10-10-0.4593')
 print('AST model cached.')
 " || log_warn "Could not pre-download AST model"
-    else
-        log_warn "Python not found - AST model will be downloaded on first use"
-    fi
 
     log_success "AST model setup complete"
 }
 
-#######################
-# EMOTION2VEC
-#######################
+download_emotion2vec_host() {
+    log_header "Emotion2Vec+ (FunASR / ModelScope) - Host Python"
 
-download_emotion2vec() {
-    log_header "Emotion2Vec+ (FunASR / ModelScope)"
+    if [ -z "$PYTHON" ]; then
+        log_warn "Python not found - Emotion2Vec+ model will be downloaded on first use"
+        return 0
+    fi
 
-    if [ -n "$PYTHON" ]; then
-        log_step "Pre-downloading Emotion2Vec+ model..."
-        $PYTHON -c "
-import os
-os.environ['MODELSCOPE_CACHE'] = '$MODEL_DIR/modelscope'
+    log_step "Pre-downloading Emotion2Vec+ model..."
+    MODELSCOPE_CACHE="$MODEL_DIR/modelscope" $PYTHON -c "
 from funasr import AutoModel
 print('Pre-downloading Emotion2Vec+ model (iic/emotion2vec_plus_large)...')
 model = AutoModel(model='iic/emotion2vec_plus_large')
 print('Emotion2Vec+ model cached in MODELSCOPE_CACHE.')
 " || log_warn "Could not pre-download Emotion2Vec+ model (funasr may not be installed)"
-    else
-        log_warn "Python not found - Emotion2Vec+ model will be downloaded on first use"
-    fi
 
     log_success "Emotion2Vec+ model setup complete"
 }
 
-#######################
-# SILERO VAD
-#######################
+download_silero_vad_host() {
+    log_header "Silero VAD v6 (ONNX) - Host Python"
 
-download_silero_vad() {
-    log_header "Silero VAD v6 (ONNX)"
+    if [ -z "$PYTHON" ]; then
+        log_warn "Python not found - Silero VAD model will be downloaded on first use"
+        return 0
+    fi
 
-    if [ -n "$PYTHON" ]; then
-        log_step "Pre-downloading Silero VAD ONNX model..."
-        $PYTHON -c "
-import os
-os.environ['TORCH_HOME'] = '$MODEL_DIR/torch'
+    log_step "Pre-downloading Silero VAD ONNX model..."
+    TORCH_HOME="$MODEL_DIR/torch" $PYTHON -c "
 from silero_vad import load_silero_vad
 print('Pre-downloading Silero VAD ONNX model...')
 model = load_silero_vad(onnx=True)
 print('Silero VAD model cached in TORCH_HOME.')
 " || log_warn "Could not pre-download Silero VAD (silero-vad may not be installed)"
-    else
-        log_warn "Python not found - Silero VAD model will be downloaded on first use"
-    fi
 
     log_success "Silero VAD model setup complete"
 }
@@ -421,7 +356,7 @@ print('Silero VAD model cached in TORCH_HOME.')
 # don't need to be running.
 download_via_docker() {
     log_header "Docker-Based Model Downloads"
-    log_info "Downloading models that require container-specific packages..."
+    log_info "Downloading models via Docker containers (no host Python needed)..."
 
     if ! command -v docker &> /dev/null; then
         log_warn "Docker not available - skipping container-based downloads"
@@ -433,19 +368,58 @@ download_via_docker() {
     local ABS_MODEL_DIR
     ABS_MODEL_DIR="$(cd "$MODEL_DIR" && pwd)"
 
-    # Images must already be built. If not, the docker compose run commands
-    # below will fail and print a helpful message.
-    log_info "Using existing Docker images (run 'docker compose build' first if needed)"
+    log_info "Using existing Docker images (run 'docker compose build' or pull from DockerHub first)"
+    log_info "Compose command: $COMPOSE_RUN"
 
-    # --- Torch worker: YAMNet, AST, Emotion2Vec ---
-    log_step "Downloading via torch worker: YAMNet, AST, Emotion2Vec..."
-    docker compose run --no-deps --rm \
+    # HF_TOKEN env flag for docker compose run
+    local HF_ENV=""
+    if [ -n "$HF_TOKEN" ]; then
+        HF_ENV="-e HF_TOKEN=$HF_TOKEN"
+    fi
+
+    # --- Torch worker: PyAnnote, WeSpeaker, YAMNet, AST, Emotion2Vec ---
+    log_step "Downloading via torch worker: PyAnnote, WeSpeaker, YAMNet, AST, Emotion2Vec..."
+    # shellcheck disable=SC2086
+    $COMPOSE_RUN run --no-deps --rm \
         -v "$ABS_MODEL_DIR/huggingface:/home/openaudio/.cache/huggingface" \
         -v "$ABS_MODEL_DIR/torch:/home/openaudio/.cache/torch" \
         -v "$ABS_MODEL_DIR/modelscope:/home/openaudio/.cache/modelscope" \
+        $HF_ENV \
         --entrypoint python3 \
         celery-torch-worker -c "
 import os, sys
+
+# PyAnnote speaker diarization pipeline (gated - needs HF_TOKEN)
+hf_token = os.environ.get('HF_TOKEN', '')
+if hf_token:
+    try:
+        from pyannote.audio import Pipeline
+        print('Downloading pyannote/speaker-diarization-community-1 via Pipeline...')
+        pipeline = Pipeline.from_pretrained(
+            'pyannote/speaker-diarization-community-1',
+            use_auth_token=hf_token,
+        )
+        print('[OK] PyAnnote pipeline and all dependencies downloaded')
+    except Exception as e:
+        print(f'[WARN] PyAnnote pipeline download failed: {e}')
+        # Fallback to snapshot_download
+        try:
+            from huggingface_hub import snapshot_download
+            snapshot_download('pyannote/speaker-diarization-community-1', token=hf_token)
+            print('[OK] PyAnnote pipeline downloaded via snapshot_download')
+        except Exception as e2:
+            print(f'[WARN] PyAnnote snapshot download also failed: {e2}')
+
+    # WeSpeaker embedding model
+    try:
+        from huggingface_hub import snapshot_download
+        print('Downloading pyannote/wespeaker-voxceleb-resnet34-LM...')
+        snapshot_download('pyannote/wespeaker-voxceleb-resnet34-LM', token=hf_token)
+        print('[OK] WeSpeaker embedding model downloaded')
+    except Exception as e:
+        print(f'[WARN] WeSpeaker download failed: {e}')
+else:
+    print('[SKIP] PyAnnote/WeSpeaker - HF_TOKEN not set (gated models)')
 
 # YAMNet (PyTorch port via torch_audioset)
 try:
@@ -476,9 +450,60 @@ except Exception as e:
     print(f'[WARN] Emotion2Vec download failed: {e}')
 " || log_warn "Torch worker downloads had errors (see above)"
 
+    # --- SAM worker: SAM Audio models ---
+    log_step "Downloading via SAM worker: SAM Audio base + small..."
+    # shellcheck disable=SC2086
+    $COMPOSE_RUN run --no-deps --rm \
+        -v "$ABS_MODEL_DIR/huggingface:/home/openaudio/.cache/huggingface" \
+        -v "$ABS_MODEL_DIR/torch:/home/openaudio/.cache/torch" \
+        $HF_ENV \
+        --entrypoint python3 \
+        celery-sam-worker -c "
+import os
+
+hf_token = os.environ.get('HF_TOKEN', '')
+if hf_token:
+    try:
+        from huggingface_hub import snapshot_download
+        print('Downloading facebook/sam-audio-base...')
+        snapshot_download('facebook/sam-audio-base', token=hf_token)
+        print('[OK] sam-audio-base downloaded')
+    except Exception as e:
+        print(f'[WARN] sam-audio-base download failed: {e}')
+
+    try:
+        from huggingface_hub import snapshot_download
+        print('Downloading facebook/sam-audio-small...')
+        snapshot_download('facebook/sam-audio-small', token=hf_token)
+        print('[OK] sam-audio-small downloaded')
+    except Exception as e:
+        print(f'[WARN] sam-audio-small download failed: {e}')
+else:
+    print('[SKIP] SAM Audio models - HF_TOKEN not set (gated models)')
+" || log_warn "SAM worker downloads had errors (see above)"
+
+    # --- Enhance worker: DeepFilterNet ---
+    log_step "Downloading via enhance worker: DeepFilterNet..."
+    # shellcheck disable=SC2086
+    $COMPOSE_RUN run --no-deps --rm \
+        -v "$ABS_MODEL_DIR/torch:/home/openaudio/.cache/torch" \
+        -v "$ABS_MODEL_DIR/huggingface:/home/openaudio/.cache/huggingface" \
+        --entrypoint python3 \
+        celery-enhance-worker -c "
+try:
+    from df import init_df
+    print('Downloading DeepFilterNet model...')
+    model, df_state, _ = init_df()
+    print('[OK] DeepFilterNet model cached.')
+    del model, df_state
+except Exception as e:
+    print(f'[WARN] DeepFilterNet download failed: {e}')
+" || log_warn "Enhance worker downloads had errors (see above)"
+
     # --- CPU worker: Silero VAD ---
     log_step "Downloading via CPU worker: Silero VAD..."
-    docker compose run --no-deps --rm \
+    # shellcheck disable=SC2086
+    $COMPOSE_RUN run --no-deps --rm \
         -v "$ABS_MODEL_DIR/torch:/home/openaudio/.cache/torch" \
         --entrypoint python3 \
         celery-cpu-worker -c "
@@ -506,27 +531,26 @@ main() {
     echo ""
 
     # Parse arguments
-    local USE_DOCKER=false
-    local SKIP_HOST=false
+    local USE_HOST=false
     for arg in "$@"; do
         case "$arg" in
-            --docker) USE_DOCKER=true ;;
-            --docker-only) USE_DOCKER=true; SKIP_HOST=true ;;
+            --host) USE_HOST=true ;;
+            --docker|--docker-only) ;; # backward compat, Docker is already the default
             --help|-h)
                 echo "Usage: $0 [OPTIONS]"
                 echo ""
                 echo "Options:"
-                echo "  --docker       After host downloads, also download remaining models"
-                echo "                 inside Docker containers (requires built images)"
-                echo "  --docker-only  Skip host downloads, only download via Docker containers"
+                echo "  (no flags)     Docker-only downloads (default)"
+                echo "  --docker       Same as default (backward compat)"
+                echo "  --docker-only  Same as default (backward compat)"
+                echo "  --host         Also try host-Python downloads before Docker"
                 echo "  --help         Show this help message"
                 echo ""
-                echo "Without flags, downloads what it can using the host Python environment."
-                echo "Models requiring ML packages (transformers, funasr, demucs, etc.)"
-                echo "that aren't installed on the host will be skipped."
+                echo "By default, downloads ALL models inside Docker containers."
+                echo "No host Python or ML packages required."
                 echo ""
-                echo "Use --docker to download ALL models by running downloads inside the"
-                echo "Docker containers that have the required packages pre-installed."
+                echo "Use --host to additionally attempt downloads using the host"
+                echo "Python environment (useful if you have pyannote.audio, etc. installed)."
                 return 0
                 ;;
         esac
@@ -549,21 +573,22 @@ main() {
     # Check HuggingFace token
     check_hf_token
 
-    if [ "$SKIP_HOST" = false ]; then
-        # Download models using host Python (works for models with simple deps)
-        download_pyannote
-        download_yamnet
-        download_sam_audio
-        download_beats
-        download_ast
-        download_emotion2vec
-        download_silero_vad
+    # Always: wget-only downloads (YAMNet, BEATs) - no Python or Docker needed
+    download_yamnet
+    download_beats
+
+    # Optional: host-Python downloads
+    if [ "$USE_HOST" = true ]; then
+        log_header "Host-Python Downloads"
+        download_pyannote_host
+        download_sam_audio_host
+        download_ast_host
+        download_emotion2vec_host
+        download_silero_vad_host
     fi
 
-    if [ "$USE_DOCKER" = true ]; then
-        # Download remaining models using Docker containers
-        download_via_docker
-    fi
+    # Always: Docker-based downloads (ALL models via containers)
+    download_via_docker
 
     # Summary
     log_header "Download Complete"
@@ -574,16 +599,6 @@ main() {
     echo ""
 
     log_success "All models downloaded to $MODEL_DIR"
-
-    if [ "$USE_DOCKER" = false ]; then
-        echo ""
-        echo "Tip: If some models could not be downloaded (missing packages),"
-        echo "run with --docker to download them inside Docker containers:"
-        echo "  ./scripts/download-models.sh --docker"
-        echo ""
-        echo "Or download ONLY via Docker (skip host downloads):"
-        echo "  ./scripts/download-models.sh --docker-only"
-    fi
     echo ""
 }
 

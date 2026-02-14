@@ -43,6 +43,10 @@ function createPlaybackStore() {
   }
 
   function play() {
+    // If at the end, restart from the beginning
+    if (state.duration > 0 && state.currentTime >= state.duration - 0.05) {
+      state.currentTime = 0;
+    }
     state.isPlaying = true;
     notifyListeners();
   }
@@ -53,8 +57,11 @@ function createPlaybackStore() {
   }
 
   function togglePlay() {
-    state.isPlaying = !state.isPlaying;
-    notifyListeners();
+    if (!state.isPlaying) {
+      play();
+    } else {
+      pause();
+    }
   }
 
   function stop() {

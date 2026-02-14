@@ -6,41 +6,15 @@ Celery tasks for downloading and processing audio files.
 
 import logging
 import os
-from datetime import datetime
 
 from celery import shared_task
 
 from app.core.config import settings
 from app.core.constants import TaskStatus
+from app.core.url_validation import validate_url
+from workers.utils import update_task_status
 
 logger = logging.getLogger(__name__)
-
-
-def update_task_status(
-    task_id: str,
-    status: str,
-    progress: float = 0,
-    result: dict | None = None,
-    error: str | None = None,
-):
-    """Update task status in database."""
-    from app.db.models.task import Task
-    from app.db.session import SessionManager
-
-    with SessionManager() as db:
-        task = db.query(Task).filter(Task.id == task_id).first()
-        if task:
-            task.status = status
-            task.progress = progress
-            if result:
-                task.result = result
-            if error:
-                task.error = error
-            if status == TaskStatus.PROCESSING and not task.started_at:
-                task.started_at = datetime.utcnow()
-            if status in [TaskStatus.COMPLETED, TaskStatus.FAILED]:
-                task.completed_at = datetime.utcnow()
-            db.commit()
 
 
 @shared_task(bind=True, queue="download")
@@ -86,19 +60,24 @@ def download_file(
 
         logger.info(f"Downloading {url} to {temp_path}")
 
-        with httpx.Client(timeout=300.0, follow_redirects=True) as client:
-            with client.stream("GET", url) as response:
-                response.raise_for_status()
-                total = int(response.headers.get("content-length", 0))
-                downloaded = 0
+        # SSRF protection: validate URL before making request
+        validate_url(url)
 
-                with open(temp_path, "wb") as f:
-                    for chunk in response.iter_bytes(chunk_size=8192):
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        if total > 0:
-                            progress = min(70, (downloaded / total) * 70)
-                            update_task_status(task_id, TaskStatus.PROCESSING, progress=progress)
+        with (
+            httpx.Client(timeout=300.0, follow_redirects=True) as client,
+            client.stream("GET", url) as response,
+            open(temp_path, "wb") as f,
+        ):
+            response.raise_for_status()
+            total = int(response.headers.get("content-length", 0))
+            downloaded = 0
+
+            for chunk in response.iter_bytes(chunk_size=8192):
+                f.write(chunk)
+                downloaded += len(chunk)
+                if total > 0:
+                    progress = min(70, (downloaded / total) * 70)
+                    update_task_status(task_id, TaskStatus.PROCESSING, progress=progress)
 
         update_task_status(task_id, TaskStatus.PROCESSING, progress=70)
 
@@ -133,6 +112,7 @@ def download_file(
         # Send callback if requested
         if callback_url:
             try:
+                validate_url(callback_url)
                 with httpx.Client(timeout=30.0) as client:
                     client.post(
                         callback_url,

@@ -6,7 +6,7 @@ Represents a detected sound event in audio files.
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Column, Float, ForeignKey, String
+from sqlalchemy import Column, Float, ForeignKey, Index, String
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, relationship
 
@@ -31,6 +31,7 @@ class SoundEvent(Base):
     """
 
     __tablename__ = "sound_events"
+    __table_args__ = (Index("ix_sound_event_file_model", "file_id", "model"),)
 
     # Event classification
     label = Column(String(255), nullable=False, index=True)

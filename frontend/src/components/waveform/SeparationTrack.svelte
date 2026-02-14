@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import WaveSurfer from "wavesurfer.js";
-  import { Volume2, VolumeX, Headphones, X } from "lucide-svelte";
+  import { Volume2, VolumeX, Headphones, X, Download, BoxSelect, Play } from "lucide-svelte";
   import { playbackStore } from "$lib/stores/playback.svelte";
   import { separationsStore } from "$lib/stores/separations.svelte";
   import { getSeparationResults } from "$lib/api/analysis";
+  import { formatTimestamp } from "$lib/utils/time";
   import type { SeparationTrackState } from "$lib/types/separation";
 
   interface Props {
@@ -13,6 +14,7 @@
     offsetSeconds?: number;
     regionStartSeconds?: number;
     onremove?: () => void;
+    onexportregion?: (taskId: string, mode: string, start: number, end: number) => void;
   }
 
   let {
@@ -21,16 +23,75 @@
     offsetSeconds = 0,
     regionStartSeconds = 0,
     onremove,
+    onexportregion,
   }: Props = $props();
 
   // Effective offset includes both the track alignment offset and the region start position
   const effectiveOffset = $derived(offsetSeconds + regionStartSeconds);
 
   let containerElement: HTMLDivElement;
+  let waveformArea: HTMLDivElement;
   let wavesurfer: WaveSurfer | null = null;
   let isReady = $state(false);
   let loadError = $state<string | null>(null);
   let isLoading = $state(true);
+
+  // Region selection state for this separation track
+  let regionStart = $state<number | null>(null);
+  let regionEnd = $state<number | null>(null);
+  let isSelectingRegion = $state(false);
+  let selectMode = $state(false);
+
+  const hasRegion = $derived(regionStart !== null && regionEnd !== null && Math.abs(regionEnd - regionStart) > 0.01);
+  const regionLeft = $derived(hasRegion ? Math.min(regionStart!, regionEnd!) * pixelsPerSecond : 0);
+  const regionWidth = $derived(hasRegion ? Math.abs(regionEnd! - regionStart!) * pixelsPerSecond : 0);
+
+  function handleWaveformMouseDown(event: MouseEvent) {
+    if (!selectMode || event.button !== 0) return;
+    event.stopPropagation();
+    const rect = waveformArea.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const time = x / pixelsPerSecond;
+    regionStart = time;
+    regionEnd = time;
+    isSelectingRegion = true;
+
+    function handleMouseMove(e: MouseEvent) {
+      const mx = e.clientX - rect.left;
+      regionEnd = Math.max(0, mx / pixelsPerSecond);
+    }
+
+    function handleMouseUp() {
+      isSelectingRegion = false;
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+    }
+
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
+  }
+
+  function clearRegion() {
+    regionStart = null;
+    regionEnd = null;
+  }
+
+  function exportRegion() {
+    if (hasRegion && onexportregion) {
+      const start = Math.min(regionStart!, regionEnd!);
+      const end = Math.max(regionStart!, regionEnd!);
+      onexportregion(taskId, track.activeMode, start, end);
+    }
+  }
+
+  function playRegion() {
+    if (hasRegion) {
+      const start = Math.min(regionStart!, regionEnd!);
+      playbackStore.setLoop(false);
+      playbackStore.seek(start);
+      playbackStore.play();
+    }
+  }
 
   const taskId = $derived(track.result.taskId);
   const activeUrl = $derived(
@@ -82,14 +143,16 @@
       loadError = typeof err === "string" ? err : "Audio decode failed";
     });
 
-    // Follower only: never call setCurrentTime from audioprocess
-    wavesurfer.on("seeking", (time) => {
-      playbackStore.seek(time);
-    });
-
+    // User click on this waveform → toggle play/pause (not covered by RegionSelector overlay)
     wavesurfer.on("click", (relativeX) => {
+      if (selectMode) return;
+      if (playbackStore.isPlaying) {
+        playbackStore.pause();
+        return;
+      }
       const time = relativeX * wavesurfer!.getDuration();
       playbackStore.seek(time);
+      playbackStore.play();
     });
 
     // Subscribe to playback store to follow primary track
@@ -105,9 +168,8 @@
       const duration = wavesurfer.getDuration();
       if (duration <= 0) return;
       const currentTime = wavesurfer.getCurrentTime();
-      const ratio = Math.max(0, Math.min(state.currentTime / duration, 1));
       if (Math.abs(currentTime - state.currentTime) > 0.05) {
-        wavesurfer.seekTo(ratio);
+        wavesurfer.setTime(state.currentTime);
       }
     });
 
@@ -298,8 +360,12 @@
 
     <!-- Waveform -->
     <div
-      class="flex-1 h-full relative"
+      bind:this={waveformArea}
+      class="flex-1 h-full relative {selectMode ? 'cursor-crosshair' : 'cursor-pointer'}"
       style="height: 64px; padding-left: {effectiveOffset * pixelsPerSecond}px"
+      onmousedown={handleWaveformMouseDown}
+      role="application"
+      aria-label="Separation track waveform"
     >
       {#if loadError}
         <div
@@ -339,7 +405,69 @@
         </div>
       {/if}
 
-      <div bind:this={containerElement} class="w-full h-full"></div>
+      <div bind:this={containerElement} class="w-full h-full relative z-0"></div>
+
+      <!-- Region selection overlay -->
+      {#if hasRegion}
+        <div
+          class="absolute top-0 bottom-0 z-10 bg-teal-500/20 border-x-2 border-teal-400 pointer-events-none"
+          style="left: {regionLeft}px; width: {regionWidth}px"
+        >
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div
+            class="absolute top-0.5 left-1/2 -translate-x-1/2 z-20 px-1.5 py-0.5 bg-gray-900/90 rounded text-[10px] text-white whitespace-nowrap pointer-events-auto flex items-center gap-1.5 cursor-default"
+            onmousedown={(e) => e.stopPropagation()}
+            onclick={(e) => e.stopPropagation()}
+          >
+            <span>{formatTimestamp(Math.min(regionStart!, regionEnd!))} - {formatTimestamp(Math.max(regionStart!, regionEnd!))}</span>
+            <button
+              type="button"
+              class="text-teal-400 hover:text-white transition-colors"
+              onclick={playRegion}
+              title="Play region"
+            >
+              <Play class="w-3 h-3" />
+            </button>
+            {#if onexportregion}
+              <button
+                type="button"
+                class="text-teal-400 hover:text-white transition-colors"
+                onclick={exportRegion}
+                title="Export region"
+              >
+                <Download class="w-3 h-3" />
+              </button>
+            {/if}
+            <button
+              type="button"
+              class="text-gray-500 hover:text-white transition-colors"
+              onclick={clearRegion}
+              title="Clear selection"
+            >
+              <X class="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+      {/if}
     </div>
+  </div>
+
+  <!-- Select mode toggle bar -->
+  <div class="flex items-center gap-2 px-3 py-1 bg-gray-800/50 border-t border-gray-700/30">
+    <button
+      type="button"
+      class="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] transition-colors
+             {selectMode ? 'bg-teal-600/30 text-teal-400' : 'bg-gray-700/50 text-gray-500 hover:text-white'}"
+      onclick={() => (selectMode = !selectMode)}
+      title={selectMode ? "Switch to seek mode" : "Switch to region select mode"}
+    >
+      <BoxSelect class="w-3 h-3" />
+      {selectMode ? "Selecting" : "Select Region"}
+    </button>
+    {#if hasRegion}
+      <span class="text-[10px] text-gray-500">
+        {formatTimestamp(Math.abs(regionEnd! - regionStart!))} selected
+      </span>
+    {/if}
   </div>
 </div>

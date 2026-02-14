@@ -77,14 +77,11 @@
       loadError = typeof err === "string" ? err : "Audio decode failed";
     });
 
-    // Follower only: never call setCurrentTime from audioprocess
-    wavesurfer.on("seeking", (time) => {
-      playbackStore.seek(time);
-    });
-
+    // User click on this waveform → seek & play (not covered by RegionSelector overlay)
     wavesurfer.on("click", (relativeX) => {
       const time = relativeX * wavesurfer!.getDuration();
       playbackStore.seek(time);
+      playbackStore.play();
     });
 
     // Subscribe to playback store to follow primary track
@@ -100,9 +97,8 @@
       const duration = wavesurfer.getDuration();
       if (duration <= 0) return;
       const currentTime = wavesurfer.getCurrentTime();
-      const ratio = Math.max(0, Math.min(state.currentTime / duration, 1));
       if (Math.abs(currentTime - state.currentTime) > 0.05) {
-        wavesurfer.seekTo(ratio);
+        wavesurfer.setTime(state.currentTime);
       }
     });
 

@@ -202,11 +202,11 @@ services:
     volumes:
       - openaudio_data:/app/data
     healthcheck:
-      test: ["CMD-SHELL", "python3 -c 'import os,time; exit(0 if os.path.exists(\"/app/data/temp/celerybeat-schedule\") and time.time()-os.path.getmtime(\"/app/data/temp/celerybeat-schedule\")<300 else 1)'"]
-      interval: 30s
+      test: ["CMD-SHELL", "python3 -c 'import glob; exit(0 if glob.glob(\"/app/data/temp/celerybeat-schedule*\") else 1)'"]
+      interval: 60s
       timeout: 10s
       retries: 3
-      start_period: 40s
+      start_period: 60s
     depends_on:
       - postgres
       - redis
@@ -230,12 +230,17 @@ services:
       --url_prefix=${VITE_FLOWER_URL_PREFIX:-flower}
       --persistent=True
       --db=/app/flower-db/flower.db
-      --broker=redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}${REDIS_HOST:-redis}:${REDIS_PORT:-6379}/0
     ports:
       - "${FLOWER_PORT:-5475}:5555"
     environment:
       # CELERY_BROKER_URL requires dynamic construction from REDIS_PASSWORD
       CELERY_BROKER_URL: "redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}${REDIS_HOST:-redis}:${REDIS_PORT:-6379}/0"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:5555/flower/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     depends_on:
       - redis
       - celery-torch-worker

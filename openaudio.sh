@@ -59,7 +59,11 @@ show_help() {
     echo "  db restore [file]       Restore from backup"
     echo ""
     echo -e "${CYAN}Model Commands:${NC}"
-    echo "  download-models         Download all ML models"
+    echo "  download-models         Download all ML models (via Docker containers)"
+    echo ""
+    echo -e "${CYAN}Image Commands:${NC}"
+    echo "  push [options]          Build and push images to DockerHub"
+    echo "                          Options: --no-push, --version=X.Y"
     echo ""
     echo -e "${CYAN}Development Commands:${NC}"
     echo "  shell [backend|db]      Open interactive shell"
@@ -351,9 +355,19 @@ download_models() {
     log_header "Downloading ML Models"
 
     if [ -f "./scripts/download-models.sh" ]; then
-        ./scripts/download-models.sh --docker
+        ./scripts/download-models.sh
     else
         log_error "Model download script not found"
+        exit 1
+    fi
+}
+
+# Build and push Docker images to DockerHub
+push_images() {
+    if [ -f "./scripts/build-push.sh" ]; then
+        ./scripts/build-push.sh "$@"
+    else
+        log_error "Build/push script not found (only available from cloned repo)"
         exit 1
     fi
 }
@@ -494,6 +508,9 @@ case "$COMMAND" in
         ;;
     download-models)
         download_models
+        ;;
+    push)
+        push_images "$@"
         ;;
     shell)
         open_shell "$@"

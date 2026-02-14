@@ -19,6 +19,7 @@ engine = create_engine(
     pool_timeout=settings.DATABASE_POOL_TIMEOUT,
     echo=settings.DATABASE_ECHO,
     pool_pre_ping=True,  # Enable connection health checks
+    pool_recycle=1800,  # Recycle connections after 30 minutes
 )
 
 # Create session factory

@@ -46,15 +46,20 @@ AI-powered audio processing platform for multi-file audio analysis, cross-record
 
 ## Quick Start
 
+### Option A: One-Liner Install (No Clone Required)
+
 ```bash
-# Clone the repository
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/main/setup-openaudio.sh | bash
+```
+
+Downloads compose files from GitHub, pulls pre-built images from DockerHub, downloads ML models via containers. No git clone, no local Python, no building.
+
+### Option B: Clone & Setup
+
+```bash
 git clone https://github.com/davidamacey/OpenAudio.git
 cd OpenAudio
-
-# Run first-time setup
 ./setup-openaudio.sh
-
-# Start the application
 ./openaudio.sh start
 ```
 
@@ -67,7 +72,7 @@ Access the application:
 
 ### Required
 - **Docker** 20.10+ with Docker Compose
-- **Git**
+- **curl** (for one-liner install)
 - 8GB+ RAM (16GB recommended)
 - 20GB+ free disk space
 
@@ -78,23 +83,31 @@ Access the application:
 
 ## Installation
 
-### Option 1: Automated Setup (Recommended)
+### Option 1: One-Liner (Recommended)
 
 ```bash
-# Run the setup script
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/main/setup-openaudio.sh | bash
+```
+
+### Option 2: From Cloned Repo
+
+```bash
+git clone https://github.com/davidamacey/OpenAudio.git
+cd OpenAudio
 ./setup-openaudio.sh
 ```
 
-This script will:
-1. Check prerequisites (Docker, Git)
+Both options will:
+1. Check prerequisites (Docker, Docker Compose, curl)
 2. Detect GPU configuration
-3. Create `.env` from template with secure passwords
-4. Create required directories
-5. Pull Docker images
-6. Initialize databases
-7. Optionally download ML models
+3. Download compose files from GitHub (one-liner only)
+4. Create `.env` from template with auto-generated secure passwords
+5. Create required directories
+6. Pull Docker images from DockerHub (or build from source in repo mode)
+7. Initialize databases
+8. Optionally download ML models via Docker containers
 
-### Option 2: Manual Setup
+### Option 3: Manual Setup
 
 ```bash
 # 1. Copy environment template
@@ -112,7 +125,7 @@ mkdir -p models/{huggingface,torch,beats,modelscope} data/{uploads,outputs,expor
 ./openaudio.sh start
 
 # 5. Download models
-./scripts/download-models.sh --docker
+./scripts/download-models.sh
 ```
 
 Note: MinIO buckets are automatically created by the backend on startup.
@@ -147,7 +160,11 @@ Note: MinIO buckets are automatically created by the backend on startup.
 ./openaudio.sh rebuild SERVICE # Rebuild specific service
 
 # Model management
-./openaudio.sh download-models # Download ML models
+./openaudio.sh download-models # Download ML models (via Docker)
+
+# Image management (from cloned repo only)
+./openaudio.sh push            # Build + push images to DockerHub
+./openaudio.sh push --version=0.1.0  # Tag with version
 
 # Maintenance
 ./openaudio.sh clean           # Clean up Docker resources
@@ -228,6 +245,20 @@ curl -X POST "http://localhost:5474/api/v1/export/region/{file_id}?start_time=10
 | PostgreSQL | 5476 | Primary database (pgvector) |
 | Redis | 5477 | Celery task queue broker |
 | MinIO | 5478/5479 | Object storage (API/Console) |
+
+### Docker Images
+
+Pre-built images are published to DockerHub under `davidamacey/`:
+
+| Image | Dockerfile | Used by |
+|-------|------------|---------|
+| `openaudio-backend` | `backend/Dockerfile` | backend, cpu-worker, beat, flower |
+| `openaudio-torch` | `backend/Dockerfile.torch` | celery-torch-worker |
+| `openaudio-sam` | `backend/Dockerfile.sam` | celery-sam-worker |
+| `openaudio-enhance` | `backend/Dockerfile.enhance` | celery-enhance-worker |
+| `openaudio-frontend` | `frontend/Dockerfile.prod` | frontend |
+
+Pin a version by setting `IMAGE_TAG=0.1.0` in `.env` (default: `latest`).
 
 ### ML Models
 
@@ -384,7 +415,7 @@ OpenAudio/
 │   │   │   └── utils/       # Timeline, time, transform, waveform, audioExtraction utilities
 │   │   └── routes/          # Pages: landing, login, register, library, collection workspace
 │   └── static/              # Static assets
-├── scripts/                 # Shell scripts (setup, model download)
+├── scripts/                 # Shell scripts (setup, model download, image build/push)
 ├── models/                  # ML model cache (host-mounted)
 ├── data/                    # Uploaded/processed files
 ├── docker-compose.yml       # Base Docker services
@@ -520,10 +551,10 @@ For GPU acceleration:
 | File | Purpose |
 |------|---------|
 | `docker-compose.yml` | Base services (all containers) |
-| `docker-compose.override.yml` | Development mode (hot reload, debug) |
-| `docker-compose.prod.yml` | Production mode (optimized, no docs) |
+| `docker-compose.override.yml` | Development mode (hot reload, debug, builds from source) |
+| `docker-compose.prod.yml` | Production mode (pulls from `davidamacey/openaudio-*` on DockerHub) |
 | `docker-compose.gpu.yml` | GPU runtime overlay (NVIDIA) |
-| `docker-compose.offline.yml` | Offline mode (no model downloads) |
+| `docker-compose.offline.yml` | Offline mode (no image pulls, no model downloads) |
 
 ## Troubleshooting
 
@@ -555,8 +586,8 @@ docker run --rm --gpus all nvidia/cuda:12.0-base nvidia-smi
 # Set HuggingFace token
 export HF_TOKEN=your-token
 
-# Re-run download
-./scripts/download-models.sh --docker
+# Re-run download (uses Docker containers by default)
+./scripts/download-models.sh
 ```
 
 **Celery tasks stuck**

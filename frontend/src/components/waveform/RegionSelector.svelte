@@ -1,5 +1,6 @@
 <script lang="ts">
   import { selectionStore } from "$lib/stores/selection.svelte";
+  import { playbackStore } from "$lib/stores/playback.svelte";
   import { formatTimestamp } from "$lib/utils/time";
 
   interface Props {
@@ -7,6 +8,7 @@
     pixelsPerSecond?: number;
     height?: number;
     offset?: number;
+    regionSelectMode?: boolean;
   }
 
   let {
@@ -14,6 +16,7 @@
     pixelsPerSecond = 100,
     height = 100,
     offset = 0,
+    regionSelectMode = false,
   }: Props = $props();
 
   let containerElement: HTMLDivElement;
@@ -40,22 +43,63 @@
     const x = event.clientX - rect.left;
     const time = x / pixelsPerSecond + offset;
 
-    selectionStore.startSelection(time);
+    if (regionSelectMode) {
+      // Region selection mode: drag to create a selection region
+      selectionStore.startSelection(time);
 
-    function handleMouseMove(e: MouseEvent) {
-      const moveX = e.clientX - rect.left;
-      const moveTime = moveX / pixelsPerSecond + offset;
-      selectionStore.updateSelection(Math.max(0, Math.min(moveTime, duration)));
+      function handleMouseMove(e: MouseEvent) {
+        const moveX = e.clientX - rect.left;
+        const moveTime = moveX / pixelsPerSecond + offset;
+        selectionStore.updateSelection(Math.max(0, Math.min(moveTime, duration)));
+      }
+
+      function handleMouseUp() {
+        selectionStore.endSelection();
+        document.removeEventListener("mousemove", handleMouseMove);
+        document.removeEventListener("mouseup", handleMouseUp);
+      }
+
+      document.addEventListener("mousemove", handleMouseMove);
+      document.addEventListener("mouseup", handleMouseUp);
+    } else {
+      // Seek mode: click toggles play/pause; drag to scrub
+      const wasPlaying = playbackStore.isPlaying;
+      if (wasPlaying) {
+        playbackStore.pause();
+      }
+
+      const seekTime = Math.max(0, Math.min(time, duration));
+
+      let hasDragged = false;
+
+      function handleMouseMove(e: MouseEvent) {
+        hasDragged = true;
+        const moveX = e.clientX - rect.left;
+        const moveTime = moveX / pixelsPerSecond + offset;
+        // During scrub, pause and just update position
+        if (playbackStore.isPlaying) playbackStore.pause();
+        playbackStore.seek(Math.max(0, Math.min(moveTime, duration)));
+      }
+
+      function handleMouseUp() {
+        if (hasDragged) {
+          // After scrub, resume play from final position
+          playbackStore.play();
+        } else if (!wasPlaying) {
+          // Simple click while paused: seek and play
+          playbackStore.seek(seekTime);
+          if (seekTime < duration - 0.05) {
+            playbackStore.play();
+          }
+        }
+        // If wasPlaying && !hasDragged: already paused above, stay paused
+        document.removeEventListener("mousemove", handleMouseMove);
+        document.removeEventListener("mouseup", handleMouseUp);
+      }
+
+      document.addEventListener("mousemove", handleMouseMove);
+      document.addEventListener("mouseup", handleMouseUp);
     }
-
-    function handleMouseUp() {
-      selectionStore.endSelection();
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
-    }
-
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", handleMouseUp);
   }
 
   function handleResizeStart(edge: "start" | "end", event: MouseEvent) {
@@ -102,12 +146,12 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   bind:this={containerElement}
-  class="absolute inset-0 cursor-crosshair"
+  class="absolute inset-0 {regionSelectMode ? 'cursor-crosshair' : 'cursor-pointer'}"
   style:pointer-events="auto"
   style="height: {height}px"
   onmousedown={handleMouseDown}
   role="application"
-  aria-label="Region selector"
+  aria-label="Waveform interaction area — {regionSelectMode ? 'drag to select region' : 'click to seek and play'}"
 >
   {#if hasSelection && selectionWidth > 0}
     <!-- Selection region -->

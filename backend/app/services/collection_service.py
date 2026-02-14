@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.utils import escape_like
 from app.db.models.audio_file import AudioFile
 from app.db.models.collection import Collection
 
@@ -103,7 +104,7 @@ class CollectionService:
         ).outerjoin(file_count_sq, Collection.id == file_count_sq.c.collection_id)
 
         if search:
-            search_term = f"%{search}%"
+            search_term = f"%{escape_like(search)}%"
             query = query.filter(
                 (Collection.name.ilike(search_term)) | (Collection.description.ilike(search_term))
             )

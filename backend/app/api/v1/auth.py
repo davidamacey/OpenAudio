@@ -6,6 +6,8 @@ Handles login, registration, token refresh, logout, and user profile.
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -27,6 +29,8 @@ from app.services.auth_service import (
 
 from .deps import get_current_user
 
+limiter = Limiter(key_func=get_remote_address)
+
 router = APIRouter()
 
 
@@ -37,9 +41,10 @@ async def auth_status() -> dict:
 
 
 @router.post("/login", response_model=TokenResponse)
+@limiter.limit("10/minute")
 async def login(
+    request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
-    request: Request = None,
     db: Session = Depends(get_db),
 ) -> TokenResponse:
     """
@@ -78,7 +83,9 @@ async def login(
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@limiter.limit("10/minute")
 async def register(
+    request: Request,
     user_data: UserCreate,
     db: Session = Depends(get_db),
 ) -> UserResponse:

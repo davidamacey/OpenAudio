@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.utils import escape_like, sanitize_filename
 from app.db.session import get_db
 from app.schemas.file import (
     AudioFileResponse,
@@ -359,10 +360,24 @@ async def upload_file(
     temp_path = os.path.join(settings.UPLOAD_DIR, storage_filename)
 
     try:
-        # Save file temporarily so we can hash it with imohash
-        content = await file.read()
+        # Calculate max size before streaming
+        max_size = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
+        # Stream file to disk in chunks to avoid memory exhaustion
+        total_written = 0
         async with aiofiles.open(temp_path, "wb") as out_file:
-            await out_file.write(content)
+            while chunk := await file.read(65536):
+                total_written += len(chunk)
+                if total_written > max_size:
+                    # Clean up oversized file
+                    await out_file.close()
+                    if os.path.exists(temp_path):
+                        os.remove(temp_path)
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"File too large. Maximum size: {settings.MAX_UPLOAD_SIZE_MB}MB",
+                    )
+                await out_file.write(chunk)
 
         # Compute imohash (fast sampling-based hash, works on file path)
         computed_hash = hashfile(temp_path, hexdigest=True)
@@ -383,15 +398,6 @@ async def upload_file(
 
         # Get file size
         file_size = os.path.getsize(temp_path)
-
-        # Check file size limit
-        max_size = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
-        if file_size > max_size:
-            os.remove(temp_path)
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"File too large. Maximum size: {settings.MAX_UPLOAD_SIZE_MB}MB",
-            )
 
         # Upload to MinIO
         minio_path = minio_service.upload_file(
@@ -662,7 +668,7 @@ async def list_files(
         query = query.filter(AudioFile.collection_id == collection_id)
 
     if search:
-        query = query.filter(AudioFile.name.ilike(f"%{search}%"))
+        query = query.filter(AudioFile.name.ilike(f"%{escape_like(search)}%"))
 
     query = query.order_by(AudioFile.created_at.desc())
     files = query.offset(skip).limit(limit).all()
@@ -791,7 +797,7 @@ async def download_file(
             file_data,
             media_type="application/octet-stream",
             headers={
-                "Content-Disposition": f'attachment; filename="{audio_file.original_filename}"'
+                "Content-Disposition": f'attachment; filename="{sanitize_filename(audio_file.original_filename)}"'
             },
         )
     except Exception as e:

@@ -31,7 +31,6 @@ def _flatten_update(data: SettingsUpdate) -> dict[str, Any]:
         flat["event_detection.confidence_threshold"] = am.event_detection.confidence_threshold
         flat["emotion_detection.enabled"] = am.emotion_detection.enabled
         flat["emotion_detection.use_diarization"] = am.emotion_detection.use_diarization
-        flat["vad.enabled"] = am.vad.enabled
         flat["vad.threshold"] = am.vad.threshold
         flat["separation.enabled"] = am.separation.enabled
         flat["separation.model"] = am.separation.model

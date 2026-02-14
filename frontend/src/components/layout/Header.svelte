@@ -17,7 +17,6 @@
   import AboutModal from "$components/common/AboutModal.svelte";
   import SettingsModal from "$components/common/SettingsModal.svelte";
   import { authStore } from "$lib/stores/auth.svelte";
-  import { get as apiGet } from "$lib/api/client";
 
   let mobileMenuOpen = $state(false);
   let aboutModalOpen = $state(false);
@@ -33,10 +32,11 @@
 
   async function checkSystemStatus() {
     try {
-      // Run both checks in parallel to avoid sequential delays
+      // Health endpoints live at the server root, not under /api/v1.
+      // Use plain fetch so we don't depend on the API client's baseURL.
       const [health, workers] = await Promise.all([
-        apiGet<Record<string, unknown>>("/../../health").catch(() => null),
-        apiGet<Record<string, unknown>>("/../../health/workers").catch(() => null),
+        fetch("/health").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch("/health/workers").then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
 
       if (!health) {

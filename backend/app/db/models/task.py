@@ -6,7 +6,7 @@ Represents a background processing task.
 
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, String, Text
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, relationship
 
@@ -36,6 +36,7 @@ class Task(Base):
     """
 
     __tablename__ = "tasks"
+    __table_args__ = (Index("ix_task_file_type_status", "file_id", "task_type", "status"),)
 
     # Task info
     task_type = Column(String(50), nullable=False, index=True)

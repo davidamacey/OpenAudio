@@ -27,16 +27,19 @@ const EMOTION_COLORS: Record<string, string> = {
   surprised: "#EC4899",
 };
 
-// Event category colors
+// Event category colors — distinct hues for broad categories
 const CATEGORY_COLORS: Record<string, string> = {
-  Human: "#60A5FA",
-  Music: "#F472B6",
-  Animal: "#34D399",
-  Vehicle: "#FBBF24",
-  Impact: "#F87171",
-  Nature: "#38BDF8",
-  Ambient: "#A78BFA",
-  Other: "#94A3B8",
+  Human: "#60A5FA", // blue
+  Music: "#F472B6", // pink
+  Animal: "#34D399", // green
+  Vehicle: "#FBBF24", // yellow
+  Impact: "#F87171", // red
+  Nature: "#2DD4BF", // teal
+  Ambient: "#A78BFA", // purple
+  Alarm: "#FB923C", // orange
+  Mechanical: "#E879F9", // magenta
+  Domestic: "#FDE047", // lime
+  Other: "#94A3B8", // gray
 };
 
 export function normalizeVad(segments: VadSegment[]): AnalysisResultRow {

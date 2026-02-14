@@ -30,6 +30,17 @@ from app.schemas.user import TokenResponse
 
 logger = logging.getLogger(__name__)
 
+# Shared Redis connection pool for token revocation
+_redis_pool = None
+
+
+def _get_redis() -> redis.Redis:
+    """Get a Redis client using the shared connection pool."""
+    global _redis_pool
+    if _redis_pool is None:
+        _redis_pool = redis.ConnectionPool.from_url(settings.REDIS_URL, decode_responses=True)
+    return redis.Redis(connection_pool=_redis_pool)
+
 
 class AuthService:
     """Service class for authentication operations."""
@@ -277,7 +288,7 @@ class AuthService:
             return  # Already expired
 
         try:
-            r = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+            r = _get_redis()
             r.setex(f"revoked_jti:{jti}", ttl, "1")
         except Exception:
             logger.warning("Failed to add JTI to Redis blacklist")
@@ -300,14 +311,15 @@ class AuthService:
         """
         Check if a token JTI is in the Redis blacklist.
 
-        Fails open (returns False) if Redis is unavailable.
+        Fails closed (returns True) if Redis is unavailable,
+        rejecting tokens when revocation status cannot be verified.
         """
         try:
-            r = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+            r = _get_redis()
             return r.exists(f"revoked_jti:{jti}") > 0
         except Exception:
-            logger.warning("Redis unavailable for JTI check - failing open")
-            return False
+            logger.warning("Redis unavailable for JTI check - failing closed")
+            return True
 
     def create_first_admin(self) -> User | None:
         """
@@ -342,8 +354,8 @@ class AuthService:
         logger.info("=" * 60)
         logger.info("FIRST ADMIN ACCOUNT CREATED")
         logger.info("  Email:    %s", email)
-        logger.info("  Password: %s", password)
-        logger.info("  CHANGE THIS PASSWORD IMMEDIATELY!")
+        logger.debug("  Password: %s", password)
+        logger.info("  Default password in use — change it immediately!")
         logger.info("=" * 60)
 
         return user

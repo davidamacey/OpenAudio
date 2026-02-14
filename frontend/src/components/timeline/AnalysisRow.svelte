@@ -7,9 +7,10 @@
     pixelsPerSecond: number;
     duration: number;
     height?: number;
+    showLabels?: boolean;
   }
 
-  let { segments, pixelsPerSecond, duration, height = 28 }: Props = $props();
+  let { segments, pixelsPerSecond, duration, height = 28, showLabels = false }: Props = $props();
 
   const totalWidth = $derived(duration * pixelsPerSecond);
   const currentTime = $derived(playbackStore.currentTime);
@@ -54,13 +55,17 @@
     {@const width = Math.max((seg.end - seg.start) * pixelsPerSecond, 2)}
     <button
       type="button"
-      class="absolute top-1 bottom-1 rounded-sm hover:opacity-100 transition-opacity cursor-pointer"
+      class="absolute top-1 bottom-1 rounded-sm hover:opacity-100 transition-opacity cursor-pointer overflow-hidden flex items-center"
       style="left: {left}px; width: {width}px; background-color: {seg.color}; opacity: 0.65"
       title="{seg.label} ({seg.start.toFixed(1)}s - {seg.end.toFixed(1)}s)"
       onmouseenter={(e) => handleMouseEnter(seg, e)}
       onmouseleave={handleMouseLeave}
       onclick={() => handleSegmentClick(seg)}
-    ></button>
+    >
+      {#if showLabels && width > 24}
+        <span class="text-[8px] text-white/95 pl-1.5 pr-0.5 truncate leading-none">{seg.label}</span>
+      {/if}
+    </button>
   {/each}
 
   <!-- Playhead -->

@@ -144,7 +144,7 @@ class YAMNetWrapper:
         # Convert to tensor and preprocess to mel spectrogram patches
         waveform = torch.from_numpy(audio).float().unsqueeze(0)  # (1, samples)
 
-        with torch.no_grad():
+        with torch.inference_mode():
             # Preprocess: waveform -> mel spectrogram patches
             patches = self.preprocessor(waveform, self.sample_rate)
             # patches shape: (num_patches, 1, 96, 64) - mel spectrogram patches
@@ -287,7 +287,7 @@ class YAMNetWrapper:
 
         waveform = torch.from_numpy(audio).float().unsqueeze(0)
 
-        with torch.no_grad():
+        with torch.inference_mode():
             patches = self.preprocessor(waveform, self.sample_rate)
             if patches.dim() == 3:
                 patches = patches.unsqueeze(1)

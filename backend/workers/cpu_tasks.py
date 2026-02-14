@@ -48,13 +48,13 @@ def detect_voice_activity(
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
 
+    temp_path = os.path.join(settings.UPLOAD_DIR, f"vad_{file_id}.tmp")
     try:
         with SessionManager() as db:
             audio_file = db.query(AudioFile).filter(AudioFile.id == file_id).first()
             if not audio_file:
                 raise ValueError(f"Audio file {file_id} not found")
 
-            temp_path = os.path.join(settings.UPLOAD_DIR, f"vad_{file_id}.tmp")
             os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
             minio_service.download_file(
                 settings.MINIO_BUCKET_AUDIO,
@@ -80,21 +80,21 @@ def detect_voice_activity(
 
             update_task_status(task_id, TaskStatus.PROCESSING, progress=80)
 
-            for seg in segments:
-                db.add(
-                    VadSegment(
-                        file_id=file_id,
-                        start_time=seg["start"],
-                        end_time=seg["end"],
-                        confidence=seg["confidence"],
-                        is_speech=seg["is_speech"],
-                        model="silero_vad",
-                    )
-                )
+            db.bulk_insert_mappings(
+                VadSegment,
+                [
+                    {
+                        "file_id": file_id,
+                        "start_time": seg["start"],
+                        "end_time": seg["end"],
+                        "confidence": seg["confidence"],
+                        "is_speech": seg["is_speech"],
+                        "model": "silero_vad",
+                    }
+                    for seg in segments
+                ],
+            )
             db.commit()
-
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
 
             speech_count = sum(1 for s in segments if s["is_speech"])
             result = {
@@ -111,6 +111,9 @@ def detect_voice_activity(
         logger.error(f"VAD failed: {e}")
         update_task_status(task_id, TaskStatus.FAILED, error=str(e))
         raise
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 @shared_task(bind=True, queue="cpu")
@@ -295,6 +298,7 @@ def extract_audio_features(
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
 
+    temp_path = os.path.join(settings.UPLOAD_DIR, f"features_{file_id}.tmp")
     try:
         with SessionManager() as db:
             # Get audio file
@@ -303,7 +307,6 @@ def extract_audio_features(
                 raise ValueError(f"Audio file {file_id} not found")
 
             # Download file
-            temp_path = os.path.join(settings.UPLOAD_DIR, f"features_{file_id}.tmp")
             os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
             minio_service.download_file(
@@ -359,10 +362,6 @@ def extract_audio_features(
 
             db.commit()
 
-            # Cleanup
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
-
             result = {
                 "file_id": str(file_id),
                 "features": list(extracted.keys()),
@@ -377,6 +376,9 @@ def extract_audio_features(
         logger.error(f"Feature extraction failed: {e}")
         update_task_status(task_id, TaskStatus.FAILED, error=str(e))
         raise
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 @shared_task(bind=True, queue="cpu")
@@ -509,6 +511,7 @@ def analyze_audio_metrics(
 
     update_task_status(task_id, TaskStatus.PROCESSING, progress=0)
 
+    temp_path = os.path.join(settings.UPLOAD_DIR, f"analyze_{file_id}.tmp")
     try:
         with SessionManager() as db:
             # Get audio file
@@ -517,7 +520,6 @@ def analyze_audio_metrics(
                 raise ValueError(f"Audio file {file_id} not found")
 
             # Download file
-            temp_path = os.path.join(settings.UPLOAD_DIR, f"analyze_{file_id}.tmp")
             os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
             minio_service.download_file(
@@ -555,10 +557,6 @@ def analyze_audio_metrics(
 
             update_task_status(task_id, TaskStatus.PROCESSING, progress=80)
 
-            # Cleanup
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
-
             result = {
                 "file_id": str(file_id),
                 "rms": rms,
@@ -579,3 +577,6 @@ def analyze_audio_metrics(
         logger.error(f"Analysis failed: {e}")
         update_task_status(task_id, TaskStatus.FAILED, error=str(e))
         raise
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)

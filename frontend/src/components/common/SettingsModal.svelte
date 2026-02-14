@@ -175,19 +175,10 @@
 
             <!-- VAD -->
             <fieldset>
-              <div class="flex items-center justify-between mb-3">
-                <div>
-                  <legend class="text-sm font-medium text-white">Voice Activity Detection</legend>
-                  <p class="text-xs text-gray-500 mt-0.5">Silero VAD v6 (CPU-only)</p>
-                </div>
-                <label class="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    class="sr-only peer"
-                    bind:checked={settingsStore.analysisModels.vad.enabled}
-                  />
-                  <div class="w-9 h-5 bg-gray-600 peer-focus:ring-2 peer-focus:ring-primary-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
-                </label>
+              <div class="mb-3">
+                <legend class="text-sm font-medium text-white">Voice Activity Detection</legend>
+                <p class="text-xs text-gray-500 mt-0.5">Silero VAD v6 (CPU-only)</p>
+                <p class="text-xs text-primary-400/80 mt-1">Always runs during analysis. Required by diarization and emotion detection.</p>
               </div>
               <div>
                 <label class="block text-xs text-gray-400 mb-1" for="vadThreshold">Threshold: {settingsStore.analysisModels.vad.threshold.toFixed(2)}</label>
@@ -257,7 +248,8 @@
             <!-- Analysis Toggles -->
             <fieldset>
               <legend class="text-sm font-medium text-white mb-3">Audio Features</legend>
-              <p class="text-xs text-gray-500 mb-4">Extract musical and audio characteristics.</p>
+              <p class="text-xs text-gray-500 mb-2">Extract musical and audio characteristics.</p>
+              <p class="text-xs text-gray-500 mb-4 italic">Not included in full analysis. Run individually via Feature Extraction.</p>
               <div class="space-y-3">
                 <div class="flex items-center justify-between">
                   <span class="text-sm text-gray-300">BPM Detection</span>
@@ -392,6 +384,7 @@
             <div class="mb-6">
               <h2 class="text-lg font-semibold text-white mb-1">Audio Processing</h2>
               <p class="text-sm text-gray-400">Configure default audio processing parameters.</p>
+              <p class="text-xs text-gray-500 mt-1 italic">These settings are stored for future use but do not yet affect the analysis pipeline.</p>
             </div>
 
             <div>
@@ -468,6 +461,7 @@
             <div class="mb-6">
               <h2 class="text-lg font-semibold text-white mb-1">GPU & Performance</h2>
               <p class="text-sm text-gray-400">Configure GPU memory usage and precision settings.</p>
+              <p class="text-xs text-gray-500 mt-1 italic">These settings are stored for future use. GPU workers currently use their container-level defaults.</p>
             </div>
 
             <div class="flex items-center justify-between">
