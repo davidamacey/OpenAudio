@@ -18,7 +18,10 @@ RUN apk add --no-cache \
 # Copy package files
 COPY package.json package-lock.json ./
 
-# Install dependencies
+# Copy scripts needed for postinstall
+COPY scripts ./scripts
+
+# Install dependencies (runs postinstall script)
 RUN npm ci
 
 # Copy application code
