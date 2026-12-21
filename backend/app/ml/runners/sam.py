@@ -101,7 +101,7 @@ class _SamAudio:
         import torch
 
         tensor = torch.from_numpy(np.ascontiguousarray(audio, dtype=np.float32))[None, :]
-        batch = self._processor(descriptions=[prompt], audios=[tensor]).to(self._model.device)
+        batch = self._processor(descriptions=[prompt], audios=[tensor]).to(cuda_device())
         with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
             result = self._model.separate(batch, predict_spans=False, reranking_candidates=1)
         target = result.target[0].clamp(-1, 1).float().cpu().numpy()

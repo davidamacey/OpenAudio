@@ -13,6 +13,11 @@ pyannote.audio==4.2.0
 funasr==1.4.30
 modelscope==1.40.3
 nemo-toolkit[asr]==3.1.0
+# perception_models (SAM Audio's text and audio encoders) imports xformers.ops at load.
+xformers==0.0.36
+# xformers' attention ops need MSLK, built per torch CUDA version and published only on the PyTorch index
+# (PyPI has an empty 0.0.0 placeholder). https://github.com/meta-pytorch/MSLK
+mslk @ https://download.pytorch.org/whl/cu130/mslk-1.4.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl#sha256=59dc87eee50eccf7e92621e4a983e9ac0002bb515ce804f80978b2d879952c09
 
 # SAM Audio and its git-only dependencies, pinned by commit. These lines also override the unpinned git URLs
 # that sam-audio declares (https://github.com/facebookresearch/sam-audio/blob/main/pyproject.toml).

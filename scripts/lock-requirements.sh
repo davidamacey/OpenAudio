@@ -33,10 +33,9 @@ common=(
 # setuptools 81 dropped pkg_resources, which older audio packages still import.
 grep ' @ git+' gpu.in > "$tmp/overrides"
 printf 'numpy>=2.5,<2.6\nprotobuf>=6.33\nsetuptools<81\n' >> "$tmp/overrides"
-# Training and evaluation tools of perception_models that inference never imports, xformers (not used,
-# plan 3.6), and audiobox_aesthetics (declared by sam-audio, imported nowhere in it).
+# Training and evaluation tools of perception_models that inference never imports, and audiobox_aesthetics (declared by sam-audio, imported nowhere in it).
 printf '%s\n' audiobox-aesthetics datatrove decord lm-eval opencv-python pycocoevalcap rouge-score \
-    viztracer xformers > "$tmp/excludes"
+    viztracer > "$tmp/excludes"
 
 for name in api dev; do
     echo "== $name"

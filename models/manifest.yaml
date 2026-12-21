@@ -71,6 +71,21 @@ models:
           - path: model.safetensors
             size: 342863548
             sha256: 314935693ed1dcef07576ca0c41277c51c642f3847bc5eb03918c5277eb79af9
+  - id: ced-labels
+    task: events
+    status: required
+    licence: MIT
+    gated: false
+    layout: hub
+    repo: topel/ConvNeXt-Tiny-AT
+    homepage: https://huggingface.co/topel/ConvNeXt-Tiny-AT
+    snapshots:
+      - revision: e3eaf4c49769f034942da9062d0fee436657560b
+        ref: main
+        files:
+          - path: class_labels_indices.csv
+            size: 14675
+            git_sha1: 3a2767e81114adecde59992cf6607f31c1862f4c
   - id: ast-audioset
     task: events
     status: fallback
