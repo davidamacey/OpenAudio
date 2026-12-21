@@ -6,6 +6,7 @@ exactly the parameters of the original (BE H4).
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
@@ -105,6 +106,15 @@ STEP_ORDER: tuple[AnalysisStep, ...] = (
     "events",
     "features",
 )
+
+
+def ordered_steps(steps: Iterable[AnalysisStep]) -> list[AnalysisStep]:
+    """The requested steps in the order they must run, with what they depend on added."""
+    wanted: set[AnalysisStep] = set(steps)
+    # Emotion is scored per stretch of speech, which only diarization or speech detection provides.
+    if "emotion" in wanted and not wanted & {"vad", "diarization"}:
+        wanted.add("vad")
+    return [s for s in STEP_ORDER if s in wanted]
 
 
 def validate(kind: JobKind, params: BaseModel | dict[str, Any]) -> dict[str, Any]:

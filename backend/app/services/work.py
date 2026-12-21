@@ -12,7 +12,7 @@ from app.core.errors import Conflict, Invalid, NotFound
 from app.db.enums import JobKind, RecordingStatus, RequestedVia
 from app.db.models import Job, Recording
 from app.jobs import flow
-from app.jobs.params import STEP_KINDS, STEP_ORDER, AnalyzeParams, BatchParams, StepParams
+from app.jobs.params import STEP_KINDS, AnalyzeParams, BatchParams, StepParams, ordered_steps
 from app.repositories import recordings as rec_repo
 from app.schemas.jobs import Job as JobOut
 from app.schemas.recordings import (
@@ -49,8 +49,7 @@ def build_analyze_chain(
 ) -> Job:
     """A parent `analyze` job and one child per step, in dependency order (diarization before the
     steps that read its turns). Nothing is sent until `flow.start_children` and a commit."""
-    wanted = set(steps)
-    ordered = [s for s in STEP_ORDER if s in wanted]
+    ordered = ordered_steps(steps)
     chain = flow.create(
         db,
         JobKind.analyze,

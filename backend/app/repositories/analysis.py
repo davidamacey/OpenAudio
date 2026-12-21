@@ -20,6 +20,7 @@ from app.db.models import (
     Annotation,
     AudioFeatures,
     ModelVersion,
+    Recording,
     Speaker,
     TranscriptWord,
 )
@@ -77,6 +78,11 @@ def current_run(db: Session, recording_id: int, kind: ModelTask) -> AnalysisRun 
 def make_current(db: Session, run_id: int) -> None:
     """Retire the previous current run of the same (recording, kind) and promote this one."""
     run = db.scalars(select(AnalysisRun).where(AnalysisRun.id == run_id).with_for_update()).one()
+    # Two runs of one recording finishing together take turns: without this both see no current run and
+    # the second breaks uq_analysis_runs_current.
+    db.execute(
+        select(Recording.id).where(Recording.id == run.recording_id).with_for_update(key_share=True)
+    )
     previous = db.scalars(
         select(AnalysisRun)
         .where(

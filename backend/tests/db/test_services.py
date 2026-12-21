@@ -4,16 +4,20 @@ match, identities, collections (plan 6: Ingest, Labels, Speaker match, URL impor
 from __future__ import annotations
 
 import io
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import UUID
 
 import pytest
+from sqlalchemy import Engine, delete
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import Conflict, Invalid
 from app.db.enums import Layer, ModelTask, RequestedVia, Source
-from app.db.models import Annotation
+from app.db.models import Annotation, ModelVersion, Recording
 from app.repositories import analysis as analysis_repo
 from app.schemas.annotations import AnnotationCreate, AnnotationUpdate, BulkRequest, BulkSet
 from app.schemas.collections import CollectionCreate
@@ -178,3 +182,35 @@ def test_bulk_annotations_may_name_different_columns_and_keep_order(db: Session)
         ],
     )
     assert [db.get_one(Annotation, i).label for i in ids] == ["first", "second", "third"]
+
+
+def test_two_runs_finishing_together_leave_one_current(engine: Engine) -> None:
+    """Real transactions on two connections; the recording is removed afterwards."""
+    with Session(engine) as setup:
+        rec = factories.recording(setup)
+        key = f"race-{uuid.uuid4().hex}"  # committed for real, so it must not collide
+        first = factories.run(setup, rec, ModelTask.enhance, key=f"{key}-a")
+        second = factories.run(setup, rec, ModelTask.enhance, key=f"{key}-b")
+        setup.commit()
+        rec_id, ids = rec.id, (first.id, second.id)
+
+    def finish_second() -> None:
+        with Session(engine) as other:
+            analysis_repo.make_current(other, ids[1])
+            other.commit()
+
+    try:
+        with Session(engine) as one, ThreadPoolExecutor(1) as pool:
+            analysis_repo.make_current(one, ids[0])  # holds the lock until the commit below
+            pending = pool.submit(finish_second)
+            time.sleep(0.5)
+            one.commit()
+            pending.result(timeout=20)  # raises what the other transaction raised
+        with Session(engine) as check:
+            current = analysis_repo.current_run(check, rec_id, ModelTask.enhance)
+            assert current is not None and current.id == ids[1]
+    finally:
+        with Session(engine) as cleanup:
+            cleanup.execute(delete(Recording).where(Recording.id == rec_id))
+            cleanup.execute(delete(ModelVersion).where(ModelVersion.model_key.startswith(key)))
+            cleanup.commit()

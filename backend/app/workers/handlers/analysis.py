@@ -241,10 +241,17 @@ def run_emotion(ctx: JobContext) -> None:
         turns = repo.turns_of_current(db, rec.id, Layer.speaker) or repo.turns_of_current(
             db, rec.id, Layer.speech
         )
-    if not turns:
-        raise JobFailed(
-            "emotion needs speaker turns or speech regions: run diarization or VAD first"
+        looked = any(
+            repo.current_run(db, rec.id, kind) for kind in (ModelTask.vad, ModelTask.diarization)
         )
+    if not turns:
+        if not looked:
+            raise JobFailed(
+                "emotion needs speaker turns or speech regions: run diarization or VAD first"
+            )
+        ctx.summary = "No speech in this recording, so there is no emotion to classify."
+        ctx.result = {"segments": 0}
+        return
     with model_run(ctx, ModelTask.emotion, "emotion2vec/emotion2vec_plus_large", {}) as (
         runner,
         run_id,
