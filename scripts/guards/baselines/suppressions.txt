@@ -1,5 +1,5 @@
 # key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.
-backend/alembic/env.py	2	adopted: existed when the guard landed; fix and run --tighten
+backend/alembic/env.py	1	adopted: existed when the guard landed; fix and run --tighten
 backend/app/core/celery.py	1	adopted: existed when the guard landed; fix and run --tighten
 backend/app/main.py	1	adopted: existed when the guard landed; fix and run --tighten
 backend/tests/db_guard.py	1	adopted: existed when the guard landed; fix and run --tighten

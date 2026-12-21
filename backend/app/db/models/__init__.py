@@ -1,35 +1,27 @@
-"""Database models."""
+"""Every ORM model, imported once so `Base.metadata` is complete for Alembic and the app."""
 
-from app.db.models.audio_file import AudioFile
-from app.db.models.audio_metrics import AudioMetrics
-from app.db.models.collection import Collection
-from app.db.models.emotion_segment import EmotionSegment
-from app.db.models.export import Export
-from app.db.models.overlap_region import OverlapRegion
-from app.db.models.refresh_token import RefreshToken
-from app.db.models.separation_result import SeparationResult
-from app.db.models.sound_event import SoundEvent
-from app.db.models.speaker import Speaker
-from app.db.models.speaker_segment import SpeakerSegment
-from app.db.models.system_setting import SystemSetting
-from app.db.models.task import Task
-from app.db.models.user import User
-from app.db.models.vad_segment import VadSegment
+from app.db.models.analysis import AnalysisRun, AudioFeatures, ModelVersion
+from app.db.models.audit import AuditEvent
+from app.db.models.jobs import Job, JobOutput, Setting
+from app.db.models.labels import Annotation, LabelClass, TranscriptWord
+from app.db.models.media import Collection, CollectionRecording, Recording
+from app.db.models.speakers import EMBEDDING_DIM, Identity, Speaker
 
 __all__ = [
-    "AudioFile",
-    "AudioMetrics",
+    "EMBEDDING_DIM",
+    "AnalysisRun",
+    "Annotation",
+    "AudioFeatures",
+    "AuditEvent",
     "Collection",
-    "EmotionSegment",
-    "Export",
-    "OverlapRegion",
-    "SeparationResult",
-    "SoundEvent",
+    "CollectionRecording",
+    "Identity",
+    "Job",
+    "JobOutput",
+    "LabelClass",
+    "ModelVersion",
+    "Recording",
+    "Setting",
     "Speaker",
-    "SpeakerSegment",
-    "SystemSetting",
-    "Task",
-    "RefreshToken",
-    "User",
-    "VadSegment",
+    "TranscriptWord",
 ]

@@ -1,72 +1,39 @@
-"""
-Database Base Model
+"""Declarative base with the naming convention and the column mixins every table uses (plan 3.2)."""
 
-Base model class with common fields for all database models.
-"""
+from __future__ import annotations
 
+import uuid
 from datetime import datetime
-from typing import Any
-from uuid import uuid4
 
-from sqlalchemy import Column, DateTime, func
-from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import DeclarativeBase, declared_attr
+from sqlalchemy import BigInteger, DateTime, Identity, MetaData, Uuid, func, text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+# https://docs.sqlalchemy.org/en/20/core/constraints.html#configuring-constraint-naming-conventions
+NAMING_CONVENTION = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "uq_%(table_name)s_%(column_0_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
 
 
 class Base(DeclarativeBase):
-    """
-    Base model class with UUID primary key and timestamps.
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
-    All models inherit from this class to get:
-    - UUID primary key
-    - created_at timestamp
-    - updated_at timestamp (auto-updates on modification)
-    """
 
-    # Generate __tablename__ automatically from class name
-    @declared_attr.directive
-    def __tablename__(cls) -> str:
-        """Generate table name from class name (snake_case)."""
-        import re
+class IdMixin:
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
 
-        name = cls.__name__
-        # Convert CamelCase to snake_case
-        s1 = re.sub("(.)([A-Z][a-z]+)", r"\1_\2", name)
-        return re.sub("([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
 
-    # UUID primary key
-    id = Column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid4,
-        nullable=False,
+class PublicIdMixin:
+    public_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, unique=True, server_default=text("gen_random_uuid()")
     )
 
-    # Timestamps
-    created_at = Column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
-    )
-    updated_at = Column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        onupdate=func.now(),
-        nullable=False,
-    )
 
-    def to_dict(self) -> dict[str, Any]:
-        """Convert model to dictionary."""
-        result = {}
-        for column in self.__table__.columns:
-            value = getattr(self, column.name)
-            if isinstance(value, datetime):
-                value = value.isoformat()
-            elif hasattr(value, "hex"):  # UUID
-                value = str(value)
-            result[column.name] = value
-        return result
-
-    def __repr__(self) -> str:
-        """String representation of the model."""
-        return f"<{self.__class__.__name__}(id={self.id})>"
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

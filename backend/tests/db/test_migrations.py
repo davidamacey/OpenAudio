@@ -1,24 +1,18 @@
-"""Migration tests every project with Alembic runs in its database tier.
-
-Copy to tests/db/test_migrations.py. Set ALEMBIC_INI (default ./alembic.ini). The database comes from
-MIGRATION_TEST_URL (an empty PostgreSQL database for the real thing); without it a throwaway SQLite file is
-used, which is enough for a small project and for trying the template. The URL reaches env.py through
-`config.get_main_option("sqlalchemy.url")`.
+"""Migration tests (claude-setup templates/alembic/test_migrations.py, adapted to PostgreSQL + vchord).
 
 What each test proves that no other does:
-* an EMPTY database upgrades to head (a migration that passes on a long-lived database and fails on an empty
-  one is the common case);
-* downgrade to base then upgrade again (the round trip: downgrade bugs surface here);
-* exactly one head (two lanes that each added a revision);
+* an EMPTY database upgrades to head;
+* downgrade to base then upgrade again (the round trip);
+* exactly one head;
 * the models match the migrations (`alembic check`);
-* released revisions import no application code (their behavior must not change when the app does);
-* explicit constraint names are wrapped in `op.f()` (delete this test if the project has no naming convention).
+* revisions import no application code;
+* explicit constraint names are wrapped in `op.f()`.
+The baseline needs PostgreSQL with the vchord extension, so there is no SQLite fallback.
 """
 
 from __future__ import annotations
 
 import ast
-import os
 import sys
 from pathlib import Path
 
@@ -26,6 +20,11 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine, inspect
+
+from tests.db.conftest import ALEMBIC_INI, alembic_config
+
+pytestmark = pytest.mark.db
 
 ALLOWED_IMPORT_ROOTS = {"alembic", "sqlalchemy", *sys.stdlib_module_names}
 NAMED_OPS = {
@@ -45,11 +44,8 @@ NAMED_SA = {
 
 
 @pytest.fixture
-def cfg(tmp_path: Path) -> Config:
-    config = Config(os.environ.get("ALEMBIC_INI", "alembic.ini"))
-    url = os.environ.get("MIGRATION_TEST_URL") or f"sqlite:///{tmp_path / 'fresh.db'}"
-    config.set_main_option("sqlalchemy.url", url)
-    return config
+def cfg(database_url: str) -> Config:
+    return alembic_config(database_url)
 
 
 def revision_files(cfg: Config) -> list[Path]:
@@ -57,25 +53,38 @@ def revision_files(cfg: Config) -> list[Path]:
     return sorted(p for p in versions.glob("*.py") if p.name != "__init__.py")
 
 
-def test_upgrade_empty_to_head(cfg: Config) -> None:
+def tables(url: str) -> set[str]:
+    engine = create_engine(url)
+    try:
+        return set(inspect(engine).get_table_names())
+    finally:
+        engine.dispose()
+
+
+def test_upgrade_empty_to_head(cfg: Config, database_url: str) -> None:
+    command.downgrade(cfg, "base")
+    assert tables(database_url) <= {"alembic_version"}
     command.upgrade(cfg, "head")
-    assert ScriptDirectory.from_config(cfg).get_current_head() is not None
+    assert {"recordings", "annotations", "speakers", "jobs"} <= tables(database_url)
 
 
-def test_downgrade_to_base_then_upgrade_again(cfg: Config) -> None:
+def test_downgrade_to_base_then_upgrade_again(cfg: Config, database_url: str) -> None:
     command.upgrade(cfg, "head")
     command.downgrade(cfg, "base")
+    assert "recordings" not in tables(database_url)
     command.upgrade(cfg, "head")
+    assert "recordings" in tables(database_url)
 
 
-def test_there_is_exactly_one_head(cfg: Config) -> None:
-    heads = ScriptDirectory.from_config(cfg).get_heads()
+def test_there_is_exactly_one_head() -> None:
+    heads = ScriptDirectory.from_config(Config(str(ALEMBIC_INI))).get_heads()
     assert len(heads) == 1, f"merge or rebase the revisions: heads are {heads}"
 
 
 def test_models_match_migrations(cfg: Config) -> None:
     command.upgrade(cfg, "head")
     command.check(cfg)  # raises when autogenerate would produce a change
+    assert ScriptDirectory.from_config(cfg).get_current_head() == "0001_baseline"
 
 
 def test_revisions_import_no_application_code(cfg: Config) -> None:
@@ -102,12 +111,10 @@ def test_explicit_names_use_op_f(cfg: Config) -> None:
             func = node.func
             attr = func.attr if isinstance(func, ast.Attribute) else ""
             if attr in NAMED_OPS and node.args and isinstance(node.args[0], ast.Constant):
-                offenders.append(
-                    f"{path.name}:{node.lineno}: {attr} name is a bare string; wrap it in op.f()"
-                )
+                offenders.append(f"{path.name}:{node.lineno}: {attr} name is a bare string")
             if attr in NAMED_SA:
                 offenders += [
-                    f"{path.name}:{node.lineno}: {attr}(name=...) is a bare string; wrap it in op.f()"
+                    f"{path.name}:{node.lineno}: {attr}(name=...) is a bare string"
                     for kw in node.keywords
                     if kw.arg == "name" and isinstance(kw.value, ast.Constant)
                 ]

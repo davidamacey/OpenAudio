@@ -153,20 +153,11 @@ skips = ["*_test.py", "test_*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]
-python_files = ["test_*.py", "*_test.py"]
-python_classes = ["Test*"]
-python_functions = ["test_*"]
-addopts = "-v --tb=short --strict-markers"
+python_files = ["test_*.py"]
+addopts = "-ra --strict-markers --strict-config"
+timeout = 120
 markers = [
-    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
-    "integration: marks tests as integration tests",
-    "unit: marks tests as unit tests",
-    "gpu: marks tests requiring GPU",
-    "torch: tests requiring PyTorch (diarization, BEATs, emotion2vec)",
-    "tf: tests requiring TensorFlow (YAMNet)",
-    "sam: tests requiring SAM Audio",
-    "enhance: tests requiring DeepFilterNet",
-    "cpu: tests for CPU-only operations (features, clustering)",
+    "db: needs the PostgreSQL test database (openaudio_test) with vchord; runs in the integration wave",
 ]
 
 [tool.coverage.run]

@@ -492,3 +492,9 @@ backend/tests/conftest.py::test_email	fixture of the removed old-schema and auth
 backend/tests/conftest.py::test_engine	fixture of the removed old-schema and auth tests, not a test
 backend/tests/conftest.py::test_password	fixture of the removed old-schema and auth tests, not a test
 backend/tests/conftest.py::test_settings	fixture of the removed old-schema and auth tests, not a test
+tests/db/test_migrations.py::test_upgrade_empty_to_head	backend/tests/db/test_migrations.py::test_upgrade_empty_to_head
+tests/db/test_migrations.py::test_downgrade_to_base_then_upgrade_again	backend/tests/db/test_migrations.py::test_downgrade_to_base_then_upgrade_again
+tests/db/test_migrations.py::test_there_is_exactly_one_head	backend/tests/db/test_migrations.py::test_there_is_exactly_one_head
+tests/db/test_migrations.py::test_models_match_migrations	backend/tests/db/test_migrations.py::test_models_match_migrations
+tests/db/test_migrations.py::test_revisions_import_no_application_code	backend/tests/db/test_migrations.py::test_revisions_import_no_application_code
+tests/db/test_migrations.py::test_explicit_names_use_op_f	backend/tests/db/test_migrations.py::test_explicit_names_use_op_f
