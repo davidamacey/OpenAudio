@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from starlette.datastructures import UploadFile
 
-from app.api.deps import Config, Db, Store, bounded_upload, require_token
+from app.api.deps import Config, Db, Store, require_token
 from app.core.errors import Invalid, NotFound
 from app.schemas.tool import (
     OperationId,
@@ -113,7 +113,6 @@ def status_feed(settings: Config) -> StatusFeed:
     status_code=202,
     responses={200: {"model": ToolJob}, 202: {"model": ToolJobAccepted}},
     openapi_extra=_SUBMIT_BODY,
-    dependencies=[Depends(bounded_upload)],
 )
 async def submit_job(
     request: Request, db: Db, settings: Config, store: Store, response: Response

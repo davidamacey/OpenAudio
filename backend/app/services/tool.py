@@ -383,10 +383,14 @@ def status(db: Session, settings: Settings, job_id: UUID) -> ToolJob:
 async def wait_for(db: Session, settings: Settings, job_id: UUID, wait_s: float) -> ToolJob | None:
     """Poll the job without blocking the event loop; the finished body, or None at the deadline."""
     deadline = time.monotonic() + min(wait_s, settings.tool_max_wait_s)
+
+    def poll() -> ToolJob:
+        db.rollback()  # end the snapshot so this read sees the workers' commits
+        return status(db, settings, job_id)
+
     while time.monotonic() < deadline:
         await anyio.sleep(POLL_S)
-        db.rollback()  # end the snapshot so the next read sees the workers' commits
-        current = await anyio.to_thread.run_sync(status, db, settings, job_id)
+        current = await anyio.to_thread.run_sync(poll)
         if current.status in ("succeeded", "failed", "cancelled"):
             return current
     return None

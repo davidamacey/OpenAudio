@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.api.routes import (
     collections,
@@ -60,6 +61,25 @@ def _install_error_handlers(app: FastAPI) -> None:
         return _error(503, "the database is busy; retry shortly", "busy", {"Retry-After": "2"})
 
 
+class UploadLimit:
+    """Refuse a request body over MAX_UPLOAD_MB from its Content-Length, before anything reads it
+    (FastAPI parses forms before route dependencies run). The copy also counts bytes, for bodies
+    sent without a length."""
+
+    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes + 1024 * 1024  # room for the multipart envelope
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            length = dict(scope["headers"]).get(b"content-length", b"")
+            if length.isdigit() and int(length) > self.max_bytes:
+                response = _error(413, "the upload is larger than MAX_UPLOAD_MB", "too_large")
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def create_app(
     settings: Settings,
     lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
@@ -71,6 +91,8 @@ def create_app(
         lifespan=lifespan,
         responses=ERROR_RESPONSES,
     )
+    # Added first so CORS (added last, outermost) also wraps its 413 answers.
+    app.add_middleware(UploadLimit, max_bytes=settings.max_upload_bytes)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_allow_origins,

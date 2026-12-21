@@ -5,10 +5,10 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, File, Form, Query, UploadFile, status
 from fastapi.responses import FileResponse
 
-from app.api.deps import Config, Db, Store, bounded_upload
+from app.api.deps import Config, Db, Store
 from app.db.enums import Derivation, RecordingStatus, RequestedVia
 from app.schemas.common import Limit, Page
 from app.schemas.recordings import (
@@ -27,7 +27,6 @@ router = APIRouter(prefix="/recordings", tags=["recordings"])
 @router.post(
     "",
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(bounded_upload)],
 )
 def upload_recording(
     db: Db,

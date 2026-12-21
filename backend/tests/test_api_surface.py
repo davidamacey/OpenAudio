@@ -103,3 +103,13 @@ def test_status_feed_matches_open_speakers_shape(client: TestClient) -> None:
     assert ced["state"] == "ready" and ced["busy"] is True and ced["since"] == 5
     assert ced["available"] is False and ced["reason"]
     assert "sound-event-tagging" in ced["capabilities"] and ced["best_for"]
+
+
+def test_an_oversized_upload_is_refused_before_it_is_read(client: TestClient) -> None:
+    limit = 2048 * 1024 * 1024 + 2 * 1024 * 1024
+    resp = client.post(
+        "/api/v1/recordings",
+        content=b"x",
+        headers={"Content-Length": str(limit), "Content-Type": "multipart/form-data; boundary=x"},
+    )
+    assert resp.status_code == 413 and resp.json()["code"] == "too_large"
