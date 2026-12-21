@@ -138,7 +138,7 @@
           id: SELECTED,
           start: current.start,
           end: current.end,
-          color: 'rgb(48 209 88 / 0.18)',
+          color: css('--color-success-soft'),
           drag: true,
           resize: true,
         });
@@ -148,7 +148,7 @@
           id: RANGE,
           start: range.start,
           end: range.end,
-          color: css('--color-accent-soft') || 'rgb(10 132 255 / 0.14)',
+          color: css('--color-accent-soft'),
         });
       }
     });

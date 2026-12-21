@@ -42,7 +42,7 @@
 </script>
 
 <div
-  class="flex overflow-x-auto border-b border-line"
+  class="flex flex-wrap border-b border-line"
   role="tablist"
   aria-label={label}
   tabindex="-1"
@@ -57,14 +57,16 @@
       aria-selected={item.id === value}
       aria-controls="{idPrefix}-panel"
       tabindex={item.id === value ? 0 : -1}
-      class="inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-control whitespace-nowrap md:min-h-9 {item.id ===
+      class="inline-flex min-h-11 shrink-0 items-center gap-1 border-b-2 px-2 text-control whitespace-nowrap md:min-h-9 {item.id ===
       value
         ? 'border-accent text-fg-1'
         : 'border-transparent text-fg-2 hover:text-fg-1'}"
       onclick={() => onselect(item.id)}
     >
       {item.label}
-      {#if item.count !== undefined}<span class="chip">{item.count}</span>{/if}
+      {#if item.count !== undefined}
+        <span class="text-caption text-fg-3 tabular-nums">{item.count}</span>
+      {/if}
     </button>
   {/each}
 </div>

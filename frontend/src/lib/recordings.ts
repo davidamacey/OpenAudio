@@ -17,7 +17,8 @@ export function formatLine(
   const channels =
     r.channels === 1 ? 'mono' : r.channels === 2 ? 'stereo' : r.channels && `${r.channels} ch`;
   return [
-    (r.codec ?? r.container ?? '').toUpperCase(),
+    // ffprobe names every PCM layout separately (`pcm_s16le`, `pcm_f32le`).
+    (r.codec?.startsWith('pcm_') ? 'PCM' : (r.codec ?? r.container ?? '')).toUpperCase(),
     r.sample_rate ? `${Number((r.sample_rate / 1000).toFixed(1))} kHz` : '',
     channels || '',
   ]

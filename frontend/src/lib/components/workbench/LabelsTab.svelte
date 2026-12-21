@@ -76,7 +76,9 @@
 </script>
 
 <div class="space-y-3">
-  <div class="flex flex-wrap items-center gap-2">
+  <div
+    class="sticky top-0 z-10 -mx-3 -mt-3 flex flex-wrap items-center gap-2 bg-surface-1 px-3 py-3"
+  >
     <span
       class="chip {editor.saveState === 'saved'
         ? 'chip-success'

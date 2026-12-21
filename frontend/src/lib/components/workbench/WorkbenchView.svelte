@@ -318,9 +318,10 @@
           <JobProgress job={analysis} onretried={(job) => workbench.addJob(job)} />
         </div>
       {/if}
-      <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
+      <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]">
         <div class="surface min-w-0 space-y-3 p-3">
-          <div class="md:pl-28">
+          <div class="relative md:pl-28">
+            <p class="absolute top-6 left-0 hidden text-caption text-fg-3 md:block">Waveform</p>
             <Waveform
               {player}
               recordingId={id}

@@ -28,7 +28,8 @@
   const region = $derived(workbench.player.region);
   const job = $derived(workbench.latestJob('separation'));
   const running = $derived(starting || (!!job && !isFinished(job.status)));
-  const results = $derived(workbench.results('stem', 'residual'));
+  // What was asked for comes before what was left over.
+  const results = $derived([...workbench.results('stem'), ...workbench.results('residual')]);
   const ready = $derived(!!prompt.trim() && !running);
 
   // Picking a range is a statement of where to look; the radios can still override it.
