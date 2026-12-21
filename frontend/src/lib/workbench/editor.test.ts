@@ -99,4 +99,19 @@ describe('AnnotationEditor', () => {
     await Promise.all([first, second]);
     expect(rows()[0].label).toBe('second');
   });
+
+  it('does not let a slow reload undo an edit made while it ran', async () => {
+    const { editor, api } = await loaded([annotation('1', { label: 'old' })]);
+    const list = api.listAnnotations.getMockImplementation()!;
+    api.listAnnotations.mockImplementationOnce(async () => {
+      // Read before the edit, delivered after it.
+      const stale = await list();
+      await new Promise((r) => setTimeout(r, 10));
+      return stale;
+    });
+    const reloading = editor.load();
+    const saving = editor.update('1', { label: 'new' });
+    await Promise.all([reloading, saving]);
+    expect(editor.items[0].label).toBe('new');
+  });
 });

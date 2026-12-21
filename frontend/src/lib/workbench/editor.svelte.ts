@@ -58,15 +58,20 @@ export class AnnotationEditor {
     return this.pending ? 'saving' : this.saveError ? 'error' : 'saved';
   }
 
-  async load(): Promise<void> {
-    this.loadError = '';
-    try {
-      this.#set(await this.api.listAnnotations(this.recordingId));
-    } catch (err) {
-      this.loadError = errorText(err);
-    } finally {
-      this.loading = false;
-    }
+  /** Takes its turn behind pending saves, so what it reads includes them. */
+  load(): Promise<void> {
+    const run = this.#queue.then(async () => {
+      this.loadError = '';
+      try {
+        this.#set(await this.api.listAnnotations(this.recordingId));
+      } catch (err) {
+        this.loadError = errorText(err);
+      } finally {
+        this.loading = false;
+      }
+    });
+    this.#queue = run;
+    return run;
   }
 
   select(id: string): void {
