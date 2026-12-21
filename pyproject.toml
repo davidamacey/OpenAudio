@@ -2,19 +2,19 @@
 
 [project]
 name = "openaudio"
-version = "0.1.0"
+version = "0.2.0"
 description = "AI-powered audio analysis platform with speaker diarization, sound event detection, and semantic search"
 authors = [
     {name = "OpenAudio Contributors"}
 ]
 requires-python = ">=3.11"
 readme = "README.md"
-license = {text = "MIT"}
+license = {text = "AGPL-3.0-only"}
 keywords = ["audio", "ai", "speaker-diarization", "sound-detection", "machine-learning"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: GNU Affero General Public License v3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Topic :: Multimedia :: Sound/Audio :: Analysis",
