@@ -8,7 +8,9 @@
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
   import { formatBytes } from '#lib/format.js';
+  import { JOBS, shortName } from '#lib/modelJobs.js';
   import { systemStore } from '#lib/stores/system.svelte.js';
 
   const STATE: Record<ModelState, { chip: string; label: string }> = {
@@ -58,21 +60,31 @@
     <EmptyState icon="cpu" title="No models registered" />
   {:else}
     <div class="card-grid">
-      {#each models as m (m.key + m.task)}
-        <article class="surface flex flex-col gap-2 p-3">
-          <h2 class="text-body font-semibold break-all">{m.key}</h2>
-          <div class="flex flex-wrap gap-1.5">
-            <span class="chip {STATE[m.state].chip}">{STATE[m.state].label}</span>
-            <span class="chip chip-accent">{m.task}</span>
-          </div>
-          <p class="text-meta text-fg-3">
-            {m.vram_gb ? `${m.vram_gb} GB VRAM` : 'Runs on the CPU'} · {m.licence}
-          </p>
-          {#if m.revision}
-            <p class="text-meta text-fg-3" title={m.revision}>
-              Revision <code>{m.revision.slice(0, 12)}</code>
+      {#each models.map((m) => ({ ...m, job: JOBS[m.task] })) as m (m.key + m.task)}
+        <article class="surface flex gap-3 p-3">
+          <span
+            class="flex size-9 shrink-0 items-center justify-center rounded-control {m.job.tint}"
+          >
+            <Icon name={m.job.icon} size={18} />
+          </span>
+          <div class="min-w-0 space-y-1">
+            <h2 class="text-body font-semibold">{m.job.name}</h2>
+            <p class="text-meta break-words text-fg-2" title={m.key}>{shortName(m.key)}</p>
+            <!-- An outside service has no weights here; absent means nobody configured it. -->
+            {#if m.key === 'opentranscribe' && m.state === 'absent'}
+              <span class="chip">Not set up</span>
+            {:else}
+              <span class="chip {STATE[m.state].chip}">{STATE[m.state].label}</span>
+            {/if}
+            <p class="text-meta text-fg-3">
+              {m.vram_gb ? `${m.vram_gb} GB VRAM` : 'Runs on the CPU'} · {m.licence}
             </p>
-          {/if}
+            {#if m.revision}
+              <p class="text-meta text-fg-3" title={m.revision}>
+                Revision <code>{m.revision.slice(0, 12)}</code>
+              </p>
+            {/if}
+          </div>
         </article>
       {/each}
     </div>
@@ -132,7 +144,9 @@
               </span>
             </li>
           {:else}
-            <li class="text-fg-3">No GPU visible.</li>
+            <li class="text-fg-3">
+              GPU memory is not reported here; the GPU worker holds the card.
+            </li>
           {/each}
           {#each info.disks as disk (disk.path)}
             <li class="text-fg-2">
