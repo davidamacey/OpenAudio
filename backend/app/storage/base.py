@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import BinaryIO, Protocol
 from uuid import UUID
@@ -43,3 +44,12 @@ def peaks_key(recording_id: UUID) -> str:
 
 def output_key(output_id: UUID, ext: str) -> str:
     return f"outputs/{output_id}.{ext}"
+
+
+_EXT = re.compile(r"^[a-z0-9]{1,8}$")
+
+
+def safe_extension(filename: str) -> str:
+    """The file name's extension when it is short and plain, else `bin`; never a path part."""
+    ext = Path(filename).suffix.lower().lstrip(".")
+    return ext if _EXT.match(ext) else "bin"
