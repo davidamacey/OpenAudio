@@ -94,6 +94,8 @@ class PyannoteDiarizer:
         pipeline = Pipeline.from_pretrained(str(self._snapshot()))
         if pipeline is None:
             raise RuntimeError(f"pyannote could not load {REPO} from the model store")
+        # The default batches of 32 need several free GB; 8 costs little speed and fits a shared card.
+        pipeline.segmentation_batch_size = pipeline.embedding_batch_size = 8
         self._pipeline = pipeline.to(cuda_device())
 
     def unload(self) -> None:
