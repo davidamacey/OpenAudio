@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     gpu_device_id: int = 0
     gpu_memory_limit_gb: float | None = None
     model_idle_timeout: int = 300
+    # Load the search model when the worker starts (the query worker), so no search waits for it.
+    query_preload: bool = False
 
     transcription_provider: Literal["local", "opentranscribe"] = "local"
     opentranscribe_url: str = ""

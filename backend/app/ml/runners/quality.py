@@ -4,8 +4,8 @@ Distill-MOS 0.9.1 (PyPI wheel, `distillmos/sqa.py`): `ConvTransformerSQAModel()`
 packaged in the wheel; input `[batch, samples]` 16 kHz mono, output `[batch, 1]` MOS. Runs on the CPU.
 https://github.com/microsoft/Distill-MOS
 
-audiobox_aesthetics 0.0.4 (`infer.py`): `initialize_predictor(ckpt=<checkpoint.pt>)`; a path that does
-not exist would download from the Hub, so the file is checked first. `forward([{"path": tensor
+audiobox_aesthetics 0.0.4 (`infer.py`): `initialize_predictor(ckpt=None)` loads the repo by id from
+the Hub cache; the repo ships no `checkpoint.pt`. `forward([{"path": tensor
 [channels, samples], "sample_rate": sr}])` returns `[{"CE", "CU", "PC", "PQ"}]`; it resamples to
 16 kHz, scores 10 s windows and picks the GPU itself. https://huggingface.co/facebook/audiobox-aesthetics
 """
@@ -29,7 +29,7 @@ class DistillMos:
     key = "distillmos"
     task = ModelTask.quality
     licence = "MIT"
-    vram_gb = 0.0
+    vram_gb = 0.1
     sample_rate = 16000
 
     def __init__(self, settings: Settings) -> None:
@@ -77,10 +77,10 @@ class AudioboxAesthetics(HubSnapshot):
     def load(self) -> None:
         from audiobox_aesthetics.infer import initialize_predictor
 
-        ckpt = self._snapshot() / "checkpoint.pt"
-        if not ckpt.is_file():
-            raise MissingModel(f"{AESTHETICS_REPO}/checkpoint.pt is not in the model store")
-        self._predictor = initialize_predictor(ckpt=str(ckpt))
+        # The repo ships safetensors only: with no checkpoint path the package loads it by repo id
+        # from HF_HUB_CACHE, offline. The snapshot check gives the usual missing-model error.
+        self._snapshot()
+        self._predictor = initialize_predictor(ckpt=None)
 
     def unload(self) -> None:
         self._predictor = None

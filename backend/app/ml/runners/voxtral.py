@@ -60,6 +60,8 @@ class VoxtralListener(HubSnapshot):
             dtype=torch.bfloat16,
             device_map="cuda:0",
             local_files_only=True,
+            # The extra GPU kernels are downloaded at first use, and the containers are offline.
+            use_kernels=False,
         ).eval()
 
     def unload(self) -> None:

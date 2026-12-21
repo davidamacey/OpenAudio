@@ -16,7 +16,9 @@ HOP_S = 1.0
 CELL_S = 1.0
 SHORT_S = 3.0  # a span shorter than this ...
 LOW_CONFIDENCE = 0.6  # ... and less sure than this takes its neighbour's language
-MERGE_GAP_S = 0.5  # same-language spans closer than this join
+MERGE_GAP_S = (
+    5.0  # same-language spans closer than this join, so pauses between phrases do not split
+)
 MIN_CHUNK_S = 2.0  # no transcription chunk is shorter
 EDGE_PAD_S = 0.5  # audio kept around the first and last chunk
 

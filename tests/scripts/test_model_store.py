@@ -131,7 +131,7 @@ def test_every_task_of_the_plan_has_a_required_model() -> None:
     }
 
 
-ON_DEMAND = {"clap2-small", "deepfake-wav2vec2", "gemma-4-e2b-it"}
+ON_DEMAND = {"clap2-small", "gemma-4-e2b-it"}
 
 
 def test_the_large_fallbacks_are_fetched_only_when_named() -> None:

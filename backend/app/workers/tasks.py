@@ -7,10 +7,14 @@ worker never imports what it does not run.
 from __future__ import annotations
 
 import importlib
+import logging
 from datetime import timedelta
 from typing import Any
 
+from celery.signals import worker_ready
+
 from app.core.celery import EMBED_TEXT_TASK, TASK_TIME_LIMIT_S, celery_app, task_name
+from app.core.config import get_settings
 from app.db.enums import JobKind
 from app.db.session import session_scope
 from app.jobs import flow
@@ -76,6 +80,19 @@ def embed_text(text: str) -> list[float]:
     from app.workers.handlers.search import embed_text as embed
 
     return embed(text)
+
+
+@worker_ready.connect
+def preload_query_model(**_: object) -> None:
+    if not get_settings().query_preload:
+        return
+    from app.ml.runners._common import MissingModel
+    from app.workers.handlers.search import embed_text as embed
+
+    try:
+        embed("warm up")
+    except MissingModel as exc:
+        logging.getLogger(__name__).warning("search is unavailable: %s", exc)
 
 
 @celery_app.task(name="openaudio.reap_stale_jobs")

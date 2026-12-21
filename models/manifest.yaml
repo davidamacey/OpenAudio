@@ -640,28 +640,6 @@ models:
           - path: config.json
             size: 1570
             git_sha1: 45370717b93e0c881b735d13debbbadb937d1eaa
-  - id: deepfake-wav2vec2
-    task: antispoof
-    status: fallback
-    on_demand: true
-    licence: Apache-2.0
-    gated: false
-    layout: hub
-    repo: garystafford/wav2vec2-deepfake-voice-detector
-    homepage: https://huggingface.co/garystafford/wav2vec2-deepfake-voice-detector
-    snapshots:
-      - revision: c66306024a7ede0be291e9c4558b37634782dc4e
-        ref: main
-        files:
-          - path: config.json
-            size: 2271
-            git_sha1: 7373a17a24f282bbfd50b866724dbb1e78073e98
-          - path: preprocessor_config.json
-            size: 221
-            git_sha1: 8d72516abb2e47f5e50be6df21babbd982eeb419
-          - path: model.safetensors
-            size: 1262859296
-            sha256: 905e330265c40a76955911ce86691fb4c8f2ed9c8085f4f046cac1383592a0ac
   - id: voxtral-mini-3b
     task: captioning
     status: required

@@ -103,10 +103,7 @@ LANGUAGE_KEY = "speechbrain/lang-id-voxlingua107-ecapa"
 CLAP_KEY = "laion/clap2-large-audioxl-s1B"
 MOS_KEY = "distillmos"
 AESTHETICS_KEY = "facebook/audiobox-aesthetics"
-ANTISPOOF_KEYS = (
-    "Speech-Arena-2025/DF_Arena_1B_V_1",
-    "garystafford/wav2vec2-deepfake-voice-detector",
-)
+ANTISPOOF_KEYS = ("Speech-Arena-2025/DF_Arena_1B_V_1",)
 VOXTRAL_KEY = "mistralai/Voxtral-Mini-3B-2507"
 LISTEN_KEYS = (VOXTRAL_KEY,)
 TEXT_LLM_KEY = "text-llm"
@@ -239,7 +236,7 @@ SPECS: tuple[ModelSpec, ...] = (
         LANGUAGE_KEY,
         ModelTask.language,
         "Apache-2.0",
-        0.5,
+        1.0,
         _hub(LANGUAGE_KEY),
         "speechbrain_lid:SpeechBrainLanguage",
         "gpu",
@@ -263,7 +260,7 @@ SPECS: tuple[ModelSpec, ...] = (
         MOS_KEY,
         ModelTask.quality,
         "MIT",
-        0.0,
+        0.1,
         _packaged_gpu,
         "quality:DistillMos",
         "cpu",
@@ -287,25 +284,13 @@ SPECS: tuple[ModelSpec, ...] = (
         ANTISPOOF_KEYS[0],
         ModelTask.antispoof,
         "non-commercial (see the model card)",
-        3.0,
+        6.0,
         _hub(ANTISPOOF_KEYS[0]),
         "antispoof:DfArena",
         "gpu",
         ("synthetic-speech-hint", "deepfake-detection"),
         "A hint that a voice may be synthetic; detectors are often wrong, so it is never proof.",
         20.0,
-    ),
-    ModelSpec(
-        ANTISPOOF_KEYS[1],
-        ModelTask.antispoof,
-        "Apache-2.0",
-        1.5,
-        _hub(ANTISPOOF_KEYS[1]),
-        "antispoof:Wav2Vec2Deepfake",
-        "gpu",
-        ("synthetic-speech-hint", "deepfake-detection"),
-        "Fallback synthetic-voice hint when DF Arena is missing or will not load.",
-        10.0,
     ),
     ModelSpec(
         VOXTRAL_KEY,

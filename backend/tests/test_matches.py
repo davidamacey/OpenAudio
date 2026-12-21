@@ -95,3 +95,20 @@ def test_clip_hits_rank_by_matched_fingerprints_and_skip_unknown() -> None:
     assert [h.other for h in hits] == ["x", "y"]
     assert hits[0].start_s == pytest.approx(180.0)
     assert clip_hits(results, 10.0, {"y"})[0].other == "y"
+
+
+def test_an_alignment_reports_the_two_sides_at_its_one_offset() -> None:
+    def hit(query: float, reference: float, count: int) -> dict[str, object]:
+        return {
+            "path": "a",
+            "query_start": query,
+            "query_stop": query + 20,
+            "reference_start": reference,
+            "reference_stop": reference + 20,
+            "match_count": count,
+        }
+
+    # Olaf's first fingerprints on each side can come from different partial matches.
+    (found,) = alignments([{"matches": [hit(0.104, 1.104, 500), hit(0.096, 0.656, 5)]}])
+    assert found.other_start_s - found.start_s == pytest.approx(found.offset_s, abs=1e-3)
+    assert found.other_end_s - found.end_s == pytest.approx(found.offset_s, abs=1e-3)

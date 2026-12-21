@@ -100,14 +100,17 @@ def alignments(results: Sequence[dict[str, Any]]) -> list[Alignment]:
         for c in clusters:
             weight = sum(h[4] for h in c)
             offset = sum((h[2] - h[0]) * h[4] for h in c) / max(weight, 1)
+            # One offset for both sides: each side's own extremes can come from different matches.
+            start = max(min(h[0] for h in c), -offset)
+            end = max(h[1] for h in c)
             out.append(
                 Alignment(
                     other=other,
                     offset_s=round(offset, 3),
-                    start_s=min(h[0] for h in c),
-                    end_s=max(h[1] for h in c),
-                    other_start_s=min(h[2] for h in c),
-                    other_end_s=max(h[3] for h in c),
+                    start_s=round(start, 3),
+                    end_s=end,
+                    other_start_s=round(start + offset, 3),
+                    other_end_s=round(end + offset, 3),
                     count=weight,
                 )
             )

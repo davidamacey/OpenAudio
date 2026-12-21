@@ -58,8 +58,8 @@ def test_a_short_sure_span_keeps_its_language() -> None:
 
 
 def test_small_gaps_merge_and_large_ones_do_not() -> None:
-    out = smooth([span(0, 5, "en"), span(5.3, 9, "en"), span(12, 15, "en")])
-    assert [(s.start_s, s.end_s) for s in out] == [(0, 9), (12, 15)]
+    out = smooth([span(0, 5, "en"), span(8, 9, "en"), span(16, 19, "en")])
+    assert [(s.start_s, s.end_s) for s in out] == [(0, 9), (16, 19)]
 
 
 def test_one_language_is_one_chunk_over_the_whole_speech() -> None:

@@ -219,6 +219,11 @@ services:
     environment:
       <<: *env
       CUDA_VISIBLE_DEVICES: ""
+      # One thread per core of a large host makes a query many times slower than eight threads do.
+      OMP_NUM_THREADS: "8"
+      # Loaded at start and kept: a cold model takes longer than a search waits.
+      QUERY_PRELOAD: "true"
+      MODEL_IDLE_TIMEOUT: "31536000"
     volumes: *volumes
     healthcheck:
       # A solo-pool worker cannot answer a ping while it loads the model the first time.

@@ -306,3 +306,10 @@ transformers v5.27.1 (`voxtral`, `gemma4`, `clap`, `whisper.detect_language`, no
 `cli.md`, `configuration.md`, assets); Distill-MOS; DNSMOS; audiobox-aesthetics. PyPI JSON for every pin. Docs:
 Debian sources, vchord indexing, the vLLM OpenAI-compatible server, Alembic `autocommit_block`, Celery
 `ignore_result`, PyTorch `set_per_process_memory_fraction`.
+
+## Changes made while testing (2026-12-21)
+
+- The garystafford detector was dropped: it scored real speech higher than the synthetic sample. DF Arena has no
+  fallback.
+- DNSMOS was dropped from the manifest; no runner loads it.
+- Same-language spans now join across pauses up to 5 s (planned 0.5 s split real speech at every phrase).

@@ -34,7 +34,7 @@ class SpeechBrainLanguage(HubSnapshot):
     repo = REPO
     task = ModelTask.language
     licence = "Apache-2.0"
-    vram_gb = 0.5
+    vram_gb = 1.0
     sample_rate = 16000
     min_seconds = 1.0
 
