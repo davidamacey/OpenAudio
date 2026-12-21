@@ -23,14 +23,14 @@
           <li class="surface space-y-1 p-2" data-testid="clip-match">
             <a
               class="block truncate text-body font-semibold hover:text-accent"
-              href="/r/{match.other.id}?t={match.start_s}"
-              title={match.other.name}
+              href="/r/{match.recording_id}?t={match.start_s}"
+              title={match.name}
             >
-              {match.other.name}
+              {match.name}
             </a>
             <RangeChip
-              recordingId={match.other.id}
-              name={match.other.name}
+              recordingId={match.recording_id}
+              name={match.name}
               start={match.start_s}
               end={match.end_s}
             />

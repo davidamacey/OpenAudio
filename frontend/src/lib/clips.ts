@@ -1,8 +1,15 @@
 /** What a finished clip search found: the matches it leaves in the job's result. */
-import type { Job, RecordingMatch } from './api/models';
+import type { Job } from './api/models';
 
-/** `start_s` and `end_s` say where the clip sits in the recording found. */
-export type ClipMatch = Pick<RecordingMatch, 'other' | 'start_s' | 'end_s' | 'score'>;
+/** A job result is free-form, so the API document has no type for this one. */
+export interface ClipMatch {
+  recording_id: string;
+  name: string;
+  /** Where the clip sits in that recording. */
+  start_s: number;
+  end_s: number;
+  score: number;
+}
 
 export function clipMatches(job: Pick<Job, 'result'>): ClipMatch[] {
   const matches = job.result.matches;
