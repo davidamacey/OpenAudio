@@ -1,5 +1,6 @@
 <!-- How hard to clean and whether to level the loudness. Used by one recording and by a batch. -->
 <script lang="ts">
+  import { rangeFill } from '#lib/actions/rangeFill.js';
   import type { CleanSettings } from '#lib/api/models.js';
   import Segmented from './ui/Segmented.svelte';
 
@@ -29,6 +30,7 @@
       max="1"
       step="0.05"
       bind:value={value.strength}
+      {@attach rangeFill(value.strength)}
     />
     <p class="text-meta text-fg-3">Lower keeps more of the room; higher removes more noise.</p>
   </div>

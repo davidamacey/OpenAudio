@@ -3,6 +3,7 @@
   one transport. Peaks are drawn from the server; each track streams its own audio.
 -->
 <script lang="ts">
+  import { rangeFill } from '#lib/actions/rangeFill.js';
   import type { Peaks, Recording } from '#lib/api/models.js';
   import { audioUrl, getPeaks } from '#lib/api/recordings.js';
   import { formatTime } from '#lib/format.js';
@@ -128,6 +129,7 @@
       max={span.end}
       step="0.01"
       value={at}
+      {@attach rangeFill(at)}
       oninput={(e) => seek(Number(e.currentTarget.value))}
     />
     <span class="text-meta tabular-nums">{formatTime(at - span.start)} / {formatTime(length)}</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rangeFill } from '#lib/actions/rangeFill.js';
   import { onMount } from 'svelte';
   import { errorText } from '#lib/api/client.js';
   import type { AnalysisStep, Settings } from '#lib/api/models.js';
@@ -126,11 +127,27 @@ Valve api_key: the API_TOKEN of this server, if one is set`;
           </label>
           <label class="label">
             Sound event threshold: {events.toFixed(2)}
-            <input type="range" class="range" min="0" max="1" step="0.05" bind:value={events} />
+            <input
+              type="range"
+              class="range"
+              min="0"
+              max="1"
+              step="0.05"
+              bind:value={events}
+              {@attach rangeFill(events)}
+            />
           </label>
           <label class="label">
             Speech detection threshold: {vad.toFixed(2)}
-            <input type="range" class="range" min="0.05" max="0.95" step="0.05" bind:value={vad} />
+            <input
+              type="range"
+              class="range"
+              min="0.05"
+              max="0.95"
+              step="0.05"
+              bind:value={vad}
+              {@attach rangeFill(vad)}
+            />
           </label>
           <button type="submit" class="btn btn-primary" aria-disabled={saving}>Save</button>
         </form>

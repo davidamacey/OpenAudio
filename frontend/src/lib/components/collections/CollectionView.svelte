@@ -1,5 +1,6 @@
 <!-- One collection: its recordings on a shared timeline, alignment, speaker grouping, export. -->
 <script lang="ts">
+  import { rangeFill } from '#lib/actions/rangeFill.js';
   import { onMount, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { ApiError, errorText } from '#lib/api/client.js';
@@ -201,6 +202,7 @@
                 max="0.95"
                 step="0.05"
                 bind:value={threshold}
+                {@attach rangeFill(threshold)}
               />
             </label>
             <button type="button" class="btn" aria-disabled={active(clusterJob)} onclick={group}>
