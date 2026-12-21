@@ -35,6 +35,12 @@ Appendix A maps every audit finding to a task.
   the wave, including a committed Playwright suite for the UI flows. The UI is polished and the README shows it
   with screenshots.
 
+- Added tasks (lanes A and C, each with tests): batch clean/analyze/export; trim silence and split at pauses;
+  voice clip set export (one speaker's clips plus `metadata.csv`); mute or bleep regions or words into a new
+  version; record from the microphone (webm/opus upload). Later, not now: restoration/dereverb, sound search.
+- UI: modern, matching open_speakers; clean, extract and label are complete guided workflows (A/B compare,
+  audition stem and residual, keyboard-first editing with undo and autosave).
+
 ## 1. What is broken (short)
 
 - **Will not build or install** (IN 1-11): installer writes junk into `.env`; dev frontend image fails; enhance image
