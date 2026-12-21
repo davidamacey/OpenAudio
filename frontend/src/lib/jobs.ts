@@ -1,4 +1,4 @@
-import type { JobKind, JobStatus } from './api/models';
+import type { Job, JobKind, JobStatus } from './api/models';
 
 const DONE: JobStatus[] = ['succeeded', 'failed', 'cancelled', 'skipped'];
 
@@ -7,6 +7,10 @@ export const canCancel = (status: JobStatus): boolean =>
   status === 'queued' || status === 'running';
 export const canRetry = (status: JobStatus): boolean =>
   status === 'failed' || status === 'cancelled' || status === 'skipped';
+
+/** A job's own recording, or one of the steps of a batch. Lists only return top-level jobs. */
+export const concerns = (job: Pick<Job, 'recording_id' | 'steps'>, recordingId: string): boolean =>
+  job.recording_id === recordingId || job.steps.some((s) => s.recording_id === recordingId);
 
 export const STATUS_LOOK: Record<JobStatus, { chip: string; label: string }> = {
   queued: { chip: '', label: 'Queued' },
@@ -37,4 +41,5 @@ export const KIND_LABEL: Record<JobKind, string> = {
   split: 'Split at pauses',
   redact: 'Mute or bleep',
   batch: 'Batch',
+  pipeline: 'Chat tool request',
 };

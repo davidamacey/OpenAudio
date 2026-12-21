@@ -193,6 +193,30 @@ export type ExportRequest = {
   start_s?: number | null;
 };
 
+export type FeedModel = {
+  available?: boolean;
+  best_for: string;
+  busy: boolean;
+  capabilities: Array<string>;
+  expected_load_s?: number | null;
+  gpu: number | null;
+  id: string;
+  kind?: string;
+  name: string;
+  reason?: string | null;
+  since?: number | null;
+  source?: string;
+  state: 'stopped' | 'loading' | 'ready' | 'unloading' | 'failed';
+  vram_mb: number;
+};
+
+export type FeedPool = {
+  gpu: number;
+  limit_mb?: number | null;
+  name: string;
+  used_mb?: number | null;
+};
+
 export type Gpu = {
   index: number;
   memory_total_mb: number;
@@ -293,7 +317,8 @@ export type JobKind =
   | 'trim'
   | 'split'
   | 'redact'
-  | 'batch';
+  | 'batch'
+  | 'pipeline';
 
 export type JobStatus =
   'queued' | 'running' | 'cancelling' | 'succeeded' | 'failed' | 'cancelled' | 'skipped';
@@ -549,6 +574,12 @@ export type SplitRequest = {
   min_clip_s?: number;
   min_pause_s?: number;
   pad_s?: number;
+};
+
+export type StatusFeed = {
+  models: Array<FeedModel>;
+  pools: Array<FeedPool>;
+  updated_at: number;
 };
 
 export type SystemInfo = {
