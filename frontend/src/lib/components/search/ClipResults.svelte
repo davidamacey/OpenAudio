@@ -2,7 +2,6 @@
 <script lang="ts">
   import type { Job } from '#lib/api/models.js';
   import { clipMatches } from '#lib/clips.js';
-  import { formatTime } from '#lib/format.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
   import JobProgress from '../JobProgress.svelte';
   import RangeChip from './RangeChip.svelte';
@@ -24,22 +23,17 @@
           <li class="surface space-y-1 p-2" data-testid="clip-match">
             <a
               class="block truncate text-body font-semibold hover:text-accent"
-              href="/r/{match.other.id}?t={match.other_start_s}"
+              href="/r/{match.other.id}?t={match.start_s}"
               title={match.other.name}
             >
               {match.other.name}
             </a>
-            <div class="flex flex-wrap items-center gap-2">
-              <RangeChip
-                recordingId={match.other.id}
-                name={match.other.name}
-                start={match.other_start_s}
-                end={match.other_end_s}
-              />
-              <span class="text-meta text-fg-3 tabular-nums">
-                clip {formatTime(match.start_s)} to {formatTime(match.end_s)}
-              </span>
-            </div>
+            <RangeChip
+              recordingId={match.other.id}
+              name={match.other.name}
+              start={match.start_s}
+              end={match.end_s}
+            />
           </li>
         {/each}
       </ul>
