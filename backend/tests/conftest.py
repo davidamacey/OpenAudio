@@ -7,6 +7,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from tests.db_guard import test_database_name
+
 # Set test environment before importing app
 os.environ["JWT_SECRET_KEY"] = "test-secret-key-for-testing-only-do-not-use-in-production"
 os.environ["ENCRYPTION_KEY"] = "test-encryption-key-for-testing-only"
@@ -16,7 +18,7 @@ os.environ["POSTGRES_HOST"] = os.environ.get("POSTGRES_HOST", "localhost")
 os.environ["POSTGRES_PORT"] = os.environ.get("POSTGRES_PORT", "5476")
 os.environ["POSTGRES_USER"] = os.environ.get("POSTGRES_USER", "postgres")
 os.environ["POSTGRES_PASSWORD"] = os.environ.get("POSTGRES_PASSWORD", "openaudio")
-os.environ["POSTGRES_DB"] = os.environ.get("POSTGRES_DB", "openaudio_test")
+os.environ["POSTGRES_DB"] = test_database_name(os.environ)
 os.environ["REDIS_HOST"] = os.environ.get("REDIS_HOST", "localhost")
 os.environ["REDIS_PORT"] = os.environ.get("REDIS_PORT", "5477")
 

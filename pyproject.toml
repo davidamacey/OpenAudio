@@ -23,6 +23,7 @@ classifiers = [
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+force-exclude = true
 exclude = [
     ".git",
     ".mypy_cache",
@@ -32,6 +33,7 @@ exclude = [
     "__pycache__",
     "node_modules",
     "alembic/versions",
+    "scripts/guards",  # copied from claude-setup; edited there
     "backend/app/ml/models/beats_module.py",  # Vendored from Microsoft BEATs
 ]
 

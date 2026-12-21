@@ -1,0 +1,11 @@
+# key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.
+backend/app/api/v1/collections.py::get_collection	18	adopted: existed when the guard landed; fix and run --tighten
+backend/app/api/v1/files.py::_extract_recording_timestamp	25	adopted: existed when the guard landed; fix and run --tighten
+backend/app/api/v1/files.py::get_processing_status	26	adopted: existed when the guard landed; fix and run --tighten
+backend/app/api/v1/files.py::upload_file	26	adopted: existed when the guard landed; fix and run --tighten
+backend/app/ml/models/beats_module.py::forward	35	adopted: existed when the guard landed; fix and run --tighten
+backend/app/ml/models/yamnet.py::detect_events	16	adopted: existed when the guard landed; fix and run --tighten
+backend/workers/cpu_tasks.py::align_audio	16	adopted: existed when the guard landed; fix and run --tighten
+backend/workers/export_tasks.py::export_multi_region	18	adopted: existed when the guard landed; fix and run --tighten
+scripts/download-samples.py::download_full_dataset	18	adopted: existed when the guard landed; fix and run --tighten
+scripts/download-samples.py::main	26	adopted: existed when the guard landed; fix and run --tighten
