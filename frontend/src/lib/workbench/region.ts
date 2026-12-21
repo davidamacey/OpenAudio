@@ -44,3 +44,14 @@ export function dragBounds(
   const shift = clamp(delta, -from.start, duration - from.end);
   return { start: from.start + shift, end: from.end + shift };
 }
+
+/** Ranges in time order with overlapping and touching ones joined. */
+export function mergeRegions(regions: Region[]): Region[] {
+  const out: Region[] = [];
+  for (const r of [...regions].sort((a, b) => a.start - b.start)) {
+    const last = out.at(-1);
+    if (last && r.start <= last.end) last.end = Math.max(last.end, r.end);
+    else out.push({ ...r });
+  }
+  return out;
+}

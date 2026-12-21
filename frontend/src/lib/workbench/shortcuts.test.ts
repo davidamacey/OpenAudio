@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import type { LabelClass } from '#lib/api/models.js';
-import { ignoresShortcut, shortcutFor } from './shortcuts';
+import { hotkeyProblem, ignoresShortcut, shortcutFor } from './shortcuts';
 
 const press = (key: string, mods: Partial<KeyboardEvent> = {}) =>
   shortcutFor({ key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods }, [
@@ -34,5 +33,16 @@ describe('ignoresShortcut', () => {
     expect(ignoresShortcut(el('b'), 'l')).toBe(false);
     expect(ignoresShortcut(el('t'), 'ArrowRight')).toBe(true);
     expect(ignoresShortcut(document.body, ' ')).toBe(false);
+  });
+});
+
+describe('hotkeyProblem', () => {
+  const classes = [{ id: 'c1', name: 'Cough', description: null, color_index: 0, hotkey: 'c' }];
+
+  it('refuses reserved and taken keys, and allows keeping your own', () => {
+    expect(hotkeyProblem('L', classes)).toContain('something else');
+    expect(hotkeyProblem('C', classes)).toContain('Cough');
+    expect(hotkeyProblem('c', classes, 'c1')).toBeUndefined();
+    expect(hotkeyProblem(null, classes)).toBeUndefined();
   });
 });

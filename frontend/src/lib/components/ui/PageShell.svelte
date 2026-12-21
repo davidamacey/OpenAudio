@@ -1,13 +1,17 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let { title, children }: { title: string; children: Snippet } = $props();
+  let {
+    title,
+    wide = false,
+    children,
+  }: { title: string; wide?: boolean; children: Snippet } = $props();
 </script>
 
 <svelte:head>
   <title>{title} | OpenAudio</title>
 </svelte:head>
 
-<div class="mx-auto w-full max-w-7xl px-4 py-6 md:px-6">
+<div class="mx-auto w-full px-4 py-6 md:px-6 {wide ? 'max-w-[110rem]' : 'max-w-7xl'}">
   {@render children()}
 </div>

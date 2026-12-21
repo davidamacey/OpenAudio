@@ -34,6 +34,19 @@ export const SHORTCUTS: { keys: string[]; text: string }[] = [
 /** Keys a label class cannot take. */
 export const RESERVED_KEYS = [' ', 'l', 's', 'm', '[', ']', '?'];
 
+/** Why a label class cannot take this key, or nothing. */
+export function hotkeyProblem(
+  hotkey: string | null,
+  classes: LabelClass[],
+  ownId?: string
+): string | undefined {
+  if (!hotkey) return undefined;
+  const key = hotkey.toLowerCase();
+  if (RESERVED_KEYS.includes(key)) return `The key ${key} already does something else.`;
+  const other = classes.find((c) => c.id !== ownId && c.hotkey?.toLowerCase() === key);
+  return other ? `The key ${key} belongs to ${other.name}.` : undefined;
+}
+
 const SIMPLE: Record<string, Action> = {
   ' ': { type: 'playPause' },
   ArrowUp: { type: 'step', dir: -1 },

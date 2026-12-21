@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dragBounds, withBound } from './region';
+import { dragBounds, mergeRegions, withBound } from './region';
 
 describe('withBound', () => {
   it('starts a one-second range when there is none', () => {
@@ -26,5 +26,21 @@ describe('dragBounds', () => {
   it('never lets an edge cross the other', () => {
     expect(dragBounds(from, 'start', 9, 10).start).toBeCloseTo(3.95);
     expect(dragBounds(from, 'end', -9, 10).end).toBeCloseTo(2.05);
+  });
+});
+
+describe('mergeRegions', () => {
+  it('sorts and joins overlapping ranges', () => {
+    expect(
+      mergeRegions([
+        { start: 5, end: 6 },
+        { start: 1, end: 3 },
+        { start: 2, end: 2.5 },
+        { start: 3, end: 4 },
+      ])
+    ).toEqual([
+      { start: 1, end: 4 },
+      { start: 5, end: 6 },
+    ]);
   });
 });
