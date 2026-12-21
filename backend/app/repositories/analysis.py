@@ -121,8 +121,12 @@ def add_annotations(db: Session, rows: Sequence[dict[str, Any]]) -> list[int]:
     """Bulk insert; returns the new ids in input order."""
     if not rows:
         return []
-    result = db.execute(insert(Annotation).values(list(rows)).returning(Annotation.id))
-    return [int(r) for r in result.scalars()]
+    # ORM bulk insert: rows may name different columns (some speech has no speaker), and the ids come
+    # back in input order. https://docs.sqlalchemy.org/en/21/orm/queryguide/dml.html
+    result = db.scalars(
+        insert(Annotation).returning(Annotation.id, sort_by_parameter_order=True), list(rows)
+    )
+    return [int(r) for r in result]
 
 
 def turns_of_current(

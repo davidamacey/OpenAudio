@@ -74,7 +74,8 @@ def test_every_format_reaches_ready_with_canonical_flac_peaks_and_range(
         str(sample("diarization/english_speech.wav")),
     ]
     subprocess.run([*args, *ENCODE[ext], str(src)], check=True)
-    expected = ffmpeg.probe(src).duration_s
+    # The source's length, not the encoded file's: ffprobe only estimates it for raw AAC.
+    expected = ffmpeg.probe(sample("diarization/english_speech.wav")).duration_s
     rec = api.upload(src)
     assert rec["status"] == "ready" and rec["derivation"] == "original"
     assert expected is not None and abs(rec["duration_s"] - expected) <= 0.05

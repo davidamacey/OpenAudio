@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import Conflict, Invalid
 from app.db.enums import Layer, ModelTask, RequestedVia, Source
+from app.db.models import Annotation
+from app.repositories import analysis as analysis_repo
 from app.schemas.annotations import AnnotationCreate, AnnotationUpdate, BulkRequest, BulkSet
 from app.schemas.collections import CollectionCreate
 from app.schemas.recordings import IngestAccepted
@@ -162,3 +164,17 @@ def test_the_same_voice_in_another_recording_ranks_its_identity_first(db: Sessio
     assert found.identities[0].similarity > found.identities[1].similarity
     with pytest.raises(Conflict):
         identities.create_identity(db, IdentityCreate(name="alice"))
+
+
+def test_bulk_annotations_may_name_different_columns_and_keep_order(db: Session) -> None:
+    rec = factories.recording(db)
+    base = {"recording_id": rec.id, "layer": Layer.speech, "source": Source.model}
+    ids = analysis_repo.add_annotations(
+        db,
+        [
+            {**base, "start_s": 0.0, "end_s": 1.0, "label": "first"},
+            {**base, "start_s": 1.0, "end_s": 2.0, "label": "second", "speaker_id": None},
+            {**base, "start_s": 2.0, "end_s": 3.0, "label": "third", "confidence": 0.5},
+        ],
+    )
+    assert [db.get_one(Annotation, i).label for i in ids] == ["first", "second", "third"]

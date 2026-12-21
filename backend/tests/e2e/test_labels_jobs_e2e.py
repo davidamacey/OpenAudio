@@ -142,7 +142,8 @@ def test_cluster_proposes_identities_and_align_recovers_an_offset(api: Api, tmp_
         f"/api/v1/collections/{coll['id']}/align",
         {"method": "correlation", "reference_id": a["id"]},
     )
-    assert abs(aligned["result"]["offsets_s"][b["id"]] - 1.5) <= 0.01
+    # 1.5 s of extra lead-in means this track starts 1.5 s before the reference on the shared timeline.
+    assert abs(aligned["result"]["offsets_s"][b["id"]] + 1.5) <= 0.01
 
 
 def test_tool_api_with_token_off_and_on(api: Api) -> None:
