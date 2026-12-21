@@ -13,7 +13,7 @@
   import { labelClassStore } from '#lib/stores/labelClasses.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import { buildLanes } from '#lib/workbench/lanes.js';
-  import type { Region } from '#lib/workbench/region.js';
+  import { toMs, type Region } from '#lib/workbench/region.js';
   import { ignoresShortcut, shortcutFor, type Action } from '#lib/workbench/shortcuts.js';
   import { Workbench } from '#lib/workbench/state.svelte.js';
   import ConfirmDialog from '../ConfirmDialog.svelte';
@@ -36,6 +36,7 @@
   import LabelsTab from './LabelsTab.svelte';
   import RangeBar from './RangeBar.svelte';
   import ShortcutsDialog from './ShortcutsDialog.svelte';
+  import Spectrogram from './Spectrogram.svelte';
   import SpeakersTab from './SpeakersTab.svelte';
   import TranscriptTab from './TranscriptTab.svelte';
   import Transport from './Transport.svelte';
@@ -54,6 +55,7 @@
   let dialog = $state<'' | 'export' | 'rename' | 'delete' | 'keys'>('');
   let exportKind = $state<ExportKind>('labels');
   let newName = $state('');
+  let spectrogram = $state(false);
 
   const recording = $derived(workbench.recording);
   const tab = $derived<Tab>(TABS.find((t) => t === page.url.searchParams.get('tab')) ?? 'labels');
@@ -110,8 +112,6 @@
     dialog = 'export';
   }
 
-  const round = (t: number) => Math.round(t * 1000) / 1000;
-
   /** Label the picked range, or one second from the playhead, then type its text. */
   async function addLabel(labelClassId?: string) {
     if (!player.ready) return;
@@ -123,8 +123,8 @@
     show('labels');
     await editor.create({
       layer: 'label',
-      start_s: round(range.start),
-      end_s: round(range.end),
+      start_s: toMs(range.start),
+      end_s: toMs(range.end),
       label_class_id: labelClassId ?? null,
     });
     // With a class the label is complete; without one the next thing is its text.
@@ -132,13 +132,13 @@
   }
 
   function setBounds(annotationId: string, bounds: Region) {
-    void editor.update(annotationId, { start_s: round(bounds.start), end_s: round(bounds.end) });
+    void editor.update(annotationId, { start_s: toMs(bounds.start), end_s: toMs(bounds.end) });
   }
 
   function setEdge(side: 'start' | 'end') {
     const label = editor.selected;
     if (!label) return player.setBound(side);
-    const at = round(player.time);
+    const at = toMs(player.time);
     const ok = side === 'start' ? at < label.end_s : at > label.start_s;
     if (!ok) return void toast.info('The start has to come before the end.');
     void editor.update(label.id, side === 'start' ? { start_s: at } : { end_s: at });
@@ -167,7 +167,7 @@
       case 'bound':
         return setEdge(action.side);
       case 'split':
-        if (label) void editor.split(label.id, round(player.time));
+        if (label) void editor.split(label.id, toMs(player.time));
         return;
       case 'merge':
         if (editor.checked.size > 1) void editor.merge([...editor.checked]);
@@ -319,7 +319,8 @@
         </div>
       {/if}
       <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]">
-        <div class="surface min-w-0 space-y-3 p-3 xl:sticky xl:top-4">
+        <!-- Not sticky with the spectrogram open: the column can then outgrow the window. -->
+        <div class="surface min-w-0 space-y-3 p-3 {spectrogram ? '' : 'xl:sticky xl:top-4'}">
           <div class="relative md:pl-28">
             <p class="absolute top-6 left-0 hidden text-caption text-fg-3 md:block">Waveform</p>
             <Waveform
@@ -331,7 +332,7 @@
               onselectedchange={(bounds) => setBounds(editor.selectedId, bounds)}
             />
           </div>
-          <Transport {player} />
+          <Transport {player} {spectrogram} onspectrogram={() => (spectrogram = !spectrogram)} />
           <RangeBar
             {player}
             onlabel={() => addLabel()}
@@ -339,6 +340,9 @@
             onredact={() => show('edit')}
             onexport={() => openExport('audio')}
           />
+          {#if spectrogram}
+            <Spectrogram {player} recordingId={id} />
+          {/if}
           <LabelLanes
             {lanes}
             {player}
