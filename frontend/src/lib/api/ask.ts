@@ -1,8 +1,9 @@
 import { http, query } from './client';
-import type { AskRequest, EngineInfo, Job, Page, Question } from './models';
+import type { AskRequest, AskEngineInfo, Job, Page, Question } from './models';
 
 /** The two question engines, and why one is not ready. */
-export const listEngines = async (): Promise<EngineInfo[]> => (await http.get('/ask/engines')).data;
+export const listEngines = async (): Promise<AskEngineInfo[]> =>
+  (await http.get('/ask/engines')).data;
 
 export const ask = async (
   recordingId: string,

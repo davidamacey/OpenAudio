@@ -9,7 +9,7 @@
   import { announce } from '#lib/announce.svelte.js';
   import { errorText } from '#lib/api/client.js';
   import { listCollections } from '#lib/api/collections.js';
-  import type { Collection, SearchItem } from '#lib/api/models.js';
+  import type { Collection, SearchHit } from '#lib/api/models.js';
   import { getRecording } from '#lib/api/recordings.js';
   import { searchByText, searchSimilar } from '#lib/api/search.js';
   import { formatTime, plural } from '#lib/format.js';
@@ -28,7 +28,7 @@
   let text = $state(untrack(() => q));
   let chosen = $state(untrack(() => collection));
   let collections = $state.raw<Collection[]>([]);
-  let items = $state.raw<SearchItem[] | null>(null);
+  let items = $state.raw<SearchHit[] | null>(null);
   let sourceName = $state('');
   let loading = $state(false);
   let problem = $state('');

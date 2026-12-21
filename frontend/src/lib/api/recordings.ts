@@ -7,10 +7,10 @@ import type {
   IngestAccepted,
   IntegrityReport,
   Job,
-  Measurement,
+  Measure,
   Page,
   Peaks,
-  QualityReport,
+  RecordingQuality,
   Recording,
   RecordingStatus,
   RedactRequest,
@@ -65,11 +65,11 @@ export const excerptUrl = (id: string, range: Region): string => {
 };
 
 /** Pitch, formants and voice figures of up to 30 seconds. */
-export const getMeasure = async (id: string, range: Region): Promise<Measurement> =>
+export const getMeasure = async (id: string, range: Region): Promise<Measure> =>
   (await http.get(`/recordings/${id}/measure`, { params: bounds(range) })).data;
 
 /** The scores of a recording, and of the one it was made from. */
-export const getQuality = async (id: string): Promise<QualityReport> =>
+export const getQuality = async (id: string): Promise<RecordingQuality> =>
   (await http.get(`/recordings/${id}/quality`)).data;
 
 export interface IngestOptions {

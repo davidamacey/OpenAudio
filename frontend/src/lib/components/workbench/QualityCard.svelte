@@ -4,7 +4,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import { errorText } from '#lib/api/client.js';
   import { listJobs } from '#lib/api/jobs.js';
-  import type { Job, QualityReport, QualityScore, Recording } from '#lib/api/models.js';
+  import type { Job, RecordingQuality, QualityScore, Recording } from '#lib/api/models.js';
   import { analyze, getQuality } from '#lib/api/recordings.js';
   import { startJob } from '#lib/jobActions.js';
   import { isFinished } from '#lib/jobs.js';
@@ -28,7 +28,7 @@
     { label: 'Usefulness', read: (s) => s.aesthetics?.cu },
   ];
 
-  let report = $state.raw<QualityReport | null>(null);
+  let report = $state.raw<RecordingQuality | null>(null);
   let problem = $state('');
   let starting = $state(false);
   /** Scoring jobs of this recording and of its parent that have not ended. */

@@ -1,10 +1,10 @@
 <!-- One recording that matched, with the stretches that did. -->
 <script lang="ts">
-  import type { SearchItem } from '#lib/api/models.js';
+  import type { SearchHit } from '#lib/api/models.js';
   import { formatTime } from '#lib/format.js';
   import RangeChip from './RangeChip.svelte';
 
-  let { item }: { item: SearchItem } = $props();
+  let { item }: { item: SearchHit } = $props();
 </script>
 
 <article class="surface flex flex-col gap-2 p-3" data-testid="search-result">

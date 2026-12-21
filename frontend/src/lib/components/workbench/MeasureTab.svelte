@@ -1,7 +1,7 @@
 <!-- Voice figures: of the picked range, and of each speaker. -->
 <script lang="ts">
   import { errorText } from '#lib/api/client.js';
-  import type { Measurement, Speaker } from '#lib/api/models.js';
+  import type { Measure, Speaker } from '#lib/api/models.js';
   import { analyze, getMeasure } from '#lib/api/recordings.js';
   import { formatTimestamp } from '#lib/format.js';
   import { isFinished } from '#lib/jobs.js';
@@ -23,7 +23,7 @@
   const region = $derived(workbench.player.region);
   const tooLong = $derived(!!region && region.end - region.start > MAX_MEASURE_S);
 
-  let measured = $state.raw<{ range: Region; result: Measurement } | null>(null);
+  let measured = $state.raw<{ range: Region; result: Measure } | null>(null);
   let problem = $state('');
   let attempt = $state(0);
 

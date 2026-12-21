@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { ask, listEngines, listQuestions } from '#lib/api/ask.js';
   import { errorText } from '#lib/api/client.js';
-  import type { AskEngine, EngineInfo, Question } from '#lib/api/models.js';
+  import type { AskEngine, AskEngineInfo, Question } from '#lib/api/models.js';
   import { analyze } from '#lib/api/recordings.js';
   import { formatTime } from '#lib/format.js';
   import { isFinished } from '#lib/jobs.js';
@@ -33,7 +33,7 @@
   const job = $derived(workbench.latestJob('caption', 'analyze'));
   const describing = $derived(!!job && !isFinished(job.status));
 
-  let engines = $state.raw<EngineInfo[] | null>(null);
+  let engines = $state.raw<AskEngineInfo[] | null>(null);
   let engine = $state<AskEngine>('listen');
   let text = $state('');
   let sending = $state(false);
@@ -45,6 +45,11 @@
 
   const info = $derived(engines?.find((e) => e.engine === engine));
   const ready = $derived(!!text.trim() && !!info?.ready && !sending);
+  /** Seconds the question is about, and whether the engine takes that many. */
+  const asked = $derived(
+    player.region ? player.region.end - player.region.start : workbench.recording?.duration_s
+  );
+  const tooLong = $derived(!!info?.max_audio_s && !!asked && asked > info.max_audio_s);
 
   async function readEngines() {
     try {
@@ -81,7 +86,7 @@
   });
 
   async function send() {
-    if (!ready) return;
+    if (!ready || tooLong) return;
     sending = true;
     try {
       const res = await ask(workbench.id, {
@@ -184,7 +189,12 @@
         ? `About ${formatTime(player.region.start)} to ${formatTime(player.region.end)}`
         : 'About the whole recording. Pick a range to ask about part of it.'}
     </p>
-    <button type="submit" class="btn btn-primary w-full" aria-disabled={!ready}>
+    {#if tooLong && info?.max_audio_s}
+      <p class="text-meta text-warn-text">
+        Listen hears up to {formatTime(info.max_audio_s)} at once. Pick a shorter range.
+      </p>
+    {/if}
+    <button type="submit" class="btn btn-primary w-full" aria-disabled={!ready || tooLong}>
       <Icon name="message-square-text" />
       {sending ? 'Sending' : 'Ask'}
     </button>

@@ -18,7 +18,7 @@ export type {
   CleanRequest,
   Collection,
   Derivation,
-  EngineInfo,
+  AskEngineInfo,
   FindClipAccepted,
   ExportRequest,
   Identity,
@@ -34,7 +34,7 @@ export type {
   MatchKind,
   ModelInfo,
   Peaks,
-  QualityReport,
+  RecordingQuality,
   QualityScore,
   Question,
   Readiness,
@@ -43,7 +43,7 @@ export type {
   RecordingStatus,
   RedactRequest,
   ReviewItem,
-  SearchItem,
+  SearchHit,
   SimilarRequest,
   SearchResults,
   RecordingMatches,
@@ -78,5 +78,5 @@ export type ExportKind = api.ExportRequest['kind'];
 export type ExportFormat = api.ExportRequest['format'];
 export type ImportFormat = api.BodyImportLabelsApiV1RecordingsRecordingIdLabelsImportPost['format'];
 export type AlignMethod = NonNullable<api.AlignRequest['method']>;
-export type Measurement = api.Measurement;
+export type Measure = api.Measure;
 export type VoiceSummary = api.VoiceSummary;

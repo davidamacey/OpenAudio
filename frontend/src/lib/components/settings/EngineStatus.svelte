@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { listEngines } from '#lib/api/ask.js';
   import { errorText } from '#lib/api/client.js';
-  import type { EngineInfo } from '#lib/api/models.js';
+  import type { AskEngineInfo } from '#lib/api/models.js';
   import { shortName } from '#lib/modelJobs.js';
   import ErrorState from '../ui/ErrorState.svelte';
   import Skeleton from '../ui/Skeleton.svelte';
@@ -16,7 +16,7 @@
     },
   };
 
-  let engines = $state.raw<EngineInfo[] | null>(null);
+  let engines = $state.raw<AskEngineInfo[] | null>(null);
   let problem = $state('');
 
   async function load() {

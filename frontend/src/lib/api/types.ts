@@ -606,7 +606,9 @@ export type Speaker = {
   recording_id: string;
   segment_count: number;
   speech_s: number;
-  voice_stats?: VoiceSummary | null;
+  voice_stats?: {
+    [key: string]: number | null;
+  } | null;
   synthetic_score?: number | null;
 };
 
@@ -732,16 +734,16 @@ export type Worker = {
 };
 
 export type VoiceSummary = {
-  f0_median_hz: number | null;
-  f0_min_hz: number | null;
-  f0_max_hz: number | null;
-  f1_hz: number | null;
-  f2_hz: number | null;
-  f3_hz: number | null;
-  hnr_db: number | null;
-  jitter_pct: number | null;
-  shimmer_pct: number | null;
-  voiced_fraction: number | null;
+  f0_median_hz?: number | null;
+  f0_min_hz?: number | null;
+  f0_max_hz?: number | null;
+  f1_hz?: number | null;
+  f2_hz?: number | null;
+  f3_hz?: number | null;
+  hnr_db?: number | null;
+  jitter_pct?: number | null;
+  shimmer_pct?: number | null;
+  voiced_fraction: number;
 };
 
 export type Formants = {
@@ -750,7 +752,7 @@ export type Formants = {
   f3: Array<number | null>;
 };
 
-export type Measurement = {
+export type Measure = {
   start_s: number;
   end_s: number;
   step_s: number;
@@ -760,38 +762,46 @@ export type Measurement = {
 };
 
 export type Aesthetics = {
-  pq: number | null;
-  pc: number | null;
-  ce: number | null;
-  cu: number | null;
+  pq?: number | null;
+  pc?: number | null;
+  ce?: number | null;
+  cu?: number | null;
+};
+
+export type QualityWindow = {
+  start_s: number;
+  end_s: number;
+  speech_mos?: number | null;
+  pq?: number | null;
+  pc?: number | null;
+  ce?: number | null;
+  cu?: number | null;
 };
 
 export type QualityScore = {
-  speech_mos: number | null;
-  aesthetics: Aesthetics | null;
-  speech_s: number | null;
+  speech_mos?: number | null;
+  aesthetics?: Aesthetics | null;
+  speech_s: number;
   scorer: string;
   scored_at: string;
-  windows: Array<{
-    [key: string]: unknown;
-  }>;
+  windows: Array<QualityWindow>;
 };
 
 export type QualityDelta = {
-  speech_mos: number | null;
-  aes_pq: number | null;
+  speech_mos?: number | null;
+  aes_pq?: number | null;
 };
 
-export type QualityReport = {
-  current: QualityScore | null;
-  parent: QualityScore | null;
-  delta: QualityDelta | null;
+export type RecordingQuality = {
+  current?: QualityScore | null;
+  parent?: QualityScore | null;
+  delta?: QualityDelta | null;
 };
 
 export type SearchRecording = {
   id: string;
   name: string;
-  duration_s: number | null;
+  duration_s?: number | null;
 };
 
 export type SearchRange = {
@@ -800,14 +810,14 @@ export type SearchRange = {
   score: number;
 };
 
-export type SearchItem = {
+export type SearchHit = {
   recording: SearchRecording;
   score: number;
   ranges: Array<SearchRange>;
 };
 
 export type SearchResults = {
-  items: Array<SearchItem>;
+  items: Array<SearchHit>;
 };
 
 export type SimilarRequest = {
@@ -837,7 +847,7 @@ export type AskEngine = 'listen' | 'read';
 
 export type AskRequest = {
   question: string;
-  engine: AskEngine;
+  engine?: AskEngine;
   start_s?: number | null;
   end_s?: number | null;
 };
@@ -846,10 +856,14 @@ export type Question = {
   id: string;
   engine: AskEngine;
   question: string;
-  answer: string | null;
-  start_s: number | null;
-  end_s: number | null;
-  job_id: string | null;
+  answer?: string | null;
+  label: string;
+  start_s?: number | null;
+  end_s?: number | null;
+  status?: JobStatus | null;
+  error?: string | null;
+  job_id?: string | null;
+  model_key?: string | null;
   created_at: string;
 };
 
@@ -858,14 +872,15 @@ export type AskAccepted = {
   job: Job;
 };
 
-export type EngineInfo = {
+export type AskEngineInfo = {
   engine: AskEngine;
   ready: boolean;
-  reason: string | null;
-  model_key: string | null;
+  reason?: string | null;
+  model_key?: string | null;
+  max_audio_s?: number | null;
 };
 
-export type FindClipRequest = {
+export type ClipRange = {
   start_s: number;
   end_s: number;
 };

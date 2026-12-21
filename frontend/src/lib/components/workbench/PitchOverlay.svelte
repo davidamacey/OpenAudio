@@ -3,7 +3,7 @@
   frequency scale. The times come from `/measure`.
 -->
 <script lang="ts">
-  import type { Measurement } from '#lib/api/models.js';
+  import type { Measure } from '#lib/api/models.js';
   import { hzToY, trackPath, type Scale } from '#lib/workbench/measure.js';
   import type { Region } from '#lib/workbench/region.js';
   import { TRACKS } from '#lib/voice.js';
@@ -14,7 +14,7 @@
     scale,
     height,
   }: {
-    measurement: Measurement;
+    measurement: Measure;
     /** The stretch the picture shows; the measured one may be shorter. */
     range: Region;
     scale: Scale;

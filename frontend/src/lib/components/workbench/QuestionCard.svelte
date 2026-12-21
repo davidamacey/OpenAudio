@@ -2,16 +2,12 @@
 <script lang="ts">
   import type { Question } from '#lib/api/models.js';
   import { formatDate, formatTime } from '#lib/format.js';
+  import { STATUS_LOOK } from '#lib/jobs.js';
   import type { Workbench } from '#lib/workbench/state.svelte.js';
   import Icon from '../ui/Icon.svelte';
   import JobProgress from '../JobProgress.svelte';
 
   let { question, workbench }: { question: Question; workbench: Workbench } = $props();
-
-  const ANSWER_LABEL = {
-    listen: 'AI answer from the audio',
-    read: 'AI answer from the analysis (transcript, speakers, events, emotion); it did not hear the audio',
-  };
 
   const job = $derived(workbench.jobs.find((j) => j.id === question.job_id));
   const range = $derived(
@@ -38,13 +34,17 @@
     <div class="rounded-control border border-line bg-surface-2 p-2">
       <p class="flex items-start gap-1.5 text-caption text-accent-text">
         <Icon name="bot" size={12} class="mt-0.5" />
-        {ANSWER_LABEL[question.engine]}
+        {question.label}
       </p>
       <p class="mt-1 text-body break-words whitespace-pre-wrap">{question.answer}</p>
     </div>
   {:else if job}
     <JobProgress {job} downloads={false} onretried={(next) => workbench.addJob(next)} />
+  {:else if question.error}
+    <p class="text-meta break-words text-danger-text">{question.error}</p>
   {:else}
-    <p class="text-meta text-fg-3">No answer was saved.</p>
+    <p class="text-meta text-fg-3">
+      {question.status ? STATUS_LOOK[question.status].label : 'No answer was saved.'}
+    </p>
   {/if}
 </li>

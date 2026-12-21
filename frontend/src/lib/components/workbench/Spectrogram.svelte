@@ -8,7 +8,7 @@
   import WaveSurfer from 'wavesurfer.js';
   import SpectrogramPlugin from 'wavesurfer.js/plugins/spectrogram';
   import { errorText } from '#lib/api/client.js';
-  import type { Measurement } from '#lib/api/models.js';
+  import type { Measure } from '#lib/api/models.js';
   import { excerptUrl, getMeasure } from '#lib/api/recordings.js';
   import { formatTimestamp } from '#lib/format.js';
   import { TRACKS } from '#lib/voice.js';
@@ -36,7 +36,7 @@
   let drawn = $state(false);
   let failed = $state('');
   let attempt = $state(0);
-  let measurement = $state.raw<Measurement | null>(null);
+  let measurement = $state.raw<Measure | null>(null);
   let measureProblem = $state('');
 
   // True only while playback has run past the picture, so it moves on without refetching all along.
