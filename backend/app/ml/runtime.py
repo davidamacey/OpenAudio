@@ -257,6 +257,13 @@ class ModelRegistry:
                 slot.last_used = time.monotonic()
                 self._on_state(key, "loaded", slot.in_use > 0)
 
+    def unload_all(self) -> None:
+        """Give back the memory of every model no job is using."""
+        with self._lock:
+            for slot in self._slots.values():
+                if slot.loaded and slot.in_use == 0:
+                    self._unload(slot)
+
     def unload_idle(self, now: float | None = None) -> list[str]:
         moment = time.monotonic() if now is None else now
         unloaded = []

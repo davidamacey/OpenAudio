@@ -30,6 +30,7 @@ from app.db.enums import (
 from app.db.models import Job, JobOutput, Recording
 from app.db.session import session_scope
 from app.jobs import flow
+from app.ml import catalog
 from app.repositories import jobs as jobs_repo
 from app.sound import audio as media_audio
 from app.sound.peaks import write_peaks
@@ -252,6 +253,19 @@ def _end(job_id: int, status: JobStatus, **fields: Any) -> None:
         flow.finish(db, job, status, **fields)
 
 
+def run_freeing_memory(handler: Callable[[Any], None], ctx: Any, free: Callable[[], None]) -> None:
+    """Run the step; on a memory shortage (another app shares the card, or idle models are still
+    loaded) unload them and run it once more."""
+    try:
+        handler(ctx)
+    except Exception as exc:  # torch, pyannote and our own wrapper each raise their own type
+        if not (isinstance(exc, MemoryError) or "out of memory" in str(exc).lower()):
+            raise
+        log.warning("out of memory, unloading idle models and retrying: %s", exc)
+        free()
+        handler(ctx)
+
+
 def execute(job_id: int, handler: Handler) -> None:
     settings = get_settings()
     claimed = _claim(job_id, settings)
@@ -274,7 +288,7 @@ def execute(job_id: int, handler: Handler) -> None:
             store=get_storage(),
         )
         try:
-            handler(ctx)
+            run_freeing_memory(handler, ctx, catalog.registry().unload_all)
         except JobCancelled:
             _end(job_id, JobStatus.cancelled, summary=ctx.summary)
         except JobFailed as exc:
