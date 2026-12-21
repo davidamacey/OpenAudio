@@ -27,6 +27,10 @@ x-env: &env
   JOB_MAX_DELIVERIES: ${JOB_MAX_DELIVERIES:-2}
   GPU_MEMORY_LIMIT_GB: ${GPU_MEMORY_LIMIT_GB:-}
   MODEL_IDLE_TIMEOUT: ${MODEL_IDLE_TIMEOUT:-300}
+  # No value: passed only when set, so the application's own default applies otherwise.
+  TRANSCRIPTION_PROVIDER:
+  OPENTRANSCRIBE_URL:
+  OPENTRANSCRIBE_API_TOKEN:
   # The model store layout (models/manifest.yaml). Runtime containers never download.
   HF_HOME: /models
   HF_HUB_CACHE: /models/hub
@@ -58,13 +62,14 @@ x-volumes: &volumes
   - ${MODEL_STORE_DIR:-./model_store}:/models:ro
 
 # Containers of the API image. `backend` builds it; the others never pull, so they run that same build.
+# The API migrates the database when it starts, so everything that uses the schema waits for it.
 x-app: &app
   <<: *service
   image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
   environment: *env
   depends_on:
-    migrate:
-      condition: service_completed_successfully
+    backend:
+      condition: service_healthy
     redis:
       condition: service_healthy
 
@@ -121,22 +126,20 @@ services:
       timeout: 5s
       retries: 10
 
-  migrate:
-    <<: *app
-    container_name: openaudio-migrate
-    pull_policy: never
-    restart: "no"
-    command: alembic upgrade head
-    depends_on:
-      postgres:
-        condition: service_healthy
-
   backend:
     <<: *app
     container_name: openaudio-backend
     build:
       context: ./backend
       target: prod
+      # The image carries the repository's VERSION file.
+      additional_contexts:
+        project: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     volumes: *volumes
     ports:
       - "${API_BIND_ADDRESS:-0.0.0.0}:${BACKEND_PORT:-5474}:8080"
@@ -170,6 +173,8 @@ services:
       context: ./backend
       dockerfile: Dockerfile.gpu
       target: prod
+      additional_contexts:
+        project: .
     command: >
       celery -A app.core.celery worker --loglevel=info -Q gpu
       --pool=solo --concurrency=1 --prefetch-multiplier=1 --hostname gpu@%h
@@ -203,7 +208,7 @@ services:
         - >-
           import glob, os, sys, time;
           files = glob.glob('/data/scratch/celerybeat-schedule*');
-          sys.exit(0 if files and time.time() - max(map(os.path.getmtime, files)) < 600 else 1)
+          sys.exit(0 if files and time.time() - max(map(os.path.getmtime, files)) < 900 else 1)
       interval: 60s
       timeout: 10s
       retries: 3

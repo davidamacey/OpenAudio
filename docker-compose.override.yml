@@ -9,10 +9,6 @@ x-app: &app
   image: openaudio-backend:dev
 
 services:
-  migrate:
-    <<: *app
-    volumes: *source
-
   backend:
     <<: *app
     build:

@@ -26,6 +26,9 @@ RUN apt-get update \
     && mkdir -p /app /data/media /data/scratch \
     && chown -R openaudio:openaudio /app /data
 COPY --from=build /opt/venv /opt/venv
+# `project` is a named build context, the repository root (docker-compose.yml, scripts/build-push.sh).
+# hadolint ignore=DL3022
+COPY --from=project VERSION /VERSION
 # The model store is mounted read-only, so everything a library writes at run time goes to /tmp:
 # HF_MODULES_CACHE for trust_remote_code modules (CED), the others for numba and matplotlib.
 ENV PATH=/opt/venv/bin:$PATH \

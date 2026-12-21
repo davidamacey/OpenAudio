@@ -6,7 +6,6 @@ x-pull: &pull
 
 services:
   postgres: *pull
-  migrate: *pull
   backend: *pull
   celery-cpu-worker: *pull
   celery-gpu-worker: *pull

@@ -20,6 +20,9 @@ RUN apt-get update \
     && mkdir -p /app /data/media /data/scratch \
     && chown -R openaudio:openaudio /app /data
 COPY --from=build /opt/venv /opt/venv
+# `project` is a named build context, the repository root (docker-compose.yml, scripts/build-push.sh).
+# hadolint ignore=DL3022
+COPY --from=project VERSION /VERSION
 # NUMBA_CACHE_DIR: librosa's numba cache cannot be written next to the root-owned site-packages.
 ENV PATH=/opt/venv/bin:$PATH \
     VIRTUAL_ENV=/opt/venv \
