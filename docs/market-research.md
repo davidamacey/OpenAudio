@@ -1,6 +1,6 @@
 # OpenAudio: Market Research & Competitive Analysis
 
-*Last updated: February 2026*
+Last updated: February 2026.
 
 ---
 
@@ -44,7 +44,7 @@ The closest analogy is how [Open WebUI](https://github.com/open-webui/open-webui
 The "OpenAudio" name has **significant existing usage** across multiple domains:
 
 | Entity | URL | Type | Risk Level |
-|--------|-----|------|------------|
+| -------- | ----- | ------ | ------------ |
 | **Hanabi AI / Fish Audio** | [openaudio.com](https://openaudio.com/) | AI company — "OpenAudio S1" TTS model (4B params, #1 on TTS-Arena2). Owns the .com domain. Scaled to $5M ARR. | **Critical** |
 | **Open Audio Protocol (Audius)** | [github.com/openaudio](https://github.com/openaudio) | GitHub org for Audius decentralized music platform. $AUDIO token. | **High** |
 | **webprofusion/OpenAudio** | [github.com/webprofusion/OpenAudio](https://github.com/webprofusion/OpenAudio) | Most-starred GitHub repo with this name — curated list of open-source audio software. | **High** |
@@ -57,7 +57,7 @@ The "OpenAudio" name has **significant existing usage** across multiple domains:
 ### 2.2 Namespace Availability
 
 | Platform | Available? | Notes |
-|----------|-----------|-------|
+| ---------- | ----------- | ------- |
 | PyPI (`openaudio`) | Yes | Not yet claimed |
 | npm (`openaudio`) | Unclear | `ng-openaudio` exists (abandoned) |
 | Docker Hub (`openaudio`) | Partially | `openaudio/go-openaudio` exists (Audius) |
@@ -69,6 +69,7 @@ The "OpenAudio" name has **significant existing usage** across multiple domains:
 ### 2.3 Risk Assessment
 
 The most concerning conflict is with **Hanabi AI / Fish Audio**, which:
+
 - Owns openaudio.com
 - Has a well-funded AI product called "OpenAudio S1"
 - Is growing rapidly in the AI audio space
@@ -79,7 +80,7 @@ The most concerning conflict is with **Hanabi AI / Fish Audio**, which:
 If a rename is considered, here are available alternatives that convey the same concept:
 
 | Name | Domain Available | GitHub Available | Pros | Cons |
-|------|-----------------|-----------------|------|------|
+| ------ | ----------------- | ----------------- | ------ | ------ |
 | **SoundForge OSS** | Likely (soundforge taken by MAGIX) | Check | Recognizable "forge" metaphor | MAGIX SoundForge exists (commercial) |
 | **AudioBench** | Check | Check | "Workbench" metaphor, clear purpose | Generic |
 | **HearSpace** | Likely | Likely | Unique, memorable | Abstract |
@@ -100,7 +101,7 @@ If a rename is considered, here are available alternatives that convey the same 
 ### 3.1 Integrated Models
 
 | Model | Category | Version | VRAM | License | Notes |
-|-------|----------|---------|------|---------|-------|
+| ------- | ---------- | --------- | ------ | --------- | ------- |
 | **PyAnnote v4** | Speaker Diarization | community-1 | ~2 GB | MIT / CC-BY-4.0 | Overlap detection, WeSpeaker embeddings |
 | **SAM Audio** | Source Separation | Base/Small | 5 GB (lite) / 11 GB | Research | Text-prompted separation, lite mode optimization |
 | **Demucs** | Stem Separation | v4 (htdemucs) | ~4 GB | MIT | Drums/bass/vocals/other; 6-source model available |
@@ -130,6 +131,7 @@ If a rename is considered, here are available alternatives that convey the same 
 These are the projects most directly comparable to OpenAudio's goals:
 
 #### ClearerVoice-Studio (ModelScope / Alibaba)
+
 - **URL:** [github.com/modelscope/ClearerVoice-Studio](https://github.com/modelscope/ClearerVoice-Studio)
 - **Stars:** 2,800+
 - **Description:** AI speech processing toolkit with SOTA models for enhancement, separation, and super-resolution.
@@ -140,6 +142,7 @@ These are the projects most directly comparable to OpenAudio's goals:
 - **License:** Open source
 
 #### audio-webui (gitmylo)
+
 - **URL:** [github.com/gitmylo/audio-webui](https://github.com/gitmylo/audio-webui)
 - **Description:** Web UI for audio neural networks — closest in spirit to "Open WebUI for audio."
 - **Features:** TTS (Bark), voice cloning, audio generation
@@ -149,6 +152,7 @@ These are the projects most directly comparable to OpenAudio's goals:
 - **License:** Open source
 
 #### Moseca
+
 - **URL:** [github.com/fabiogra/moseca](https://github.com/fabiogra/moseca)
 - **Description:** Streamlit web app for source separation and YouTube karaoke.
 - **Strengths:** Simple Docker deployment, good UX for separation
@@ -156,6 +160,7 @@ These are the projects most directly comparable to OpenAudio's goals:
 - **Overlap with OpenAudio:** Source separation with web UI
 
 #### Voice Separator (Demucs)
+
 - **URL:** [github.com/paladini/voice-separator-demucs](https://github.com/paladini/voice-separator-demucs)
 - **Description:** Docker-ready web app wrapping Demucs for stem separation.
 - **Strengths:** Single `docker run` deployment
@@ -163,6 +168,7 @@ These are the projects most directly comparable to OpenAudio's goals:
 - **Overlap with OpenAudio:** Dockerized audio separation
 
 #### Waveform Playlist
+
 - **URL:** [github.com/naomiaro/waveform-playlist](https://github.com/naomiaro/waveform-playlist)
 - **Description:** Multi-track web audio editor with canvas waveform preview.
 - **Features:** Cues, fades, track shifting, recording, WAV export, Tone.js effects
@@ -175,6 +181,7 @@ These are the projects most directly comparable to OpenAudio's goals:
 These are comprehensive ML libraries, not end-user platforms. They provide the building blocks that platforms like OpenAudio integrate.
 
 #### SpeechBrain
+
 - **URL:** [github.com/speechbrain/speechbrain](https://github.com/speechbrain/speechbrain)
 - **Version:** 1.0 (Jan 2024)
 - **Description:** General-purpose PyTorch speech toolkit for conversational AI.
@@ -184,6 +191,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 - **Relevance:** Excellent source of pre-trained models. ECAPA-TDNN for speaker embeddings, SepFormer for separation.
 
 #### NVIDIA NeMo
+
 - **URL:** [github.com/NVIDIA-NeMo/NeMo](https://github.com/NVIDIA-NeMo/NeMo)
 - **Description:** Scalable generative AI framework, pivoting to speech-focused (Dec 2025).
 - **Features:** ASR (Canary, Parakeet), TTS, speaker diarization, GPU-optimized inference
@@ -192,6 +200,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 - **Relevance:** TitaNet speaker embeddings could be an alternative to WeSpeaker. Parakeet for transcription plugin.
 
 #### ESPnet
+
 - **URL:** [github.com/espnet/espnet](https://github.com/espnet/espnet)
 - **Version:** 202511 (Nov 2025)
 - **Description:** Most comprehensive academic speech processing toolkit.
@@ -200,6 +209,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 - **Relevance:** Research recipes for nearly every audio task. Good reference for model architectures.
 
 #### Kaldi / Next-gen Kaldi (k2-fsa)
+
 - **URL:** [github.com/kaldi-asr/kaldi](https://github.com/kaldi-asr/kaldi) / [k2-fsa.org](https://k2-fsa.org/)
 - **Stars:** 15,300+
 - **Description:** Classic ASR toolkit (C++) and its PyTorch successor.
@@ -208,6 +218,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 - **Relevance:** Sherpa-ONNX for lightweight inference deployment on edge devices.
 
 #### pyannote-audio
+
 - **URL:** [github.com/pyannote/pyannote-audio](https://github.com/pyannote/pyannote-audio)
 - **Stars:** 8,000+
 - **Version:** v4.0.3 (Dec 2025)
@@ -217,6 +228,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 - **Relevance:** **Already integrated** in OpenAudio. Core diarization engine.
 
 #### Asteroid
+
 - **URL:** [github.com/asteroid-team/asteroid](https://github.com/asteroid-team/asteroid)
 - **Description:** PyTorch audio source separation research toolkit.
 - **Features:** Modular architecture (filterbanks, encoders, maskers), 6+ architectures (ConvTasNet, DualPathRNN, etc.)
@@ -226,6 +238,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 ### 4.3 Desktop Tools
 
 #### Audacity + OpenVINO AI Plugins (Intel)
+
 - **URL:** [github.com/intel/openvino-plugins-ai-audacity](https://github.com/intel/openvino-plugins-ai-audacity)
 - **Description:** AI effects/generators/analyzers for Audacity running locally via OpenVINO.
 - **Features:** Music separation (Demucs v4), noise suppression, music generation (MusicGen), Whisper transcription, audio super-resolution
@@ -234,6 +247,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 - **Relevance:** Validates the demand for local AI audio processing. OpenAudio's web-based multi-track approach is a significant differentiator.
 
 #### Sonic Visualiser
+
 - **URL:** [sonicvisualiser.org](https://www.sonicvisualiser.org/)
 - **Version:** v5.2.1 (March 2025)
 - **Description:** Desktop audio visualization, analysis, and annotation tool.
@@ -244,6 +258,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 ### 4.4 Commercial Competitors
 
 #### Descript
+
 - **URL:** [descript.com](https://www.descript.com/)
 - **Type:** AI video and podcast editor
 - **Key Features:** Text-based editing (edit audio by editing text), Studio Sound (noise reduction, echo removal), Overdub (voice cloning), Regenerate (fix mistakes), AI co-editor, 25+ language transcription
@@ -253,6 +268,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 - **Overlap with OpenAudio:** Audio enhancement, separation, diarization — but different audience (creators vs analysts)
 
 #### Dolby.io
+
 - **URL:** [dolby.io](https://dolby.io/)
 - **Type:** Developer API platform
 - **Key Features:** Audio/video enhancement APIs, noise suppression, speech isolation, 3D audio, GDPR/HIPAA/SOC-2
@@ -262,6 +278,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 - **Overlap with OpenAudio:** Enhancement, speech isolation — but API-only vs full platform
 
 #### AssemblyAI
+
 - **URL:** [assemblyai.com](https://www.assemblyai.com/)
 - **Type:** Audio intelligence API
 - **Key Features:** Transcription (claims 40% better accuracy), sentiment analysis, topic detection, entity detection, PII redaction, summarization, speaker ID (names from context), multichannel diarization, LLM Gateway
@@ -271,6 +288,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 - **Overlap with OpenAudio:** Diarization, event detection — but OpenAudio is self-hosted with broader audio processing
 
 #### Deepgram
+
 - **URL:** [deepgram.com](https://deepgram.com/)
 - **Type:** Voice AI API (STT, TTS, Voice Agents)
 - **Key Features:** Nova-3 (90%+ accuracy, <300ms latency), Flux (conversation-native STT), Aura-2 TTS, Voice Agent API, multichannel
@@ -281,6 +299,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 - **Overlap with OpenAudio:** Diarization — but very different scope
 
 #### Adobe Podcast Enhance
+
 - **URL:** [podcast.adobe.com](https://podcast.adobe.com/)
 - **Type:** Browser-based AI audio platform
 - **Key Features:** Enhance Speech v2 (3-step AI: voice isolation, spectral repair, dynamic balancing), Mic Check, Studio recording with per-person tracks. Named TIME Best Inventions 2025.
@@ -290,6 +309,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 - **Overlap with OpenAudio:** Audio enhancement — very narrow overlap
 
 #### Sonix
+
 - **URL:** [sonix.ai](https://sonix.ai/)
 - **Type:** AI transcription and translation platform
 - **Key Features:** 53+ languages, custom dictionaries (medical, legal, tech), AI analysis (summaries, themes, sentiment, entities), automated subtitles, Zapier/Zoom/Loom integrations
@@ -303,7 +323,7 @@ These are comprehensive ML libraries, not end-user platforms. They provide the b
 These projects handle the transcription side that OpenAudio deliberately delegates to OpenTranscribe:
 
 | Project | URL | Description |
-|---------|-----|-------------|
+| --------- | ----- | ------------- |
 | **OpenTranscribe** | [github.com/davidamacey/OpenTranscribe](https://github.com/davidamacey/OpenTranscribe) | Sibling project — full diarization + transcription pipeline |
 | **Scriberr** | [github.com/rishikanthc/Scriberr](https://github.com/rishikanthc/Scriberr) | Self-hosted transcription with recorder, folder watcher, note-taking |
 | **WhisperX** | [github.com/m-bain/whisperX](https://github.com/m-bain/whisperX) | Enhanced Whisper with word timestamps + pyannote diarization |
@@ -317,7 +337,7 @@ These projects handle the transcription side that OpenAudio deliberately delegat
 Comparison of OpenAudio against the most relevant competitors:
 
 | Feature | OpenAudio | ClearerVoice | audio-webui | Audacity+OV | Descript | Dolby.io | AssemblyAI |
-|---------|-----------|-------------|-------------|-------------|----------|----------|------------|
+| --------- | ----------- | ------------- | ------------- | ------------- | ---------- | ---------- | ------------ |
 | **Self-hosted** | Yes | Yes | Yes | Yes (desktop) | No | No | No |
 | **Web UI** | Yes | Gradio | Gradio | No (desktop) | Yes | No (API) | No (API) |
 | **Multi-track editor** | Yes | No | No | No (single) | Yes | No | No |
@@ -348,7 +368,7 @@ Comparison of OpenAudio against the most relevant competitors:
 ### 6.1 Currently Integrated Models
 
 | Model | Category | VRAM | License | HuggingFace / Source |
-|-------|----------|------|---------|---------------------|
+| ------- | ---------- | ------ | --------- | --------------------- |
 | PyAnnote v4 (community-1) | Speaker Diarization | ~2 GB | MIT / CC-BY-4.0 | [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) |
 | SAM Audio Base | Source Separation | 5 GB (lite) / 11 GB | Research | [facebook/sam-audio-base](https://huggingface.co/facebook/sam-audio-base) |
 | Demucs v4 (htdemucs) | Stem Separation | ~4 GB | MIT | [facebook/demucs](https://github.com/facebookresearch/demucs) |
@@ -363,6 +383,7 @@ Comparison of OpenAudio against the most relevant competitors:
 These models would significantly improve OpenAudio's capabilities or fill critical gaps:
 
 #### Mel-Band RoFormer — Better Music/Vocal Separation
+
 - **What:** Frequency-band-split Transformer for music source separation
 - **Why:** Dramatically outperforms Demucs on vocal separation (SDR 11.93 vs 9.20 on MUSDB18-HQ). Currently the SOTA for music stem separation.
 - **VRAM:** ~4 GB
@@ -372,6 +393,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Add as alternative to Demucs for music separation. Users can choose quality (RoFormer) vs speed (Demucs).
 
 #### BEATs — Better Audio Event Detection
+
 - **What:** Audio Pre-Training with Acoustic Tokenizers (Microsoft)
 - **Why:** Significantly outperforms YAMNet on AudioSet (mAP 0.506 vs 0.306 — 66% improvement). Only 90M parameters — smaller than many competitors while outperforming models 3x its size. OpenBEATs extension adds multi-domain support.
 - **VRAM:** <1 GB (~360 MB FP32 weights, ~180 MB FP16)
@@ -381,6 +403,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Replace or supplement YAMNet for event detection. Keep YAMNet as lightweight fallback. BEATs is compact enough to run alongside other models.
 
 #### Audio Spectrogram Transformer (AST) — Audio Classification
+
 - **What:** Pure attention model for audio classification (MIT/Google)
 - **Why:** Strong AudioSet performance (mAP 0.459), good general audio tagging, easy to fine-tune
 - **VRAM:** ~1 GB
@@ -390,6 +413,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Alternative to BEATs/YAMNet for event detection. Good balance of performance and efficiency.
 
 #### SenseVoice (Alibaba/FunAudioLLM) — Multi-Task Audio Understanding
+
 - **What:** Single model that does ASR + Speech Emotion Recognition + Language ID + Audio Event Detection simultaneously
 - **Why:** Covers 4 tasks in 1 model. 50+ languages. Ultra-low latency (~380ms for 10s audio). Ideal for quick audio profiling.
 - **VRAM:** ~2 GB
@@ -398,6 +422,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Use as a "quick scan" model — one pass gives emotion, language, events, and optional transcription. Excellent for initial file profiling.
 
 #### Silero VAD v6 — Voice Activity Detection
+
 - **What:** Production-grade voice activity detector
 - **Why:** <1ms per chunk on CPU, supports 6000+ languages, MIT licensed, streaming API. Critical preprocessing step for all speech tasks.
 - **VRAM:** CPU only (<100 MB RAM)
@@ -406,6 +431,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Use as preprocessing for diarization and enhancement. Detect speech vs non-speech regions before running heavier models.
 
 #### Emotion2Vec+ — Speech Emotion Recognition
+
 - **What:** Foundation model for speech emotion recognition
 - **Why:** SOTA on multiple emotion benchmarks. Supports fine-grained emotion categories (not just positive/negative). Users analyzing interviews, calls, or podcasts want emotion metadata.
 - **VRAM:** ~1 GB
@@ -414,6 +440,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Add emotion labels to speaker segments. Enable emotion-based querying ("find all angry segments").
 
 #### AudioSep — "Separate Anything You Describe"
+
 - **What:** Foundation model for open-domain audio separation using natural language queries (similar to SAM Audio but different approach)
 - **Why:** Zero-shot separation of any sound described in text. Uses CLAP text encoder + separation network. Complements SAM Audio with different architecture.
 - **VRAM:** ~4-8 GB
@@ -423,6 +450,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Key Metrics:** SDRi 7.74 dB (AudioSet), 9.14 dB (VGGSound), 10.51 dB (MUSIC)
 
 #### EfficientAT — Lightweight Audio Tagging
+
 - **What:** MobileNetV3-based audio tagging via Transformer-to-CNN knowledge distillation
 - **Why:** Near BEATs-level accuracy (mAP 0.483) in a tiny model suitable for edge/CPU deployment. Multiple complexity levels available.
 - **VRAM:** <0.5 GB (MobileNet architecture)
@@ -431,6 +459,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Use as the fast-path event detector — run on CPU while GPU handles heavier tasks. Good for real-time monitoring.
 
 #### ATST-SED — Sound Event Detection (DCASE Champion)
+
 - **What:** Self-supervised frame-level audio model fine-tuned for sound event detection
 - **Why:** Ranked 1st in DCASE 2024 Task 4 (when combined with BEATs). Provides frame-level (temporal) event predictions, not just clip-level. ICASSP 2024.
 - **VRAM:** ~1-2 GB
@@ -442,6 +471,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 ### 6.3 Recommended Additions — Medium Priority
 
 #### Bandit v2 — Cinematic Audio Separation
+
 - **What:** Music, speech, and sound effects separation model
 - **Why:** Separates into dialogue/music/effects (the 3 stems used in film/TV). Useful for podcast and video audio processing.
 - **VRAM:** ~3-4 GB
@@ -451,6 +481,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Add as separation option alongside SAM Audio and Demucs. Especially useful when users want clean dialogue tracks.
 
 #### Basic Pitch (Spotify) — Audio-to-MIDI
+
 - **What:** Lightweight polyphonic audio-to-MIDI converter
 - **Why:** Enables music analysis workflows — detect notes, instruments, pitch. Unique capability not found in competitors.
 - **VRAM:** CPU only / <1 GB GPU
@@ -459,6 +490,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Add MIDI extraction as an analysis option. Export MIDI files alongside audio.
 
 #### Resemble Enhance — Speech Quality Enhancement
+
 - **What:** AI speech enhancement with denoising + super-resolution
 - **Why:** Goes beyond DeepFilterNet — adds super-resolution to upscale low-quality audio. Two-stage pipeline.
 - **VRAM:** ~2-3 GB
@@ -467,6 +499,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Add as alternative/supplement to DeepFilterNet for cases needing super-resolution.
 
 #### AudioSR — Audio Super-Resolution
+
 - **What:** Versatile audio super-resolution (speech, music, environmental sounds)
 - **Why:** Upscales any audio to 48kHz. Useful for restoring low-quality recordings.
 - **VRAM:** ~3-4 GB
@@ -476,6 +509,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Add as post-processing option after separation or enhancement.
 
 #### PANNs (CNN14) — Audio Tagging
+
 - **What:** Large-scale pretrained audio neural networks for sound classification
 - **Why:** Strong AudioSet performance (mAP ~0.431). Well-established, many downstream applications. Good middle ground between YAMNet and BEATs.
 - **VRAM:** ~1 GB
@@ -485,6 +519,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Alternative tagging model with different accuracy/speed tradeoffs.
 
 #### WavLM — Speech Representations
+
 - **What:** Self-supervised speech representation model (Microsoft)
 - **Why:** SOTA on SUPERB benchmark. Better than HuBERT/wav2vec2 for speaker verification, separation, and enhancement tasks. Good general-purpose audio encoder.
 - **VRAM:** ~1-2 GB (Base+), ~3-4 GB (Large)
@@ -493,6 +528,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Use as feature extractor for downstream tasks (emotion, speaker verification).
 
 #### VoxLingua107 / SpeechBrain LID — Language Identification
+
 - **What:** Language identification from speech audio
 - **Why:** Identifies 107 languages from audio. Useful for multilingual collections and routing to appropriate models.
 - **VRAM:** <1 GB
@@ -501,6 +537,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Auto-detect language during file upload. Tag audio files with language metadata.
 
 #### CAM++ — Lightweight Speaker Embeddings
+
 - **What:** Context-Aware Masking with densely connected TDNN for speaker verification
 - **Why:** Only 7M parameters (28 MB ONNX) yet outperforms ECAPA-TDNN and ResNet34. Extremely efficient for high-volume speaker clustering.
 - **VRAM:** <0.5 GB
@@ -510,6 +547,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Consider as WeSpeaker alternative — smaller, faster, competitive accuracy. INTERSPEECH 2023.
 
 #### AEROMamba — Efficient Audio Super-Resolution
+
 - **What:** Mamba SSM-based audio super-resolution (speech and music)
 - **Why:** 14x faster than AERO with 5x less GPU memory. 15% better perceived quality. Efficient enough for batch processing.
 - **VRAM:** ~1-2 GB (5x less than AERO's ~4-8 GB)
@@ -518,6 +556,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 - **Integration:** Lightweight super-resolution option — much more VRAM-friendly than AudioSR (16GB).
 
 #### Look2Hear / SPMamba — Speech Separation
+
 - **What:** Multimodal sound separation toolkit from Tsinghua (includes TDANet, SPMamba, Apollo)
 - **Why:** SPMamba achieves Mamba-based SOTA for speech separation (SI-SNRi 22.5 dB on WSJ0-2Mix). S4M-tiny matches SepFormer with only 1.8M params.
 - **VRAM:** ~1-4 GB depending on variant
@@ -530,7 +569,7 @@ These models would significantly improve OpenAudio's capabilities or fill critic
 These models are interesting but lower priority or require significant integration work:
 
 | Model | Category | Why Interesting | VRAM | License |
-|-------|----------|----------------|------|---------|
+| ------- | ---------- | ---------------- | ------ | --------- |
 | **Qwen2-Audio** | Audio LLM | Natural language queries about audio content ("what instruments are playing?") | ~8-16 GB | Apache 2.0 |
 | **SALMONN** | Audio LLM | Dual encoder (whisper + BEATs) for audio understanding via chat | ~13 GB | Research |
 | **MERT** | Music Foundation | Pre-trained for music understanding (key, tempo, genre, instrument) | ~1-2 GB | CC-BY-NC 4.0 |
@@ -551,7 +590,7 @@ These models are interesting but lower priority or require significant integrati
 #### Source Separation Models (Best → Good)
 
 | Model | Quality (SDR) | VRAM | Speed | Best For |
-|-------|--------------|------|-------|----------|
+| ------- | -------------- | ------ | ------- | ---------- |
 | **Mel-Band RoFormer** | 11.93 (vocals) | ~4-8 GB | Medium | Music stem separation (SOTA quality) |
 | **SAM Audio Base** | N/A (text-prompted) | 5 GB (lite) | Slow | Extracting specific sounds by text query |
 | **AudioSep** | SDRi 7.74 (text-prompted) | ~4-8 GB | Medium | Zero-shot separation via text description |
@@ -563,7 +602,7 @@ These models are interesting but lower priority or require significant integrati
 #### Audio Event Detection Models (Best → Good)
 
 | Model | AudioSet mAP | VRAM | Speed | Best For |
-|-------|-------------|------|-------|----------|
+| ------- | ------------- | ------ | ------- | ---------- |
 | **BEATs (iter3+)** | 0.506 | <1 GB | Medium | Highest accuracy event detection (90M params) |
 | **ATST-SED + BEATs** | PSDS1 0.587 | ~2-3 GB | Medium | Temporal event localization (1st DCASE 2024) |
 | **EfficientAT** | 0.483 | <0.5 GB | Very Fast | Edge/CPU deployment, real-time monitoring |
@@ -575,7 +614,7 @@ These models are interesting but lower priority or require significant integrati
 #### Speaker Embedding Models
 
 | Model | Verification EER | Dims | VRAM | Source |
-|-------|-----------------|------|------|--------|
+| ------- | ----------------- | ------ | ------ | -------- |
 | **WeSpeaker (ResNet)** | ~1.0% | 256 | <1 GB | Already integrated |
 | **ECAPA-TDNN** | ~0.87% | 192 | <1 GB | SpeechBrain |
 | **TitaNet-Large** | 0.66% | 192 | <1 GB (23M params, 102MB checkpoint) | [NeMo](https://huggingface.co/nvidia/speakerverification_en_titanet_large) |
@@ -588,7 +627,7 @@ These models are interesting but lower priority or require significant integrati
 ### 7.1 What OpenAudio is Missing vs the Market
 
 | Gap | Priority | Competitor Has It | Recommendation |
-|-----|----------|------------------|----------------|
+| ----- | ---------- | ------------------ | ---------------- |
 | **Better separation models** | High | Mel-Band RoFormer dominates leaderboards | Add RoFormer as primary, keep Demucs as fast fallback |
 | **Better event detection** | High | BEATs is 66% more accurate than YAMNet | Add BEATs/AST, keep YAMNet as lightweight option |
 | **Speech emotion detection** | High | AssemblyAI, Descript | Add Emotion2Vec+ for emotion labels on segments |
@@ -606,7 +645,7 @@ These models are interesting but lower priority or require significant integrati
 ### 7.2 Technical Gaps
 
 | Gap | Impact | Recommendation |
-|-----|--------|----------------|
+| ----- | -------- | ---------------- |
 | **Model hot-swapping** | Users can't easily switch between models for same task | Enhance registry to allow per-task model selection in UI |
 | **ONNX Runtime support** | Some models only available in ONNX | Add ONNX Runtime alongside PyTorch/TF for broader model support |
 | **CPU-only mode** | Not all users have GPUs | Ensure all critical features work on CPU (slower but functional) |
@@ -636,7 +675,7 @@ OpenAudio focuses on **sound processing** (separation, detection, enhancement, a
 
 ### 8.2 Integration Concept
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────┐
 │                     OpenTranscribe (Primary UI)                  │
 │  ┌─────────────┐  ┌──────────────┐  ┌────────────────────────┐ │
@@ -668,7 +707,7 @@ OpenAudio focuses on **sound processing** (separation, detection, enhancement, a
 
 ### 8.3 Plugin API Design
 
-```
+```text
 # OpenAudio exposes these endpoints for OpenTranscribe:
 
 POST /api/v1/plugin/process
@@ -691,6 +730,7 @@ POST /api/v1/plugin/health
 ### 8.4 Shared Infrastructure
 
 When deployed together, OpenAudio and OpenTranscribe can share:
+
 - **MinIO** — Single object store for audio files
 - **Redis** — Shared broker (separate queues)
 - **PostgreSQL** — Separate databases, same server
@@ -699,7 +739,7 @@ When deployed together, OpenAudio and OpenTranscribe can share:
 ### 8.5 Installation Modes
 
 | Mode | Description | Containers |
-|------|-------------|------------|
+| ------ | ------------- | ------------ |
 | **OpenAudio Standalone** | Full platform with its own UI | Frontend + Backend + Workers + DB |
 | **OpenTranscribe Standalone** | Full transcription platform | Frontend + Backend + Workers + DB |
 | **Combined (Plugin Mode)** | OpenTranscribe UI + OpenAudio processing | OT Frontend + OT Backend + OA Backend + Shared Workers + Shared DB |
@@ -742,50 +782,51 @@ When deployed together, OpenAudio and OpenTranscribe can share:
 
 ### 9.2 Medium-Term Enhancements
 
-6. **Language auto-detection** (VoxLingua107)
+1. **Language auto-detection** (VoxLingua107)
    - Auto-tag files with language on upload
 
-7. **Audio super-resolution** (AudioSR or Resemble Enhance)
+2. **Audio super-resolution** (AudioSR or Resemble Enhance)
    - Restore low-quality recordings before analysis
 
-8. **Model selection UI**
+3. **Model selection UI**
    - Let users choose which model to use per task (e.g., RoFormer vs Demucs for separation)
    - Show VRAM usage and quality tradeoffs
 
-9. **Bandit v2 for dialogue/music/effects separation**
+4. **Bandit v2 for dialogue/music/effects separation**
    - Complement SAM Audio for cinematic audio workflows
 
-10. **Basic Pitch integration**
+5. **Basic Pitch integration**
     - Audio-to-MIDI extraction for music analysis workflows
 
-11. **OpenTranscribe plugin API**
+6. **OpenTranscribe plugin API**
     - Define and implement the plugin endpoints described in Section 8.3
     - Shared MinIO and Redis configuration
 
 ### 9.3 Longer-Term Vision
 
-12. **Audio LLM integration** (Qwen2-Audio)
+1. **Audio LLM integration** (Qwen2-Audio)
     - Natural language queries over audio ("what instruments are playing in this segment?")
 
-13. **Plugin/extension API**
+2. **Plugin/extension API**
     - Allow users to add custom model wrappers without modifying core code
 
-14. **Audio fingerprinting**
+3. **Audio fingerprinting**
     - Detect duplicates and similar audio across collections
 
-15. **Result comparison view**
+4. **Result comparison view**
     - A/B compare outputs from different models (e.g., Demucs vs RoFormer separation)
 
-16. **CPU-only mode**
+5. **CPU-only mode**
     - Ensure all core features work without GPU (slower but functional)
     - ONNX Runtime for efficient CPU inference
 
-17. **Music-specific analysis suite**
+6. **Music-specific analysis suite**
     - MERT for music understanding, Madmom for beat tracking, chord detection
 
 ### 9.4 Name Decision
 
 Given the conflicts documented in Section 2, consider:
+
 - **Short-term:** Keep "OpenAudio" — the GitHub repo `davidamacey/OpenAudio` is distinct enough, and the project is self-hosted (not competing for domain/brand).
 - **Long-term:** If the project gains significant traction, evaluate renaming to avoid confusion with Hanabi AI's "OpenAudio S1" (which owns openaudio.com and is growing in the AI audio space).
 - **Recommended alternatives** if renaming: AudioBench, AudioLens, SoundScope, AudioPlex (see Section 2.4 for full analysis).
@@ -795,6 +836,7 @@ Given the conflicts documented in Section 2, consider:
 ## Appendix A: Source Links
 
 ### Open-Source Projects
+
 - [ClearerVoice-Studio](https://github.com/modelscope/ClearerVoice-Studio) — Speech enhancement/separation toolkit (Alibaba)
 - [audio-webui](https://github.com/gitmylo/audio-webui) — Web UI for audio neural networks
 - [AudioSep](https://github.com/Audio-AGI/AudioSep) — "Separate Anything You Describe"
@@ -830,6 +872,7 @@ Given the conflicts documented in Section 2, consider:
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) — C/C++ Whisper port
 
 ### HuggingFace Models
+
 - [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1)
 - [facebook/sam-audio-base](https://huggingface.co/facebook/sam-audio-base)
 - [laion/clap-htsat-unfused](https://huggingface.co/laion/clap-htsat-unfused)
@@ -852,6 +895,7 @@ Given the conflicts documented in Section 2, consider:
 - [haoheliu/AudioSR](https://huggingface.co/haoheliu/AudioSR)
 
 ### Commercial Platforms
+
 - [Descript](https://www.descript.com/)
 - [Dolby.io](https://dolby.io/)
 - [AssemblyAI](https://www.assemblyai.com/)
@@ -860,6 +904,7 @@ Given the conflicts documented in Section 2, consider:
 - [Sonix](https://sonix.ai/)
 
 ### Name Conflicts
+
 - [openaudio.com](https://openaudio.com/) — Hanabi AI / Fish Audio
 - [github.com/openaudio](https://github.com/openaudio) — Audius Protocol
 - [github.com/webprofusion/OpenAudio](https://github.com/webprofusion/OpenAudio) — Curated list
