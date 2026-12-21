@@ -123,7 +123,36 @@ def test_every_task_of_the_plan_has_a_required_model() -> None:
         "emotion",
         "vad",
         "transcription",
+        "quality",
+        "language",
+        "audio_embedding",
+        "captioning",
+        "antispoof",
     }
+
+
+ON_DEMAND = {"clap2-small", "deepfake-wav2vec2", "gemma-4-e2b-it"}
+
+
+def test_the_large_fallbacks_are_fetched_only_when_named() -> None:
+    assert {model.id for model in MODELS if model.on_demand} == ON_DEMAND
+    assert all(BY_ID[model_id].status == "fallback" for model_id in ON_DEMAND)
+
+
+@pytest.mark.parametrize(("only", "expected"), [([], ["silero-vad"]), (["dpdfnet"], ["dpdfnet"])])
+def test_an_on_demand_entry_is_skipped_unless_named(
+    only: list[str], expected: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entries = [BY_ID["silero-vad"], dataclasses.replace(BY_ID["dpdfnet"], on_demand=True)]
+    fetched: list[str] = []
+    monkeypatch.setattr(store_module, "load_manifest", lambda _: entries)
+    monkeypatch.setattr(store_module, "download_model", lambda model, *_: fetched.append(model.id))
+    monkeypatch.setattr(store_module, "http_client", lambda: serving(b""))
+    args = ["--manifest", str(MANIFEST), "--store", str(tmp_path)]
+
+    assert store_module.main(args + [a for i in only for a in ("--only", i)]) == 0
+
+    assert fetched == expected
 
 
 def test_verify_fails_when_a_ref_is_wrong(tmp_path: Path) -> None:
@@ -253,7 +282,8 @@ def test_main_verify_exit_code_and_no_writes(
 
     assert store_module.main(args) == 1
 
-    assert f"0 of {len(MODELS)} entries are complete" in capsys.readouterr().out
+    wanted = len([model for model in MODELS if not model.on_demand])
+    assert f"0 of {wanted} entries are complete" in capsys.readouterr().out
     assert list(tmp_path.iterdir()) == []
 
 
