@@ -21,3 +21,5 @@ soxr
 onnxruntime==1.32.0
 dpdfnet==0.6.0
 mutagen==1.48.1
+praat-parselmouth==0.4.7
+openai==3.74.1

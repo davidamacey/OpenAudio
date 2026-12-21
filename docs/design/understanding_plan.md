@@ -6,6 +6,13 @@ reads `.env`, and a `relay` grant for every GPU run. Research: `docs/research/au
 holds real data, so schema changes go in a new revision on top of `0001_baseline`. Existing `/api/v1` routes and
 `/v1` operation ids and fields stay; everything here is additive.
 
+## 0. Change from the coordinator (overrides what follows)
+
+Running the Olaf binary was refused by the session's permission check, so **no Olaf** until the owner approves it:
+do not download, build, ship or run it. Duplicates use Chromaprint `fpcalc` (Debian `libchromaprint-tools`) only.
+Clip finding (`find_clip`, `/find-clip`, the `find` operation, the Clip mode of Search) is **not built yet**: add no
+routes, buttons or stubs for it.
+
 ## 1. Owner choices (2026-12-21)
 
 (1) Spectrogram view and voice measurements: pitch, formants, clarity. (2) Search by description, returning

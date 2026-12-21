@@ -8,7 +8,7 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../backend/requirements"
 
-CUTOFF=2026-12-21
+CUTOFF=2026-12-22
 # The PyTorch index the GPU image installs from; must match Dockerfile.gpu.
 TORCH_BACKEND=cu130
 
