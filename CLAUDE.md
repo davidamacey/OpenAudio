@@ -1,45 +1,31 @@
 # OpenAudio
 
-AI audio processing platform: multi-file analysis, cross-recording speaker tracking, audio extraction.
-FastAPI backend, SvelteKit 2 + Svelte 5 frontend, Celery + Redis, PostgreSQL + pgvector,
-MinIO, CUDA. Full plan: `docs/implementation-plan.md`. Related repos: OpenTranscribe at
-`/mnt/nvm/repos/transcribe-app`, original SAM wrapper at `/mnt/nvm/repos/audioghost-ai`.
+Clean, extract, analyse and label audio on your own machine. FastAPI + Celery backend, SvelteKit 2/3 + Svelte 5
+frontend (the open_speakers design), PostgreSQL 18 with VectorChord, Redis, files on a Docker volume. Design:
+`docs/design/revival_plan.md`. Related: open_speakers (UI and standards benchmark), OpenTranscribe (optional
+transcription provider), run_openwebui (chat tools call `/v1`).
 
 ## Commands
 
-- Everything runs through `./openaudio.sh`: `start dev|prod|gpu`, `stop`, `logs [service]`, `health`,
-  `push` (shortcut for `scripts/build-push.sh`). First run: `./setup-openaudio.sh` (also the no-clone
-  one-liner installer from the repo's `main`).
-- Models are downloaded in containers, no host Python: `./scripts/download-models.sh`.
-- Images (`davidamacey/openaudio-{backend,torch,sam,enhance,frontend}`): `./scripts/build-push.sh`
-  (`--version=1.0`, `--no-push`). Pin a release with `IMAGE_TAG=1.0` in `.env` (default `latest`).
-- Frontend (`cd frontend`): `npm run dev` (5173), `npm run build`, `npm run check`, `npm run lint`.
-- Backend (`cd backend`, inside the container): `pytest`, `alembic upgrade head`,
-  `alembic revision --autogenerate`, `ruff check .`, `ruff format .`, `mypy app`.
-- ML tests need the owning worker container, with markers and timeouts:
-  `docker compose exec celery-torch-worker pytest tests/test_ml_pipeline.py -m torch -v -s --timeout=600`
-  (same shape: `celery-sam-worker -m sam` 600, `celery-enhance-worker -m enhance` 300,
-  `celery-cpu-worker -m cpu` 300). Unit and auth tests:
-  `docker compose exec backend pytest tests/ -m "not (torch or sam or enhance)" -v --timeout=120`.
-- Pre-commit: `/mnt/nvm/repos/OpenAudio/.venv/bin/pre-commit run --all-files` before merge.
+- `./setup-openaudio.sh` writes `.env`; `./openaudio.sh start|stop|status|logs|health|models|samples|db`.
+  Which compose files apply is `COMPOSE_FILE` in `.env` (dev overlay, prod images, Open WebUI network).
+- Ports: web 5473, API 5474, Flower 5475, PostgreSQL 5476, Redis 5477. No accounts; `API_TOKEN` guards `/v1`.
+- Models live in `MODEL_STORE_DIR`, mounted read-only at `/models`; containers run offline. Only
+  `scripts/download-models.sh` writes there (`models/manifest.yaml`, cards in `models/cards/`).
+- Frontend (`cd frontend`): `npm run check`, `lint`, `test`, `build`; browser tests against a running stack:
+  `BASE_URL=http://localhost:5473 npm run test:e2e`.
+- Backend: unit tests `cd backend && ../.venv/bin/pytest -m 'not (db or gpu or e2e)'`; in the dev images
+  `docker compose exec backend pytest -m db`, `... exec celery-gpu-worker pytest -m gpu`,
+  `... exec backend pytest -m e2e`. Database tests use `openaudio_test` and refuse any other name.
+- Hooks: `.venv/bin/pre-commit run --all-files` (and `--hook-stage pre-push`) before merge.
+- Locks: `scripts/lock-requirements.sh`.
 
 ## Architecture facts
 
-- Ports (54XX range, overridable in `.env`): frontend 5473, backend 5474 (container 8080), Flower 5475,
-  PostgreSQL 5476, Redis 5477, MinIO 5478/5479.
-- Celery routing lives in `backend/app/core/celery.py` (`task_routes`); app is `app.core.celery` in
-  compose. Queues: `gpu` (diarize, YAMNet/BEATs/AST events, embeddings, CLAP), `sam`, `enhance`, and
-  `cpu,utility,export,download,nlp`. One GPU worker per GPU, concurrency 1.
-- Diarization: `pyannote/speaker-diarization-community-1`, WeSpeaker 256-dim embeddings, overlap
-  detection (`backend/app/ml/pyannote_v4.py`).
-- Vector search is pgvector in PostgreSQL (`backend/app/services/speaker_search.py`, cosine on 256-dim
-  speaker embeddings); it replaced OpenSearch, which has no compose service. CLAP audio embeddings are 512-dim.
-  `speakers.opensearch_indexed` in `database/init_db.sql` is a leftover column name.
-- SAM Audio lite mode and VRAM budgets: `.claude/rules/sam-audio-lite.md` (loads under `backend/app/ml/`).
-
-## Common issues
-
-- CUDA OOM: smaller batch or model, or chunk the audio.
-- MinIO: check `MINIO_ROOT_USER` /
-  `MINIO_ROOT_PASSWORD` in `.env`. Stuck Celery tasks: check Redis, Flower at :5475.
-- WaveSurfer not loading: check the audio format and CORS headers on the API.
+- `backend/app`: `api/` (thin routes) → `services/` → `repositories/` (all SQL). Jobs: `workers/`, queues `cpu`
+  and `gpu` (one GPU worker, one job at a time). Model code only in `app/ml/runners/` behind
+  `app/ml/runtime.py`; a different serving engine replaces that layer.
+- Models: DPDFNet (denoise, CPU), Silero VAD, pyannote community-1 (who spoke when), CED-base (sound events),
+  emotion2vec+, Parakeet and Whisper turbo (words), SAM Audio small/base (extract by description).
+- Cleaned, extracted, trimmed and redacted audio are child recordings; originals are never changed.
+- A re-run replaces model annotations and keeps the ones a person edited.

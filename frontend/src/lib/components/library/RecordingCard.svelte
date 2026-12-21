@@ -46,7 +46,7 @@
     <audio
       aria-label="Audio: {recording.name}"
       controls
-      preload="none"
+      preload="metadata"
       src={audioUrl(recording.id)}
       class="w-full"
     ></audio>
