@@ -16,9 +16,9 @@ HOP_S = 1.0
 CELL_S = 1.0
 SHORT_S = 3.0  # a span shorter than this ...
 LOW_CONFIDENCE = 0.6  # ... and less sure than this takes its neighbour's language
-MERGE_GAP_S = (
-    5.0  # same-language spans closer than this join, so pauses between phrases do not split
-)
+MERGE_GAP_S = 10.0  # same-language spans closer than this join, across pauses between phrases
+MINOR_LANGUAGE_S = 5.0  # a language heard for less than this in the whole recording ...
+SURE_CONFIDENCE = 0.9  # ... and less sure than this is a misreading
 MIN_CHUNK_S = 2.0  # no transcription chunk is shorter
 EDGE_PAD_S = 0.5  # audio kept around the first and last chunk
 
@@ -119,6 +119,26 @@ def _join(spans: Sequence[LangSpan], gap_s: float) -> list[LangSpan]:
     return out
 
 
+def _drop_minor(spans: list[LangSpan]) -> list[LangSpan]:
+    """Spans of a language barely heard take the language of the nearest span that is kept."""
+    total: dict[str, float] = {}
+    best: dict[str, float] = {}
+    for s in spans:
+        total[s.language] = total.get(s.language, 0.0) + s.end_s - s.start_s
+        best[s.language] = max(best.get(s.language, 0.0), s.confidence)
+    heard = {
+        lang for lang in total if total[lang] >= MINOR_LANGUAGE_S or best[lang] >= SURE_CONFIDENCE
+    }
+    kept = [s for s in spans if s.language in heard]
+    if not kept:
+        return spans
+
+    def nearest(span: LangSpan) -> str:
+        return min(kept, key=lambda k: max(k.start_s - span.end_s, span.start_s - k.end_s)).language
+
+    return [s if s.language in heard else replace(s, language=nearest(s)) for s in spans]
+
+
 def smooth(spans: Sequence[LangSpan]) -> list[LangSpan]:
     """A span under SHORT_S with confidence under LOW_CONFIDENCE takes the language of its longer
     neighbour; then same-language spans less than MERGE_GAP_S apart join."""
@@ -131,7 +151,7 @@ def smooth(spans: Sequence[LangSpan]) -> list[LangSpan]:
             donor = max(neighbours, key=lambda n: n.end_s - n.start_s)
             span = replace(span, language=donor.language)
         fixed.append(span)
-    return _join(fixed, MERGE_GAP_S)
+    return _join(_drop_minor(fixed), MERGE_GAP_S)
 
 
 def _at(items: Sequence[LangSpan], i: int) -> LangSpan | None:

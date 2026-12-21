@@ -97,13 +97,19 @@ def test_search_by_description_and_by_example(api: Api, tmp_path: Path) -> None:
     mixed = np.concatenate([talk, gap, cat, gap, horn])
     cat_at = talk.size / SR + 5
     horn_at = cat_at + cat.size / SR + 5
-    rec = api.upload(write(tmp_path / "scene.wav", mixed))
-    other_cat = api.upload(padded(sample("yamnet/cat_meow.wav"), 3.0, 3.0, tmp_path / "cat.wav"))
+    # Its own collection: whatever else the library holds must not outrank these.
+    name = f"e2e search {time.time_ns()}"
+    collection = api.post("/api/v1/collections", expect=201, json={"name": name})["id"]
+    rec = api.upload(write(tmp_path / "scene.wav", mixed), collection_id=collection)
+    other_cat = api.upload(
+        padded(sample("yamnet/cat_meow.wav"), 3.0, 3.0, tmp_path / "cat.wav"),
+        collection_id=collection,
+    )
     for r in (rec, other_cat):
         analyze(api, r["id"], ["embed"])
 
     def top_ranges(q: str) -> list[tuple[str, float, float]]:
-        found = api.get("/api/v1/search", params={"q": q, "limit": 10})
+        found = api.get("/api/v1/search", params={"q": q, "limit": 10, "collection": collection})
         return [
             (hit["recording"]["id"], r["start_s"], r["end_s"])
             for hit in found["items"]
@@ -256,7 +262,8 @@ def test_duplicates_and_clip_finding(api: Api, tmp_path: Path) -> None:
     done = api.wait(job["id"])
     assert done["status"] == "succeeded", done
     hits = [m for m in done["result"]["matches"] if m["recording_id"] == original["id"]]
-    assert hits and abs(hits[0]["start_s"] - 180.0) <= 0.5
+    # The long file repeats its parts, so the excerpt's first seconds occur elsewhere too.
+    assert any(abs(h["start_s"] - 180.0) <= 0.5 for h in hits), hits
     assert done["outputs"][0]["format"] == "json"
 
 

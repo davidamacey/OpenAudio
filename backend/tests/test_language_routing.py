@@ -57,9 +57,21 @@ def test_a_short_sure_span_keeps_its_language() -> None:
     assert [s.language for s in out] == ["en", "de", "en"]
 
 
+def test_a_brief_language_in_a_recording_is_taken_for_a_misreading() -> None:
+    spans = [
+        span(0, 20, "de"),
+        span(20, 23, "cy", 0.75),
+        span(23, 27, "sl", 0.5),
+        span(27, 40, "de"),
+    ]
+    assert [s.language for s in smooth(spans)] == ["de"]
+    sure = [span(0, 20, "de"), span(20, 23, "en", 0.95), span(23, 40, "de")]
+    assert [s.language for s in smooth(sure)] == ["de", "en", "de"]
+
+
 def test_small_gaps_merge_and_large_ones_do_not() -> None:
-    out = smooth([span(0, 5, "en"), span(8, 9, "en"), span(16, 19, "en")])
-    assert [(s.start_s, s.end_s) for s in out] == [(0, 9), (16, 19)]
+    out = smooth([span(0, 5, "en"), span(12, 14, "en"), span(25, 28, "en")])
+    assert [(s.start_s, s.end_s) for s in out] == [(0, 14), (25, 28)]
 
 
 def test_one_language_is_one_chunk_over_the_whole_speech() -> None:
