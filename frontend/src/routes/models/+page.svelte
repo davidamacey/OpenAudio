@@ -71,7 +71,7 @@
             <h2 class="text-body font-semibold">{m.job.name}</h2>
             <p class="text-meta break-words text-fg-2" title={m.key}>{shortName(m.key)}</p>
             <!-- An outside service has no weights here; absent means nobody configured it. -->
-            {#if m.key === 'opentranscribe' && m.state === 'absent'}
+            {#if (m.key === 'opentranscribe' || m.key === 'text-llm') && m.state === 'absent'}
               <span class="chip">Not set up</span>
             {:else}
               <span class="chip {STATE[m.state].chip}">{STATE[m.state].label}</span>

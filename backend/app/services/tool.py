@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.errors import Conflict, Invalid, NotFound
-from app.db.enums import JobKind, JobStatus, RecordingStatus, RequestedVia
+from app.db.enums import AskEngine, JobKind, JobStatus, RecordingStatus, RequestedVia
 from app.db.models import Job, Recording
 from app.jobs import flow
 from app.jobs.params import IngestParams, PipelineParams, UrlImportParams
@@ -52,6 +52,8 @@ from app.schemas.tool import (
     ToolStatus,
     ToolUpload,
 )
+from app.schemas.understanding import AskParams, FindClipParams
+from app.services import ask as ask_service
 from app.services import ingest
 from app.services.served import ServedFile
 from app.services.work import build_analyze_chain
@@ -95,12 +97,39 @@ class ToolExport(BaseModel):
     end_s: float | None = None
 
 
+class NoParams(BaseModel):
+    pass
+
+
+class SyntheticParams(BaseModel):
+    synthetic_threshold: float = Field(
+        default=0.8, ge=0, le=1, description="Score at which a voice is called possibly synthetic"
+    )
+
+
+class ToolAsk(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    engine: AskEngine = Field(
+        default=AskEngine.read,
+        description="read: answers from the analysis, never hears the audio; listen: hears it",
+    )
+    start_s: float | None = Field(default=None, ge=0)
+    end_s: float | None = Field(default=None, gt=0)
+
+
+class ToolFind(BaseModel):
+    start_s: float | None = Field(default=None, ge=0, description="Default: the whole clip")
+    end_s: float | None = Field(default=None, gt=0, description="At most 60 s after start_s")
+
+
 @dataclass(frozen=True)
 class OpSpec:
     summary: str
     params: type[BaseModel]
     tasks: tuple[str, ...]  # model tasks that must have a model in the store
     build: Callable[[Session, BaseModel, int | None, Job], Job]
+    # Why the operation cannot run with these params now (an engine that is off), or None.
+    check: Callable[[Settings, BaseModel], str | None] | None = None
 
 
 def _analyze(steps: list[AnalysisStep]) -> Callable[[Session, BaseModel, int | None, Job], Job]:
@@ -112,6 +141,7 @@ def _analyze(steps: list[AnalysisStep]) -> Callable[[Session, BaseModel, int | N
             max_speakers=values.get("max_speakers"),
             language=values.get("language"),
             event_threshold=values.get("threshold", 0.3),
+            synthetic_threshold=values.get("synthetic_threshold", 0.8),
         )
         return build_analyze_chain(db, rec, steps, options, via=VIA, parent=parent)
 
@@ -196,6 +226,93 @@ OPERATIONS: dict[str, OpSpec] = {
     ),
 }
 
+
+def _ask(db: Session, params: BaseModel, rec: int | None, parent: Job) -> Job:
+    assert isinstance(params, ToolAsk)
+    return flow.create(
+        db,
+        ask_service.JOB_KINDS[params.engine],
+        AskParams(question=params.question, start_s=params.start_s, end_s=params.end_s),
+        via=VIA,
+        recording_id=rec,
+        parent=parent,
+    )
+
+
+def _ask_ready(settings: Settings, params: BaseModel) -> str | None:
+    assert isinstance(params, ToolAsk)
+    info = next(e for e in ask_service.engines(settings) if e.engine == params.engine)
+    return None if info.ready else f"the {params.engine.value} engine is not ready: {info.reason}"
+
+
+def _listen_ready(settings: Settings, _params: BaseModel) -> str | None:
+    return None if ask_service.listen_key(settings) else "no audio-language model in the store"
+
+
+def _find(db: Session, params: BaseModel, rec: int | None, parent: Job) -> Job:
+    assert isinstance(params, ToolFind)
+    return flow.create(
+        db,
+        JobKind.find_clip,
+        FindClipParams(start_s=params.start_s, end_s=params.end_s),
+        via=VIA,
+        recording_id=rec,
+        parent=parent,
+    )
+
+
+OPERATIONS |= {
+    "describe": OpSpec(
+        "Describe the audio in a few sentences (an audio-language model hears it). Returns the "
+        "caption in the summary.",
+        NoParams,
+        ("captioning",),
+        _analyze(["caption"]),
+        _listen_ready,
+    ),
+    "ask": OpSpec(
+        "Answer a question about the audio. engine=read answers from the transcript, speakers, "
+        "events and emotion without hearing it; engine=listen hears up to 10 minutes. The answer "
+        "is in the summary.",
+        ToolAsk,
+        (),
+        _ask,
+        _ask_ready,
+    ),
+    "quality": OpSpec(
+        "Score speech quality (MOS 1 to 5) and production quality (1 to 10).",
+        NoParams,
+        ("vad", "quality"),
+        _analyze(["quality"]),
+    ),
+    "languages": OpSpec(
+        "Find which languages are spoken, and when.",
+        NoParams,
+        ("vad", "language"),
+        _analyze(["language"]),
+    ),
+    "synthetic": OpSpec(
+        "Hint whether each voice may be synthetic. Detectors are often wrong on new voices, phone "
+        "audio and noisy recordings, so this is a hint, not proof.",
+        SyntheticParams,
+        ("diarization", "antispoof"),
+        _analyze(["diarization", "synthetic"]),
+    ),
+    "voice": OpSpec(
+        "Measure each speaker's voice: pitch, formants, HNR, jitter and shimmer.",
+        NoParams,
+        ("diarization", "voice"),
+        _analyze(["diarization", "voice"]),
+    ),
+    "find": OpSpec(
+        "Find where the submitted audio (a clip of at most 60 s) occurs in the library. Returns "
+        "the matches in the summary and a JSON report.",
+        ToolFind,
+        ("fingerprint",),
+        _find,
+    ),
+}
+
 STATUS_MAP: dict[JobStatus, ToolStatus] = {
     JobStatus.queued: "queued",
     JobStatus.running: "running",
@@ -219,13 +336,19 @@ def operations(settings: Settings) -> Operations:
     ops = []
     for op_id, spec in OPERATIONS.items():
         missing = _missing_tasks(settings, spec.tasks)
+        reason = f"no model in the store for: {', '.join(missing)}" if missing else None
+        if reason is None and spec.check is not None:
+            try:
+                reason = spec.check(settings, spec.params.model_validate({}))
+            except ValidationError:
+                reason = None  # needs params to judge (ask); checked when submitted
         ops.append(
             Operation(
                 id=cast(OperationId, op_id),
                 summary=spec.summary,
                 params=spec.params.model_json_schema(),
-                ready=not missing,
-                reason=f"no model in the store for: {', '.join(missing)}" if missing else None,
+                ready=reason is None,
+                reason=reason,
             )
         )
     return Operations(operations=ops)
@@ -250,6 +373,9 @@ def _validate(
     missing = _missing_tasks(settings, spec.tasks)
     if missing:
         raise Conflict(f"no model in the store for: {', '.join(missing)}", code="not_ready")
+    reason = spec.check(settings, model) if spec.check is not None else None
+    if reason is not None:
+        raise Conflict(reason, code="not_ready")
     return spec, model
 
 

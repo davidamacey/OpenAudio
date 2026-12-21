@@ -2,7 +2,8 @@
 # commit, every file with its size and a checksum: sha256, or git_sha1 (git's blob id) for the small files
 # Hugging Face does not keep in LFS. layout `hub` is a Hugging Face cache under hub/ (ref: the name the
 # loading library asks for), `folder` is a plain folder `target`. status: required, fallback (used when the
-# required one cannot be) or support (loaded by another model). Notes for each entry: cards/<id>.md.
+# required one cannot be) or support (loaded by another model). on_demand entries (large fallbacks) are
+# fetched and verified only when named with --only. Notes for each entry: cards/<id>.md.
 version: 1
 models:
   - id: dpdfnet
@@ -488,3 +489,221 @@ models:
           - path: vocab.json
             size: 898823
             git_sha1: 5606f48548d99a9829d10a96cd364b816b02cd21
+  - id: speechbrain-lid-voxlingua107
+    task: language
+    status: required
+    licence: Apache-2.0
+    gated: false
+    layout: hub
+    repo: speechbrain/lang-id-voxlingua107-ecapa
+    homepage: https://huggingface.co/speechbrain/lang-id-voxlingua107-ecapa
+    snapshots:
+      - revision: 0253049ae131d6a4be1c4f0d8b0ff483a0f8c8e9
+        ref: main
+        files:
+          - path: config.json
+            size: 51
+            git_sha1: 6fad8e826fd6808012326b33e4beb8d4e083d808
+          - path: hyperparams.yaml
+            size: 1519
+            git_sha1: 27d80047d277c45575779937a92cb829d4158528
+          - path: label_encoder.txt
+            size: 2204
+            git_sha1: addb319892122ba2e7ddb4d01e0c87c4833dab38
+          - path: classifier.ckpt
+            size: 762555
+            sha256: a50d9024ff58d317031c9787d4c6c614d454a87a8ef32f9d36338cd3ff57adbc
+          - path: embedding_model.ckpt
+            size: 84474355
+            sha256: ab750d5c06d713477045fa798fab5d33e959dbc0dfe4de510a9a47844c79a19a
+  - id: clap2-large
+    task: audio_embedding
+    status: required
+    licence: Apache-2.0
+    gated: false
+    layout: hub
+    repo: laion/clap2-large-audioxl-s1B
+    homepage: https://huggingface.co/laion/clap2-large-audioxl-s1B
+    snapshots:
+      - revision: 38a427312cb449e7e07ded2f79c3ccbec3d5c727
+        ref: main
+        files:
+          - path: open_clip_config.json
+            size: 1465
+            git_sha1: b1f16c16ebc8c4281f90e5eccad70fd4cc32ff51
+          - path: open_clip_model.safetensors
+            size: 1360323428
+            sha256: a4d87ec550268146248d37ffdfc13ecf069afab4e16da7f652a7873f62aed09e
+          - path: open_clip_tiktoken/r50k_base.json
+            size: 213
+            git_sha1: 95f314a9dc505df9d23c7ed8f80628cbadd4fd9d
+          - path: open_clip_tiktoken/r50k_base.tiktoken
+            size: 835554
+            git_sha1: 3480e077d2fc94c521e1cadb2e66cde18138b3ef
+  - id: clap2-small
+    task: audio_embedding
+    status: fallback
+    on_demand: true
+    licence: Apache-2.0
+    gated: false
+    layout: hub
+    repo: laion/clap2-small-audioxl-s1B
+    homepage: https://huggingface.co/laion/clap2-small-audioxl-s1B
+    snapshots:
+      - revision: c36ea6e8f98edc0e2ae847c6cf534f72655337d0
+        ref: main
+        files:
+          - path: open_clip_config.json
+            size: 1457
+            git_sha1: af578b9bd4d5e42e7e80d46a373339bd8df4b2e4
+          - path: open_clip_model.safetensors
+            size: 415615468
+            sha256: 5cf19eefa2d65686851b5f0ae81d22b5918ff6eb9479fa35f762669cca1eab5c
+          - path: open_clip_tiktoken/r50k_base.json
+            size: 213
+            git_sha1: 95f314a9dc505df9d23c7ed8f80628cbadd4fd9d
+          - path: open_clip_tiktoken/r50k_base.tiktoken
+            size: 835554
+            git_sha1: 3480e077d2fc94c521e1cadb2e66cde18138b3ef
+  - id: audiobox-aesthetics
+    task: quality
+    status: required
+    licence: CC-BY-4.0
+    gated: false
+    layout: hub
+    repo: facebook/audiobox-aesthetics
+    homepage: https://huggingface.co/facebook/audiobox-aesthetics
+    snapshots:
+      - revision: 9b1dd8e5df9af7216e836a98974fe3b82c56ded6
+        ref: main
+        files:
+          - path: config.json
+            size: 492
+            git_sha1: e2b5a9ece8c3db1cffec3bef4c63bf678fbcaf4e
+          - path: model.safetensors
+            size: 415472992
+            sha256: a5a3c2412649cc2384ec525ffd5180ce6c4778f43bed6108e0a1303de04d014e
+  - id: df-arena-1b
+    task: antispoof
+    status: required
+    licence: Non-commercial (LICENSE.txt in the repository)
+    gated: false
+    layout: hub
+    repo: Speech-Arena-2025/DF_Arena_1B_V_1
+    homepage: https://huggingface.co/Speech-Arena-2025/DF_Arena_1B_V_1
+    snapshots:
+      - revision: fb6ce85de12c2c5a509d89114adaf827dd75f49f
+        ref: main
+        files:
+          - path: LICENSE.txt
+            size: 3264
+            git_sha1: 068ecb2bb87761c8b78387152dfe7541ec3d9a0d
+          - path: config.json
+            size: 600
+            git_sha1: 1d148f1e55c24761156189f7a7b1063706df8665
+          - path: preprocessor_config.json
+            size: 147
+            git_sha1: 40b941a0e8956f4ee9449119bbbd9d00c5ccb193
+          - path: backbone.py
+            size: 2344
+            git_sha1: 867489bb706d3223b9d8491fb9e5af3f35c9f917
+          - path: configuration_antispoofing.py
+            size: 325
+            git_sha1: 7eb785b060ee23b72fc1ee6b759030d0856bfc70
+          - path: conformer.py
+            size: 8741
+            git_sha1: 12f040d9ffb43211221bfaced5d762d699cb678f
+          - path: feature_extraction_antispoofing.py
+            size: 1046
+            git_sha1: 127d5e8808ba20f3bce3901d34eee638423d32cc
+          - path: modeling_antispoofing.py
+            size: 822
+            git_sha1: b138c0fd280f182a6cecdd0bac31f641bc4b9978
+          - path: pipeline_antispoofing.py
+            size: 1502
+            git_sha1: cd2b017c58e5863825d146bc3013ab4cc33eefc7
+          - path: pytorch_model.bin
+            size: 4591794734
+            sha256: 780bc14fd4c15e65d58efdef728427cf03cd29cd60be528e97badf8c89087988
+  - id: wav2vec2-xls-r-1b-config
+    task: antispoof
+    status: support
+    licence: Apache-2.0
+    gated: false
+    layout: hub
+    repo: facebook/wav2vec2-xls-r-1b
+    homepage: https://huggingface.co/facebook/wav2vec2-xls-r-1b
+    snapshots:
+      - revision: 35eaea9a0ed0f97592277d79208e40ab8917d1e3
+        ref: main
+        files:
+          - path: config.json
+            size: 1570
+            git_sha1: 45370717b93e0c881b735d13debbbadb937d1eaa
+  - id: voxtral-mini-3b
+    task: captioning
+    status: required
+    licence: Apache-2.0
+    gated: false
+    layout: hub
+    repo: mistralai/Voxtral-Mini-3B-2507
+    homepage: https://huggingface.co/mistralai/Voxtral-Mini-3B-2507
+    snapshots:
+      - revision: 3060fe34b35ba5d44202ce9ff3c097642914f8f3
+        ref: main
+        files:
+          - path: config.json
+            size: 1361
+            git_sha1: 6f871b88f9d6f5f44dfbb96c4476a36b6356d189
+          - path: generation_config.json
+            size: 108
+            git_sha1: 252746de668bd0ce42a1169348c3fbcafead709b
+          - path: preprocessor_config.json
+            size: 357
+            git_sha1: a9f84a0f08fad60979c019eeb13dbfe70403adcd
+          - path: model.safetensors.index.json
+            size: 68088
+            git_sha1: 2aad3546cd656c211b989c7c21cf7b1f4d9fb407
+          - path: model-00001-of-00002.safetensors
+            size: 4977385976
+            sha256: 1facdc4c5a0e84f2881a59c4756441b7030a1f1036b2124c117540408d0e5fe9
+          - path: model-00002-of-00002.safetensors
+            size: 4379088336
+            sha256: 0a103ba715bc0d656e94bf79d637d4f8f0f4fe6d76fb1d4db7ee46c6b940f631
+          - path: tekken.json
+            size: 14894206
+            sha256: 4aaf3836c2a5332f029ce85a7a62255c966f47b6797ef81dedd0ade9c862e4a8
+  - id: gemma-4-e2b-it
+    task: captioning
+    status: fallback
+    on_demand: true
+    licence: Apache-2.0
+    gated: false
+    layout: hub
+    repo: google/gemma-4-E2B-it
+    homepage: https://huggingface.co/google/gemma-4-E2B-it
+    snapshots:
+      - revision: 4adf15748de9e1a0097b6274cee9c15836c41c37
+        ref: main
+        files:
+          - path: config.json
+            size: 4954
+            git_sha1: 923b5e9405e7d319572b0c1b1a89291512262aa3
+          - path: generation_config.json
+            size: 208
+            git_sha1: e605bb4523b1462ea9d9a3810b9e3ecf7ab7b1f6
+          - path: processor_config.json
+            size: 1689
+            git_sha1: 5465974d23e1eca2c46c2809b26c997946ce0d90
+          - path: chat_template.jinja
+            size: 18569
+            git_sha1: fbe3b59b625cd1b8850ea592d4203df6ec04684b
+          - path: tokenizer.json
+            size: 32155733
+            sha256: ab26b2add729e6f645bd869f228f14190a06615538f3be6f7786f33d13d78ad2
+          - path: tokenizer_config.json
+            size: 3082
+            git_sha1: 6068e357379d36f823c377e30efb101fa2c67fe4
+          - path: model.safetensors
+            size: 10246621918
+            sha256: 2db5482b20d746879bb3ef79b5203e9075a2e2b98f54ec7c2f281c1477ddc550

@@ -7,7 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 source scripts/common.sh
 
 PROJECT=openaudio
-SERVICES=(postgres redis backend celery-cpu-worker celery-gpu-worker celery-beat flower frontend)
+SERVICES=(postgres redis backend celery-cpu-worker celery-gpu-worker celery-query-worker celery-beat flower frontend)
 # The named volumes of docker-compose.yml. The model store is not one of them and is never removed.
 VOLUMES=(openaudio_pg18_data openaudio_media openaudio_redis8_data)
 

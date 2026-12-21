@@ -42,6 +42,16 @@ export const KIND_LABEL: Record<JobKind, string> = {
   redact: 'Mute or bleep',
   batch: 'Batch',
   pipeline: 'Chat tool request',
+  language: 'Language',
+  quality: 'Quality score',
+  embed: 'Search index',
+  voice: 'Voice measurements',
+  synthetic: 'Synthetic voice hint',
+  caption: 'Captions',
+  fingerprint: 'Duplicate check',
+  find_clip: 'Clip search',
+  ask_audio: 'Answer from the audio',
+  ask_text: 'Answer from the analysis',
 };
 
 /** A chat tool's job says which operation it asked for. */

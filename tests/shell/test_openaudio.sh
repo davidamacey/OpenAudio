@@ -33,6 +33,7 @@ redis running healthy
 backend running healthy
 celery-cpu-worker running healthy
 celery-gpu-worker running healthy
+celery-query-worker running healthy
 celery-beat running healthy
 flower running healthy
 frontend running healthy"
@@ -43,6 +44,12 @@ export DOCKER_PS="${DOCKER_PS/redis running healthy/redis running unhealthy}"
 run health
 check "health fails on an unhealthy service" 1 "$status"
 check_contains "and names it" "redis: running unhealthy" "$output"
+
+export DOCKER_PS="${DOCKER_PS/redis running unhealthy/redis running healthy}"
+export DOCKER_PS="${DOCKER_PS/celery-query-worker running healthy/}"
+run health
+check "health fails without the query worker" 1 "$status"
+check_contains "and names it" "celery-query-worker: not created" "$output"
 
 export DOCKER_PS="postgres running healthy"
 run health

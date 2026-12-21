@@ -40,6 +40,10 @@ services:
       target: dev
     volumes: *source
 
+  celery-query-worker:
+    image: openaudio-gpu:dev
+    volumes: *source
+
   model-downloader:
     image: openaudio-gpu:dev
 

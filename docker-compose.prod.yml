@@ -9,6 +9,7 @@ services:
   backend: *pull
   celery-cpu-worker: *pull
   celery-gpu-worker: *pull
+  celery-query-worker: *pull
   celery-beat: *pull
   flower: *pull
   frontend: *pull

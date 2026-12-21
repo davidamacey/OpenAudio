@@ -31,6 +31,15 @@ x-env: &env
   TRANSCRIPTION_PROVIDER:
   OPENTRANSCRIBE_URL:
   OPENTRANSCRIBE_API_TOKEN:
+  TEXT_LLM_URL:
+  TEXT_LLM_MODEL:
+  TEXT_LLM_API_KEY:
+  TEXT_LLM_TIMEOUT_S:
+  TEXT_LLM_MAX_CONTEXT_CHARS:
+  ASK_MAX_AUDIO_S:
+  SEARCH_TIMEOUT_S:
+  # Fixed: the Olaf config in the API image names the same folder.
+  FINGERPRINT_DIR: /data/media/fingerprints
   # The model store layout (models/manifest.yaml). Runtime containers never download.
   HF_HOME: /models
   HF_HUB_CACHE: /models/hub
@@ -158,6 +167,9 @@ services:
       celery -A app.core.celery worker --loglevel=info -Q cpu
       --concurrency=${CPU_WORKER_CONCURRENCY:-4} --max-tasks-per-child=20 --hostname cpu@%h
     volumes: *volumes
+    # It calls the text model (TEXT_LLM_URL); this name reaches a server on the host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d cpu@$$HOSTNAME"]
       interval: 30s
@@ -192,6 +204,33 @@ services:
       interval: 60s
       timeout: 15s
       retries: 30
+      start_period: 60s
+
+  # Embeds search text. Its own queue and process, so a search never waits behind a long GPU job. It has
+  # the GPU image for torch and open_clip, but no card: the text tower runs on the CPU.
+  celery-query-worker:
+    <<: *app
+    container_name: openaudio-celery-query-worker
+    image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
+    pull_policy: never
+    command: >
+      celery -A app.core.celery worker --loglevel=info -Q query
+      --pool=solo --concurrency=1 --prefetch-multiplier=1 --hostname query@%h
+    environment:
+      <<: *env
+      CUDA_VISIBLE_DEVICES: ""
+      # One thread per core of a large host makes a query many times slower than eight threads do.
+      OMP_NUM_THREADS: "8"
+      # Loaded at start and kept: a cold model takes longer than a search waits.
+      QUERY_PRELOAD: "true"
+      MODEL_IDLE_TIMEOUT: "31536000"
+    volumes: *volumes
+    healthcheck:
+      # A solo-pool worker cannot answer a ping while it loads the model the first time.
+      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d query@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 6
       start_period: 60s
 
   celery-beat:

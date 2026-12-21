@@ -25,6 +25,7 @@ from app.schemas.recordings import (
     SplitRequest,
     TrimRequest,
 )
+from app.schemas.understanding import AskParams, FindClipParams
 
 
 class _Params(BaseModel):
@@ -82,6 +83,16 @@ JOB_PARAMS: dict[JobKind, type[BaseModel]] = {
     JobKind.redact: RedactRequest,
     JobKind.batch: BatchParams,
     JobKind.pipeline: PipelineParams,
+    JobKind.language: StepParams,
+    JobKind.quality: StepParams,
+    JobKind.embed: StepParams,
+    JobKind.voice: StepParams,
+    JobKind.synthetic: StepParams,
+    JobKind.caption: StepParams,
+    JobKind.fingerprint: StepParams,
+    JobKind.find_clip: FindClipParams,
+    JobKind.ask_audio: AskParams,
+    JobKind.ask_text: AskParams,
 }
 
 # Parents only coordinate their children; they have no Celery task.
@@ -95,24 +106,47 @@ STEP_KINDS: dict[str, JobKind] = {
     "emotion": JobKind.emotion,
     "transcription": JobKind.transcription,
     "features": JobKind.features,
+    "language": JobKind.language,
+    "quality": JobKind.quality,
+    "embed": JobKind.embed,
+    "voice": JobKind.voice,
+    "synthetic": JobKind.synthetic,
+    "caption": JobKind.caption,
+    "fingerprint": JobKind.fingerprint,
 }
-# Steps run in this order whatever order the request lists them in: emotion and transcription
-# read diarization's speaker turns (BE M3).
+# Steps run in this order whatever order the request lists them in: emotion, voice, synthetic and
+# transcription read diarization's speaker turns (BE M3); transcription reads the languages; the
+# caption reads everything before it.
 STEP_ORDER: tuple[AnalysisStep, ...] = (
     "vad",
     "diarization",
+    "language",
     "transcription",
     "emotion",
+    "voice",
+    "synthetic",
     "events",
     "features",
+    "quality",
+    "embed",
+    "fingerprint",
+    "caption",
+)
+# Steps scored per stretch of speech, which only diarization or speech detection provides.
+NEEDS_SPEECH: frozenset[AnalysisStep] = frozenset(
+    {"emotion", "language", "voice", "synthetic", "quality"}
 )
 
 
-def ordered_steps(steps: Iterable[AnalysisStep]) -> list[AnalysisStep]:
-    """The requested steps in the order they must run, with what they depend on added."""
+def ordered_steps(
+    steps: Iterable[AnalysisStep], *, detect_language: bool = False
+) -> list[AnalysisStep]:
+    """The requested steps in the order they must run, with what they depend on added.
+    `detect_language`: transcription with no language given gets the language step first."""
     wanted: set[AnalysisStep] = set(steps)
-    # Emotion is scored per stretch of speech, which only diarization or speech detection provides.
-    if "emotion" in wanted and not wanted & {"vad", "diarization"}:
+    if detect_language and "transcription" in wanted:
+        wanted.add("language")
+    if wanted & NEEDS_SPEECH and not wanted & {"vad", "diarization"}:
         wanted.add("vad")
     return [s for s in STEP_ORDER if s in wanted]
 

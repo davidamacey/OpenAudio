@@ -31,6 +31,7 @@ TERMINAL = {"succeeded", "failed", "cancelled", "skipped"}
 class Api:
     def __init__(self, client: httpx.Client) -> None:
         self.http = client
+        self.uploaded: list[str] = []
 
     def get(self, path: str, **kw: Any) -> Any:
         resp = self.http.get(path, **kw)
@@ -42,16 +43,22 @@ class Api:
         assert resp.status_code == expect, f"POST {path}: {resp.status_code} {resp.text}"
         return resp.json() if resp.content else None
 
-    def upload(self, path: Path, *, analyze: bool = False) -> dict[str, Any]:
+    def upload(
+        self, path: Path, *, analyze: bool = False, collection_id: str | None = None
+    ) -> dict[str, Any]:
         """Upload a copy made unique by a few ms of trailing silence, so uploads never dedupe
         into a recording another test has already changed."""
         path = unique_copy(path)
+        data = {"analyze": str(analyze).lower()}
+        if collection_id:
+            data["collection_id"] = collection_id
         with path.open("rb") as fh:
             body = self.post(
                 "/api/v1/recordings",
                 files={"file": (path.name, fh)},
-                data={"analyze": str(analyze).lower()},
+                data=data,
             )
+        self.uploaded.append(body["recording"]["id"])
         job = self.wait(body["job"]["id"])
         assert job["status"] == "succeeded", job
         return dict(self.get(f"/api/v1/recordings/{body['recording']['id']}"))
@@ -87,7 +94,11 @@ def api() -> Iterator[Api]:
     with httpx.Client(base_url=BASE, timeout=120) as client:
         ready = client.get("/health/ready")
         assert ready.status_code == 200, f"the stack is not ready: {ready.text}"
-        yield Api(client)
+        api = Api(client)
+        yield api
+        # The tests run against a live library: take out what they put in.
+        for recording_id in api.uploaded:
+            client.delete(f"/api/v1/recordings/{recording_id}")
 
 
 def mix(speech: Path, noise: Path, snr_db: float, dest: Path) -> Path:

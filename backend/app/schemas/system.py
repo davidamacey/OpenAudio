@@ -11,7 +11,7 @@ from app.schemas.common import Wire
 from app.schemas.recordings import AnalysisStep, AnalyzeOptions
 
 CheckState = Literal["ok", "fail"]
-DEFAULT_STEPS: tuple[AnalysisStep, ...] = ("vad", "diarization", "features")
+DEFAULT_STEPS: tuple[AnalysisStep, ...] = ("vad", "diarization", "features", "quality", "embed")
 
 
 class Health(BaseModel):

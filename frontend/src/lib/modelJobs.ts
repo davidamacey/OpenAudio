@@ -29,6 +29,33 @@ export const JOBS: Record<ModelInfo['task'], { name: string; icon: IconName; tin
     icon: 'sliders-horizontal',
     tint: 'bg-accent-soft text-accent-text',
   },
+  quality: { name: 'Quality score', icon: 'gauge', tint: 'bg-speaker-2/15 text-speaker-2' },
+  language: {
+    name: 'Language per segment',
+    icon: 'languages',
+    tint: 'bg-layer-language/15 text-layer-language',
+  },
+  audio_embedding: {
+    name: 'Search by description',
+    icon: 'search',
+    tint: 'bg-speaker-1/15 text-speaker-1',
+  },
+  captioning: {
+    name: 'Captions and questions',
+    icon: 'message-square-text',
+    tint: 'bg-layer-caption/15 text-layer-caption',
+  },
+  antispoof: {
+    name: 'Synthetic voice hint',
+    icon: 'bot',
+    tint: 'bg-layer-synthetic/15 text-layer-synthetic',
+  },
+  fingerprint: {
+    name: 'Duplicates and clip finding',
+    icon: 'fingerprint-pattern',
+    tint: 'bg-speaker-8/15 text-speaker-8',
+  },
+  voice: { name: 'Voice measurements', icon: 'activity', tint: 'bg-speaker-4/15 text-speaker-4' },
 };
 
 /** `org/name:variant` reads better as its name. */

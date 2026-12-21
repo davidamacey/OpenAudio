@@ -7,7 +7,14 @@ const SIZES = [
 ];
 
 test('screenshot every page at 1440 and 430', async ({ page, request, speech }) => {
-  await analyze(request, speech.id, ['vad', 'diarization', 'transcription']);
+  await analyze(request, speech.id, [
+    'vad',
+    'diarization',
+    'language',
+    'transcription',
+    'voice',
+    'embed',
+  ]);
   const made = await request.post('/api/v1/collections', {
     data: { name: `e2e shots ${Date.now()}` },
   });
@@ -21,14 +28,26 @@ test('screenshot every page at 1440 and 430', async ({ page, request, speech }) 
     ['collections', '/collections'],
     ['collection', `/collections/${collection.id}`],
     ['speakers', '/speakers'],
+    ['search', '/search'],
+    ['search-results', '/search?q=A+person+speaks.'],
+    ['search-clip', '/search?mode=clip'],
     ['jobs', '/jobs'],
     ['review', '/review'],
     ['exports', '/exports'],
     ['models', '/models'],
     ['settings', '/settings'],
-    ...['labels', 'transcript', 'speakers', 'clean', 'extract', 'edit', 'jobs'].map(
-      (tab): [string, string] => [`recording-${tab}`, `/r/${speech.id}?tab=${tab}`]
-    ),
+    ...[
+      'labels',
+      'transcript',
+      'speakers',
+      'measure',
+      'ask',
+      'find',
+      'clean',
+      'extract',
+      'edit',
+      'jobs',
+    ].map((tab): [string, string] => [`recording-${tab}`, `/r/${speech.id}?tab=${tab}`]),
   ];
 
   const errors: string[] = [];

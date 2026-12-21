@@ -45,3 +45,23 @@ def free_cuda() -> None:
 
 class MissingModel(FileNotFoundError):
     """The weights are not in the model store; run scripts/download-models.sh."""
+
+
+class HubSnapshot:
+    """For runners whose weights are one Hugging Face snapshot in the store: the folder and the
+    revision (the snapshot's commit). Set `repo` and `settings`."""
+
+    repo: str
+    settings: Any
+
+    def _snapshot(self) -> Path:
+        from app.ml.catalog import hf_snapshot
+
+        snap = hf_snapshot(self.settings, self.repo)
+        if snap is None:
+            raise MissingModel(f"{self.repo} is not in the model store")
+        return snap
+
+    @property
+    def revision(self) -> str:
+        return snapshot_revision(self._snapshot())

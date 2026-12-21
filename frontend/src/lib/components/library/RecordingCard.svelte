@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Recording } from '#lib/api/models.js';
   import { audioUrl } from '#lib/api/recordings.js';
-  import { formatBytes, formatDate, formatTime } from '#lib/format.js';
+  import { formatBytes, formatDate, formatTime, plural } from '#lib/format.js';
   import { DERIVATION_LABEL, formatLine } from '#lib/recordings.js';
+  import Icon from '../ui/Icon.svelte';
   import CardPlayer from './CardPlayer.svelte';
 
   let {
@@ -35,6 +36,18 @@
     {/if}
     {#if recording.derivation !== 'original'}
       <span class="chip chip-accent">{DERIVATION_LABEL[recording.derivation]}</span>
+    {/if}
+    {#if recording.speech_mos != null}
+      <span class="chip" title="Speech quality, from 1 to 5">
+        <Icon name="gauge" size={12} />
+        {recording.speech_mos.toFixed(1)}
+        <span class="sr-only">speech quality out of 5</span>
+      </span>
+    {/if}
+    {#if recording.duplicate_count}
+      <a class="chip chip-warn" href="/r/{recording.id}?tab=find">
+        {plural(recording.duplicate_count, 'duplicate')}
+      </a>
     {/if}
     {#if recording.analyses.includes('diarization')}<span class="chip">Speakers</span>{/if}
     {#if recording.analyses.includes('transcription')}<span class="chip">Transcript</span>{/if}

@@ -74,6 +74,7 @@ class Word(Span):
 class Segment(Span):
     text: str
     words: list[Word] = field(default_factory=list)
+    language: str | None = None  # set when one transcript mixes languages
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,33 @@ class Separation:
     target: np.ndarray  # (frames,) float32
     residual: np.ndarray
     sample_rate: int
+
+
+@dataclass(frozen=True)
+class LanguageGuess(Span):
+    """The spoken language of a stretch of audio: an ISO 639-1 code, its probability and the top
+    scores. A runner returns the span of the audio it was given (0 to its length)."""
+
+    language: str
+    confidence: float
+    scores: dict[str, float]
+
+
+@dataclass(frozen=True)
+class QualityScores:
+    """Speech MOS (1..5) and the four Audiobox Aesthetics axes (about 1..10); a scorer fills the
+    fields it measures and leaves the others None."""
+
+    speech_mos: float | None = None
+    pq: float | None = None
+    pc: float | None = None
+    ce: float | None = None
+    cu: float | None = None
+
+
+@dataclass(frozen=True)
+class SpoofScore:
+    score: float  # 0 = bona fide speech, 1 = synthetic or spoofed
 
 
 # ---- runners -------------------------------------------------------------------------------------
@@ -178,6 +206,53 @@ class Separator(ModelRunner, Protocol):
     def separate(self, audio: np.ndarray, prompt: str) -> Separation:
         """Separate one chunk (mono float32 at `sample_rate`, at most `chunk_s` long)."""
         ...
+
+
+@runtime_checkable
+class LanguageIdentifier(ModelRunner, Protocol):
+    sample_rate: int
+    min_seconds: float
+
+    def identify(self, audio: np.ndarray) -> LanguageGuess: ...
+
+
+@runtime_checkable
+class AudioEmbedder(ModelRunner, Protocol):
+    """Audio and text in one space: both return L2-normalised float32 rows of `dim`."""
+
+    sample_rate: int
+    window_s: float
+    dim: int
+
+    def embed_audio(self, windows: list[np.ndarray]) -> np.ndarray: ...
+
+    def embed_text(self, texts: list[str]) -> np.ndarray: ...
+
+
+@runtime_checkable
+class QualityScorer(ModelRunner, Protocol):
+    sample_rate: int
+
+    def score(self, audio: np.ndarray, *, speech: bool) -> QualityScores: ...
+
+
+@runtime_checkable
+class SpoofDetector(ModelRunner, Protocol):
+    sample_rate: int
+    window_s: float
+
+    def score(self, audio: np.ndarray) -> SpoofScore: ...
+
+
+@runtime_checkable
+class AudioLanguageModel(ModelRunner, Protocol):
+    """Answers a prompt about audio. A text-only engine (max_audio_s == 0) is given no audio and
+    reasons over `context` alone."""
+
+    sample_rate: int
+    max_audio_s: float
+
+    def generate(self, audio: np.ndarray | None, prompt: str, context: str) -> str: ...
 
 
 # ---- registry ------------------------------------------------------------------------------------

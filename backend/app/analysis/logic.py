@@ -123,3 +123,14 @@ def speaker_stats(turns: Sequence[Turn]) -> dict[str, tuple[float, int]]:
 
 def words_in(words: Sequence[Word], start_s: float, end_s: float) -> list[Word]:
     return [w for w in words if w.start_s >= start_s - 1e-6 and w.end_s <= end_s + 1e-6]
+
+
+def merged_spans(turns: Sequence[tuple[float, float, int | None]]) -> list[tuple[float, float]]:
+    """Speech stretches with overlapping turns (two speakers at once) joined into one."""
+    out: list[tuple[float, float]] = []
+    for start, end, _ in sorted(turns):
+        if out and start <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], end))
+        else:
+            out.append((start, end))
+    return out

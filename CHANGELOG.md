@@ -11,6 +11,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Transcription with word timestamps (local, or OpenTranscribe).
 - Cleaned, extracted, trimmed, split and redacted audio as new recordings; voice clip set export; batch jobs;
   microphone recording.
+- Spectrogram and voice measurements, speech quality scores, language per turn and a synthetic-voice warning.
+- Search by description, clip finding and duplicate detection (Olaf), and questions about a recording.
 - `/v1` tool API with a status feed, an Open WebUI tool and network overlay.
 
 ### Changed

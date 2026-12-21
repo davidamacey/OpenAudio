@@ -135,6 +135,33 @@ def test_review_queue_lists_low_confidence_model_rows_until_accepted(db: Session
     )
 
 
+def test_review_pages_do_not_repeat_rows_of_equal_confidence(db: Session) -> None:
+    rec = factories.recording(db)
+    run = factories.run(db, rec, ModelTask.events)
+    # REAL cannot hold this exactly, so a cursor compared in double precision would repeat rows.
+    made = [
+        factories.annotation(
+            db,
+            rec,
+            i,
+            i + 1,
+            layer=Layer.event,
+            source=Source.model,
+            run_id=run.id,
+            confidence=0.41831535,
+        ).public_id
+        for i in range(3)
+    ]
+    seen, cursor = [], None
+    for _ in range(5):
+        page = labels.review(db, layer=Layer.event, max_confidence=0.5, cursor=cursor, limit=1)
+        seen += [i.annotation.id for i in page.items]
+        cursor = page.next_cursor
+        if not cursor:
+            break
+    assert seen == made
+
+
 def test_speaker_merge_rejects_self_and_recomputes(db: Session) -> None:
     rec = factories.recording(db)
     run = factories.run(db, rec, ModelTask.diarization)

@@ -8,7 +8,7 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../backend/requirements"
 
-CUTOFF=2026-12-21
+CUTOFF=2026-12-22
 # The PyTorch index the GPU image installs from; must match Dockerfile.gpu.
 TORCH_BACKEND=cu130
 
@@ -33,8 +33,8 @@ common=(
 # setuptools 81 dropped pkg_resources, which older audio packages still import.
 grep ' @ git+' gpu.in > "$tmp/overrides"
 printf 'numpy>=2.5,<2.6\nprotobuf>=6.33\nsetuptools<81\n' >> "$tmp/overrides"
-# Training and evaluation tools of perception_models that inference never imports, and audiobox_aesthetics (declared by sam-audio, imported nowhere in it).
-printf '%s\n' audiobox-aesthetics datatrove decord lm-eval opencv-python pycocoevalcap rouge-score \
+# Training and evaluation tools of perception_models that inference never imports.
+printf '%s\n' datatrove decord lm-eval opencv-python pycocoevalcap rouge-score \
     viztracer > "$tmp/excludes"
 
 for name in api dev; do

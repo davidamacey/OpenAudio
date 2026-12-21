@@ -63,4 +63,8 @@
       </label>
     </div>
   {/if}
+  <label class="flex items-center gap-2 text-body">
+    <input type="checkbox" bind:checked={value.score_quality} />
+    Score quality before and after
+  </label>
 </div>

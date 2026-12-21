@@ -13,9 +13,13 @@ export type {
   Annotation,
   AnnotationCreate,
   Appearance,
+  AskEngine,
+  AskRequest,
   CleanRequest,
+  ClipRange,
   Collection,
   Derivation,
+  AskEngineInfo,
   ExportRequest,
   Identity,
   IngestAccepted,
@@ -27,13 +31,22 @@ export type {
   LabelImportResult,
   Layer,
   Matches,
+  MatchKind,
   ModelInfo,
   Peaks,
+  RecordingQuality,
+  QualityScore,
+  Question,
   Readiness,
   Recording,
+  RecordingMatch,
   RecordingStatus,
   RedactRequest,
   ReviewItem,
+  SearchHit,
+  SimilarRequest,
+  SearchResults,
+  RecordingMatches,
   SeparateRequest,
   Source,
   Speaker,
@@ -65,3 +78,5 @@ export type ExportKind = api.ExportRequest['kind'];
 export type ExportFormat = api.ExportRequest['format'];
 export type ImportFormat = api.BodyImportLabelsApiV1RecordingsRecordingIdLabelsImportPost['format'];
 export type AlignMethod = NonNullable<api.AlignRequest['method']>;
+export type Measure = api.Measure;
+export type VoiceSummary = api.VoiceSummary;

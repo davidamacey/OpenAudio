@@ -34,6 +34,8 @@ def to_wire(db: Session, rows: Sequence[Speaker]) -> list[SpeakerOut]:
             speech_s=s.speech_s,
             segment_count=s.segment_count,
             has_embedding=s.embedding is not None,
+            voice_stats=s.voice_stats,
+            synthetic_score=s.synthetic_score,
         )
         for s in rows
     ]

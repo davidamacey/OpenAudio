@@ -1,11 +1,14 @@
 /** Turns annotations into timeline lanes: one per speaker, one per other layer. */
 import type { Annotation, LabelClass, Layer, Speaker } from '#lib/api/models.js';
 import { LAYER_LABEL } from '#lib/exports.js';
+import { languageName, syntheticHint } from '#lib/hints.js';
 import { paletteColor, speakerName } from '#lib/speakers.js';
 
 export interface LaneItem {
   annotation: Annotation;
   text: string;
+  /** What hovering shows, where the short text is not enough. */
+  hint: string;
   color: string;
   /** Sub-row, so that overlapping items stay visible. */
   row: number;
@@ -18,11 +21,27 @@ export interface Lane {
   rows: number;
 }
 
-const ORDER: Layer[] = ['label', 'speaker', 'transcript', 'speech', 'overlap', 'event', 'emotion'];
+const ORDER: Layer[] = [
+  'label',
+  'speaker',
+  'transcript',
+  'language',
+  'caption',
+  'speech',
+  'overlap',
+  'event',
+  'emotion',
+  'synthetic',
+];
 
 export function annotationText(a: Annotation, speakers: Speaker[], classes: LabelClass[]): string {
   const speaker = speakers.find((s) => s.id === a.speaker_id);
   if (a.layer === 'speaker') return speakerName(speaker);
+  if (a.layer === 'language' && a.label) return languageName(a.label);
+  if (a.layer === 'synthetic') {
+    const score = a.confidence == null ? '' : ` (${a.confidence.toFixed(2)})`;
+    return `Possibly synthetic${score}`;
+  }
   const named = classes.find((c) => c.id === a.label_class_id)?.name;
   return [named, a.label].filter(Boolean).join(': ') || LAYER_LABEL[a.layer];
 }
@@ -60,6 +79,10 @@ export function buildLanes(
     const items = list.map((annotation) => ({
       annotation,
       text: annotationText(annotation, speakers, classes),
+      hint:
+        annotation.layer === 'synthetic' && annotation.confidence != null
+          ? syntheticHint(annotation.confidence)
+          : annotationText(annotation, speakers, classes),
       color: annotationColor(annotation, speakers, classes),
       row: 0,
     }));

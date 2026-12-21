@@ -9,10 +9,11 @@ from pathlib import Path
 from uuid import UUID
 
 from app.core.errors import AppError
-from app.db.enums import Origin, RecordingStatus, RequestedVia
+from app.db.enums import JobKind, Origin, RecordingStatus, RequestedVia
 from app.db.models import Recording
 from app.jobs import flow
-from app.jobs.params import IngestParams, UrlImportParams
+from app.jobs.params import IngestParams, StepParams, UrlImportParams
+from app.ml import catalog
 from app.repositories import collections as coll_repo
 from app.repositories import jobs as jobs_repo
 from app.repositories import recordings as rec_repo
@@ -69,6 +70,22 @@ def _fail_recording(ctx: JobContext, recording_id: int, message: str) -> None:
         rec_repo.set_status(db, recording_id, RecordingStatus.failed, message)
 
 
+def _queue_fingerprint(ctx: JobContext, recording_id: int) -> None:
+    """Every ingested original is fingerprinted (duplicates and clip finding), whatever the analysis
+    settings say, when Olaf is in the image."""
+    if not catalog.BY_KEY[catalog.OLAF_KEY].present(ctx.settings):
+        return
+    with ctx.session() as db:
+        job = flow.create(
+            db,
+            JobKind.fingerprint,
+            StepParams(),
+            via=RequestedVia.upload,
+            recording_id=recording_id,
+        )
+        flow.enqueue(db, job)
+
+
 def _queue_analysis(ctx: JobContext, recording_id: int) -> None:
     """Upload auto-analysis: the same chain `/analyze` builds, from the saved settings (BE M3, L5)."""
     with ctx.session() as db:
@@ -95,6 +112,7 @@ def run_ingest(ctx: JobContext) -> None:
         raise
     ctx.summary = f"Ingested {rec.name!r}: {duration:.1f} s of audio."
     ctx.result = {"duration_s": duration}
+    _queue_fingerprint(ctx, rec.id)
     if params.analyze:
         _queue_analysis(ctx, rec.id)
 
@@ -152,5 +170,6 @@ def run_url_import(ctx: JobContext) -> None:
         raise
     ctx.summary = f"Imported {name!r}: {duration:.1f} s of audio."
     ctx.result = {"recording_id": str(rec_public), "duration_s": duration}
+    _queue_fingerprint(ctx, rec_id)
     if params.analyze:
         _queue_analysis(ctx, rec_id)

@@ -7,6 +7,7 @@
   import { analyze } from '#lib/api/recordings.js';
   import { onMount } from 'svelte';
   import { formatTimestamp } from '#lib/format.js';
+  import { languageName } from '#lib/hints.js';
   import { isFinished } from '#lib/jobs.js';
   import { paletteColor, speakerName } from '#lib/speakers.js';
   import type { Workbench } from '#lib/workbench/state.svelte.js';
@@ -145,6 +146,12 @@
             <span class="text-caption text-fg-3 tabular-nums">
               {formatTimestamp(segment.start_s)}
             </span>
+            {#if typeof segment.attrs.language === 'string'}
+              <span class="chip" data-testid="language">
+                <Icon name="languages" size={12} />
+                {languageName(segment.attrs.language)}
+              </span>
+            {/if}
             <span class="grow"></span>
             <button
               type="button"

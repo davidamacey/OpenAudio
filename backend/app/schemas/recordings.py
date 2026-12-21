@@ -12,7 +12,21 @@ from app.db.enums import Derivation, ModelTask, Origin, RecordingStatus
 from app.schemas.common import Wire
 from app.schemas.jobs import Job
 
-AnalysisStep = Literal["vad", "diarization", "events", "emotion", "transcription", "features"]
+AnalysisStep = Literal[
+    "vad",
+    "diarization",
+    "events",
+    "emotion",
+    "transcription",
+    "features",
+    "language",
+    "quality",
+    "embed",
+    "voice",
+    "synthetic",
+    "caption",
+    "fingerprint",
+]
 ANALYSIS_STEPS: tuple[AnalysisStep, ...] = (
     "vad",
     "diarization",
@@ -20,6 +34,13 @@ ANALYSIS_STEPS: tuple[AnalysisStep, ...] = (
     "emotion",
     "transcription",
     "features",
+    "language",
+    "quality",
+    "embed",
+    "voice",
+    "synthetic",
+    "caption",
+    "fingerprint",
 )
 
 
@@ -40,6 +61,8 @@ class Recording(BaseModel):
     codec: str | None = None
     collection_ids: list[UUID]
     analyses: list[ModelTask]
+    duplicate_count: int = 0
+    speech_mos: float | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -84,6 +107,7 @@ class AnalyzeOptions(Wire):
     language: str | None = Field(default=None, min_length=2, max_length=8)
     event_threshold: float = Field(default=0.3, ge=0.0, le=1.0)
     vad_threshold: float = Field(default=0.5, ge=0.05, le=0.95)
+    synthetic_threshold: float = Field(default=0.8, ge=0.0, le=1.0)
 
 
 class AnalyzeRequest(Wire):
@@ -94,6 +118,9 @@ class AnalyzeRequest(Wire):
 class CleanRequest(Wire):
     strength: float = Field(default=1.0, ge=0.0, le=1.0)
     normalize_lufs: float | None = Field(default=None, ge=-40.0, le=-5.0)
+    score_quality: bool = Field(
+        default=True, description="Score speech quality of the cleaned audio (and the original)"
+    )
 
 
 class SeparateRequest(Wire):

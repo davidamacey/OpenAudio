@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from typing import Any, get_args
+from typing import Annotated, Any, get_args
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
@@ -23,7 +23,8 @@ from app.schemas.tool import (
     ToolJobRequest,
     ToolUpload,
 )
-from app.services import tool
+from app.schemas.understanding import MAX_SEARCH_LIMIT, ToolSearchResults
+from app.services import search, tool
 
 router = APIRouter(prefix="/v1", tags=["tool"], dependencies=[Depends(require_token)])
 
@@ -132,6 +133,19 @@ async def submit_job(
         response.status_code = 200
         return finished
     return accepted
+
+
+@router.get("/search", responses={503: {"description": "The search model did not answer"}})
+async def search_audio(
+    db: Db,
+    settings: Config,
+    q: Annotated[str, Query(min_length=1, max_length=500)],
+    limit: Annotated[int, Query(ge=1, le=MAX_SEARCH_LIMIT)] = 10,
+) -> ToolSearchResults:
+    """Recordings and time ranges that sound like a description, with a link to each."""
+    vector = await run_in_threadpool(search.embed_query, settings, q.strip())
+    found = await run_in_threadpool(lambda: search.search(db, vector, collection=None, limit=limit))
+    return search.for_tool(found, settings)
 
 
 @router.get("/jobs/{job_id}")

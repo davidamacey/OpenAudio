@@ -20,7 +20,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import Engine, create_engine, inspect, text
 
 from tests.db.conftest import ALEMBIC_INI, alembic_config
 
@@ -76,6 +76,56 @@ def test_downgrade_to_base_then_upgrade_again(cfg: Config, database_url: str) ->
     assert "recordings" in tables(database_url)
 
 
+def test_understanding_upgrade_keeps_existing_rows(cfg: Config, database_url: str) -> None:
+    """A database at the baseline with rows in it upgrades to 0002 without losing any, and the
+    downgrade back to the baseline keeps them too (the live database holds real recordings)."""
+    command.downgrade(cfg, "base")
+    command.upgrade(cfg, "0001_baseline")
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO recordings (name, origin, source_sha256, status) "
+                    "SELECT 'r' || g, 'upload', md5(g::text) || md5(g::text), 'ready' "
+                    "FROM generate_series(1, 25) g"
+                )
+            )
+            conn.execute(
+                text("INSERT INTO jobs (kind, recording_id) SELECT 'vad', id FROM recordings")
+            )
+        before = _counts(engine)
+        command.upgrade(cfg, "0002_understanding")
+        assert _counts(engine) == before
+        with engine.connect() as conn:
+            nulls = conn.execute(
+                text("SELECT count(*) FROM recordings WHERE fingerprinted_at IS NULL")
+            ).scalar()
+            assert nulls == before["recordings"]
+            kinds = conn.execute(text("SELECT unnest(enum_range(NULL::job_kind))::text")).all()
+            assert {"find_clip", "ask_text", "embed"} <= {k for (k,) in kinds}
+        command.downgrade(cfg, "0001_baseline")
+        assert _counts(engine) == before
+        command.upgrade(cfg, "head")
+        assert _counts(engine) == before
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM jobs"))
+            conn.execute(text("DELETE FROM recordings"))
+        engine.dispose()
+
+
+COUNTS = {
+    "recordings": text("SELECT count(*) FROM recordings"),
+    "jobs": text("SELECT count(*) FROM jobs"),
+}
+
+
+def _counts(engine: Engine) -> dict[str, int]:
+    with engine.connect() as conn:
+        return {name: int(conn.execute(query).scalar() or 0) for name, query in COUNTS.items()}
+
+
 def test_there_is_exactly_one_head() -> None:
     heads = ScriptDirectory.from_config(Config(str(ALEMBIC_INI))).get_heads()
     assert len(heads) == 1, f"merge or rebase the revisions: heads are {heads}"
@@ -84,7 +134,7 @@ def test_there_is_exactly_one_head() -> None:
 def test_models_match_migrations(cfg: Config) -> None:
     command.upgrade(cfg, "head")
     command.check(cfg)  # raises when autogenerate would produce a change
-    assert ScriptDirectory.from_config(cfg).get_current_head() == "0001_baseline"
+    assert ScriptDirectory.from_config(cfg).get_current_head() == "0002_understanding"
 
 
 def test_revisions_import_no_application_code(cfg: Config) -> None:

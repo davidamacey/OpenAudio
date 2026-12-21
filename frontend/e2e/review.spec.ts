@@ -8,9 +8,13 @@ test('accept an uncertain label from the review queue', async ({ page, request, 
   await page.getByRole('slider').fill('1');
   const own = page.getByTestId('review-row').filter({ hasText: speech.name });
   const more = page.getByRole('button', { name: 'Load more' });
-  await expect(page.getByTestId('review-row').first()).toBeVisible();
-  for (let i = 0; i < 20 && !(await own.count()) && (await more.isVisible()); i++) {
+  const rows = page.getByTestId('review-row');
+  await expect(rows.first()).toBeVisible();
+  // The queue holds the whole library's labels: page through it, one loaded page at a time.
+  for (let i = 0; i < 100 && !(await own.count()) && (await more.isVisible()); i++) {
+    const shown = await rows.count();
     await more.click();
+    await expect.poll(() => rows.count()).toBeGreaterThan(shown);
   }
   await expect(own.first()).toBeVisible();
   const before = await own.count();

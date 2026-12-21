@@ -22,10 +22,15 @@ transcription provider), run_openwebui (chat tools call `/v1`).
 
 ## Architecture facts
 
-- `backend/app`: `api/` (thin routes) → `services/` → `repositories/` (all SQL). Jobs: `workers/`, queues `cpu`
-  and `gpu` (one GPU worker, one job at a time). Model code only in `app/ml/runners/` behind
+- `backend/app`: `api/` (thin routes) → `services/` → `repositories/` (all SQL). Jobs: `workers/`, queues `cpu`,
+  `gpu` (one GPU worker, one job at a time) and `query` (short requests someone waits for, such as search). Model code only in `app/ml/runners/` behind
   `app/ml/runtime.py`; a different serving engine replaces that layer.
 - Models: DPDFNet (denoise, CPU), Silero VAD, pyannote community-1 (who spoke when), CED-base (sound events),
-  emotion2vec+, Parakeet and Whisper turbo (words), SAM Audio small/base (extract by description).
+  emotion2vec+, Parakeet and Whisper turbo (words), SAM Audio small/base (extract by description), VoxLingua107 (language per turn), CLAP2 (search by description),
+  Distill-MOS and Audiobox Aesthetics (quality), DF Arena (synthetic speech), Voxtral Mini (questions).
+- Clip finding and duplicates use Olaf, built into the backend image; its index is under the media volume and
+  `python -m app.cli.fingerprints rebuild` remakes it. `python -m app.cli.backfill --steps ...` fills old recordings.
+- "Read" questions send analysis text to `TEXT_LLM_URL`; "listen" questions send audio to Voxtral.
+- Design of the above: `docs/design/understanding_plan.md`.
 - Cleaned, extracted, trimmed and redacted audio are child recordings; originals are never changed.
 - A re-run replaces model annotations and keeps the ones a person edited.

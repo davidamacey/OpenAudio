@@ -40,6 +40,13 @@ class ModelTask(StrEnum):
     enhance = "enhance"
     separation = "separation"
     features = "features"
+    quality = "quality"
+    language = "language"
+    audio_embedding = "audio_embedding"
+    captioning = "captioning"
+    antispoof = "antispoof"
+    fingerprint = "fingerprint"
+    voice = "voice"
 
 
 class RunStatus(StrEnum):
@@ -56,6 +63,9 @@ class Layer(StrEnum):
     emotion = "emotion"
     transcript = "transcript"
     label = "label"
+    language = "language"
+    caption = "caption"
+    synthetic = "synthetic"
 
 
 class Source(StrEnum):
@@ -84,6 +94,16 @@ class JobKind(StrEnum):
     redact = "redact"
     batch = "batch"
     pipeline = "pipeline"
+    language = "language"
+    quality = "quality"
+    embed = "embed"
+    voice = "voice"
+    synthetic = "synthetic"
+    caption = "caption"
+    fingerprint = "fingerprint"
+    find_clip = "find_clip"
+    ask_audio = "ask_audio"
+    ask_text = "ask_text"
 
 
 class JobStatus(StrEnum):
@@ -113,6 +133,18 @@ class OutputKind(StrEnum):
     labels = "labels"
     archive = "archive"
     report = "report"
+
+
+class MatchKind(StrEnum):
+    duplicate = "duplicate"
+    contains = "contains"
+    contained_in = "contained_in"
+    overlap = "overlap"
+
+
+class AskEngine(StrEnum):
+    listen = "listen"
+    read = "read"
 
 
 def pg_enum(enum_cls: type[StrEnum], name: str) -> SAEnum:

@@ -1,7 +1,9 @@
-"""The Celery app (`celery -A app.core.celery`). Two queues: `cpu` and `gpu` (plan 3.5).
+"""The Celery app (`celery -A app.core.celery`). Queues `cpu` and `gpu` (plan 3.5) and `query`.
 
-The database is the source of truth for job state, so no result backend is used.
-https://docs.celeryq.dev/en/v5.5.0/userguide/configuration.html
+The database is the source of truth for job state, so results are ignored by default. The one task
+with a result is `openaudio.embed_text` on the `query` queue: the API waits on it for a search, so it
+has `ignore_result=False` and the Redis result backend keeps its answer briefly.
+https://docs.celeryq.dev/en/v5.7.0/userguide/tasks.html#ignore-results-you-don-t-want
 """
 
 from __future__ import annotations
@@ -18,8 +20,17 @@ GPU_KINDS = frozenset(
         JobKind.emotion,
         JobKind.transcription,
         JobKind.separation,
+        JobKind.language,
+        JobKind.quality,
+        JobKind.embed,
+        JobKind.synthetic,
+        JobKind.caption,
+        JobKind.ask_audio,
     }
 )
+EMBED_TEXT_TASK = "openaudio.embed_text"
+QUERY_QUEUE = "query"
+RESULT_TTL_S = 300
 # Longest single job: a 4 h recording through transcription or separation on a small GPU.
 TASK_TIME_LIMIT_S = 6 * 3600
 
@@ -34,11 +45,17 @@ def queue_for(kind: JobKind) -> str:
 
 def _make_app() -> Celery:
     settings = get_settings()
-    app = Celery("openaudio", broker=settings.redis_url, include=["app.workers.tasks"])
+    app = Celery(
+        "openaudio",
+        broker=settings.redis_url,
+        backend=settings.redis_url,
+        include=["app.workers.tasks"],
+    )
     app.conf.update(
         task_serializer="json",
         accept_content=["json"],
         task_ignore_result=True,
+        result_expires=RESULT_TTL_S,
         timezone="UTC",
         enable_utc=True,
         task_acks_late=True,
@@ -51,7 +68,10 @@ def _make_app() -> Celery:
         broker_transport_options={"visibility_timeout": TASK_TIME_LIMIT_S + 600},
         broker_connection_retry_on_startup=True,
         task_default_queue="cpu",
-        task_routes={task_name(kind): {"queue": queue_for(kind)} for kind in JobKind},
+        task_routes={
+            **{task_name(kind): {"queue": queue_for(kind)} for kind in JobKind},
+            EMBED_TEXT_TASK: {"queue": QUERY_QUEUE},
+        },
         beat_schedule={
             "reap-stale-jobs": {"task": "openaudio.reap_stale_jobs", "schedule": 300.0},
         },

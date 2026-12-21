@@ -5,6 +5,7 @@
   import type { AnalysisStep, Settings } from '#lib/api/models.js';
   import { getSettings, putSettings } from '#lib/api/system.js';
   import CopyBlock from '#lib/components/CopyBlock.svelte';
+  import EngineStatus from '#lib/components/settings/EngineStatus.svelte';
   import StepPicker from '#lib/components/StepPicker.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -104,7 +105,8 @@ Valve api_key: the API_TOKEN of this server, if one is set`;
             <input type="checkbox" bind:checked={settings.auto_analyze} />
             Analyze every upload
           </label>
-          <StepPicker bind:value={steps} legend="Steps an upload runs" />
+          <StepPicker bind:value={steps} legend="Steps an upload runs" hidden={['fingerprint']} />
+          <p class="text-meta text-fg-3">The duplicate check runs on every upload.</p>
           <label class="label">
             Spoken language
             <select class="select mt-1" bind:value={language}>
@@ -155,6 +157,7 @@ Valve api_key: the API_TOKEN of this server, if one is set`;
     </section>
 
     <div class="space-y-4">
+      <EngineStatus />
       <section class="surface space-y-3 p-4">
         <h2 class="text-title font-semibold">Connect a chat tool</h2>
         <p class="text-body text-fg-2">
