@@ -85,7 +85,7 @@
   <div class="flex flex-wrap items-center gap-2">
     <button
       type="button"
-      class="btn btn-primary btn-icon"
+      class="btn btn-icon"
       aria-label={playing ? 'Pause the comparison' : 'Play the comparison'}
       disabled={!both}
       onclick={() => void players[active]?.playPause()}

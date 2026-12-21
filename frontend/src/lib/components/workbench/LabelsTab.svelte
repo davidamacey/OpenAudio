@@ -113,7 +113,7 @@
     >
       <Icon name="undo-2" size={14} /> Undo
     </button>
-    <button type="button" class="btn-sm btn-primary" disabled={!player.ready} onclick={onadd}>
+    <button type="button" class="btn-sm" disabled={!player.ready} onclick={onadd}>
       <Icon name="plus" size={14} /> Add label <Kbd combo="l" />
     </button>
   </div>

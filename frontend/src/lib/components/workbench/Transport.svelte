@@ -20,7 +20,7 @@
   </button>
   <button
     type="button"
-    class="btn btn-primary btn-icon"
+    class="btn btn-icon"
     aria-label={player.playing ? 'Pause' : 'Play'}
     disabled={!player.ready}
     onclick={() => player.playPause()}

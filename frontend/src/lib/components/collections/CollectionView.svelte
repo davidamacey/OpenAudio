@@ -178,6 +178,7 @@
               type="button"
               class="btn"
               aria-disabled={recordings.length < 2 || active(alignJob)}
+              title={recordings.length < 2 ? 'Needs two recordings' : undefined}
               onclick={() => recordings.length > 1 && align()}
             >
               Align

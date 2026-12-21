@@ -78,11 +78,7 @@
     {/await}
   {/if}
   <div class="flex flex-wrap gap-2">
-    <a
-      aria-label="Open and label {recording.name}"
-      class="btn-sm btn-primary"
-      href="/r/{recording.id}"
-    >
+    <a aria-label="Open and label {recording.name}" class="btn-sm" href="/r/{recording.id}">
       <Icon name="tag" size={14} /> Open and label
     </a>
     <a
