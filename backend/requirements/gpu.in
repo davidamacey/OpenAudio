@@ -19,6 +19,19 @@ xformers==0.0.36
 # (PyPI has an empty 0.0.0 placeholder). https://github.com/meta-pytorch/MSLK
 mslk @ https://download.pytorch.org/whl/cu130/mslk-1.4.0%2Bcu130-cp313-cp313-manylinux_2_28_x86_64.whl#sha256=59dc87eee50eccf7e92621e4a983e9ac0002bb515ce804f80978b2d879952c09
 
+# Understanding features (docs/design/understanding_plan.md section 2): search embeddings, speech and production
+# quality, the small audio-language model and language per segment. openai and praat-parselmouth come from api.in.
+open_clip_torch==4.3.0
+timm>=1.0.30
+tiktoken
+speechbrain==1.1.2
+distillmos==0.9.1
+xls-r-sqa==0.1.0
+audiobox_aesthetics==0.0.4
+submitit
+rich
+mistral-common[audio]==1.13.1
+
 # SAM Audio and its git-only dependencies, pinned by commit. These lines also override the unpinned git URLs
 # that sam-audio declares (https://github.com/facebookresearch/sam-audio/blob/main/pyproject.toml).
 # If SAM Audio does not run on transformers 5, the fallback is a second image openaudio-sam on the same base

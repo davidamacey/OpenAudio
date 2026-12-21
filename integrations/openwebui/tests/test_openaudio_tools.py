@@ -43,6 +43,8 @@ class FakeOpenAudio(ThreadingHTTPServer):
         self.submit_status = 202
         self.submit_body: dict = {"job_id": JOB, "status": "queued", "poll": f"/v1/jobs/{JOB}"}
         self.jobs: list[dict] = []
+        self.search_status = 200
+        self.search_body: dict = {"items": []}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -88,6 +90,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == f"/v1/jobs/{JOB}":
             job = self.server.jobs.pop(0) if len(self.server.jobs) > 1 else self.server.jobs[0]
             self.reply(200, json.dumps(job).encode())
+        elif self.path.startswith("/v1/search?"):
+            body = json.dumps(self.server.search_body).encode()
+            self.reply(self.server.search_status, body)
         elif self.path == "/v1/outputs/out-1":
             self.reply(200, b"RIFFcleaned", "audio/wav")
         else:
@@ -296,6 +301,18 @@ def test_a_temporary_chat_is_not_linked(server: FakeOpenAudio, webui) -> None:
             "trim",
             {"pad_s": 1},
         ),
+        (("describe_audio", {}), "describe", {}),
+        (
+            ("ask_audio", {"question": "How many people speak?"}),
+            "ask",
+            {"question": "How many people speak?", "engine": "listen"},
+        ),
+        (
+            ("ask_audio", {"question": "Who is angry?", "engine": "read"}),
+            "ask",
+            {"question": "Who is angry?", "engine": "read"},
+        ),
+        (("find_clip", {}), "find", {}),
     ],
 )
 def test_each_method_sends_its_operation(
@@ -408,6 +425,49 @@ def test_an_unreachable_server_is_one_sentence() -> None:
     answer = asyncio.run(tool.list_audio_operations())
 
     assert answer == "OpenAudio is not answering right now; please try again in a minute."
+
+
+def hit(name: str, *ranges: tuple[float, float]) -> dict:
+    return {
+        "recording": {"id": name, "name": name, "duration_s": 4000.0},
+        "score": 0.4,
+        "ranges": [{"start_s": start, "end_s": end, "score": 0.4} for start, end in ranges],
+        "url": f"http://openaudio.test/r/{name}",
+    }
+
+
+def test_search_lists_each_recording_with_its_times_and_link(server: FakeOpenAudio) -> None:
+    server.search_body = {
+        "items": [hit("park", (5.0, 15.0), (65.0, 75.5)), hit("street", (3725.0, 3735.0))]
+    }
+
+    text = asyncio.run(make_tool(server).search_audio("A dog barks & growls."))
+
+    assert server.requests[0][:2] == ("GET", "/v1/search?q=A+dog+barks+%26+growls.&limit=10")
+    assert "park: 0:05-0:15, 1:05-1:15. http://openaudio.test/r/park" in text
+    assert "street: 1:02:05-1:02:15. http://openaudio.test/r/street" in text
+
+
+@pytest.mark.parametrize(("asked", "sent"), [(0, 1), (500, 50)])
+def test_search_keeps_the_limit_in_bounds(server: FakeOpenAudio, asked: int, sent: int) -> None:
+    asyncio.run(make_tool(server).search_audio("A car horn.", limit=asked))
+
+    assert server.requests[0][1].endswith(f"&limit={sent}")
+
+
+def test_search_without_a_match_says_so(server: FakeOpenAudio) -> None:
+    answer = asyncio.run(make_tool(server).search_audio("A cello plays."))
+
+    assert answer == "No recording in OpenAudio matches that description."
+
+
+def test_search_passes_on_why_it_is_unavailable(server: FakeOpenAudio) -> None:
+    server.search_status = 503
+    server.search_body = {"detail": "search is not available now", "code": "query_unavailable"}
+
+    answer = asyncio.run(make_tool(server).search_audio("A cello plays."))
+
+    assert answer == "OpenAudio refused the request: search is not available now."
 
 
 def test_the_valves_file_names_only_valves() -> None:

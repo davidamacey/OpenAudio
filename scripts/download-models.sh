@@ -3,7 +3,8 @@
 # store. The work is done by scripts/model_store.py in a container of the GPU image (without a GPU).
 #
 # Usage: ./scripts/download-models.sh [options]
-#   (none)          download what is missing or damaged, then write the model cards
+#   (none)          download what is missing or damaged, then write the model cards. Entries marked
+#                   on_demand (large fallbacks) are fetched and verified only when named with --only
 #   --only ID       limit to one manifest entry (repeatable)
 #   --verify        check the store against the manifest, offline; changes nothing
 #   --quick         with --verify: compare sizes only, skip the checksums
@@ -18,7 +19,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 source scripts/common.sh
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
-    sed -n '2,14p' scripts/download-models.sh
+    sed -n '2,15p' scripts/download-models.sh
     exit 0
 fi
 

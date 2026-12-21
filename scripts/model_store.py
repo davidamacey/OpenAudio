@@ -37,6 +37,11 @@ TASKS = (
     "emotion",
     "vad",
     "transcription",
+    "quality",
+    "language",
+    "audio_embedding",
+    "captioning",
+    "antispoof",
 )
 STATUSES = ("required", "fallback", "support")
 HubFetch = Callable[..., object]
@@ -75,6 +80,7 @@ class Model:
     target: str
     homepage: str
     snapshots: tuple[Snapshot, ...]
+    on_demand: bool = False  # fetched and verified only when named with --only
 
     @property
     def size(self) -> int:
@@ -360,7 +366,7 @@ def list_extra(models: list[Model], store: Path) -> list[str]:
 def run(args: argparse.Namespace, out: Callable[[str], object]) -> int:
     models = load_manifest(args.manifest)
     store: Path = args.store
-    selected = [m for m in models if not args.only or m.id in args.only]
+    selected = [m for m in models if (m.id in args.only if args.only else not m.on_demand)]
     if unknown := set(args.only) - {m.id for m in models}:
         raise StoreError(f"not in the manifest: {', '.join(sorted(unknown))}")
     if not store.is_dir():

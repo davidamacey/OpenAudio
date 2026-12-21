@@ -1,7 +1,7 @@
 # OpenAudio tool for Open WebUI
 
-`openaudio_tools.py` lets a chat model clean, separate, transcribe and label the audio or video files a user
-attaches, through OpenAudio's `/v1` tool API.
+`openaudio_tools.py` lets a chat model clean, separate, transcribe, label, describe and question the audio or
+video files a user attaches, and search the server's recordings, through OpenAudio's `/v1` tool API.
 
 ## Set up
 
@@ -25,8 +25,15 @@ attaches, through OpenAudio's `/v1` tool API.
 | `separate_audio(prompt, file_id)` | Takes one sound out; returns it and the rest. |
 | `transcribe_audio(file_id, language)` | Transcript with times. |
 | `label_audio(file_id)` | Speech regions, speakers, transcript and sound events. |
+| `describe_audio(file_id)` | Captions of what is heard. |
+| `ask_audio(question, file_id, engine)` | An AI answer: `listen` hears the audio, `read` uses only its analysis. |
+| `find_clip(file_id)` | Where the attached clip (up to 60 s) occurs in OpenAudio's recordings. |
+| `search_audio(query, limit)` | Recordings with the sound described, and the times; needs no file. |
 | `run_audio_operation(operation, file_id, options)` | Any other listed operation; `options` is a JSON object. |
 | `audio_job_status(job_id)` | Results of a job that was still running. |
+
+`search_audio` and `find_clip` look through every recording on the OpenAudio server, which has no user
+accounts: give the tool only to users who may see all of them.
 
 Only files the user attached in that chat are read, and only their own. Results are saved as Open WebUI files (so
 they can be played and downloaded in the chat) and the answer links to the recording in OpenAudio. A job that takes

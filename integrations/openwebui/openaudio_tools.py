@@ -1,7 +1,7 @@
 """
 title: OpenAudio
-description: Clean, separate, transcribe and label the audio or video files attached to a chat.
-version: 0.2.0
+description: Clean, separate, transcribe, label, describe, question and search audio or video recordings.
+version: 0.3.0
 """
 
 # An Open WebUI workspace tool (https://docs.openwebui.com/features/extensibility/plugin/tools/). It runs inside
@@ -27,6 +27,12 @@ MAX_POLL_S = 10.0
 
 class _ToolError(Exception):
     """A problem to tell the user, in one sentence."""
+
+
+def _clock(seconds):
+    minutes, seconds = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
 
 
 class Tools:
@@ -150,6 +156,94 @@ class Tools:
             __files__, __user__, __request__, __metadata__, __chat_id__, __message_id__
         )
         return await self._run("label", file_id, {}, context, __event_emitter__)
+
+    async def describe_audio(
+        self,
+        file_id: str = "",
+        __files__=None,
+        __user__=None,
+        __request__=None,
+        __metadata__=None,
+        __chat_id__=None,
+        __message_id__=None,
+        __event_emitter__=None,
+    ):
+        """
+        Describe what is heard in an attached recording: captions of the speech and other sounds, with times.
+        :param file_id: The id of the attached file. Leave empty when the chat has exactly one audio or video file.
+        """
+        context = _Context(
+            __files__, __user__, __request__, __metadata__, __chat_id__, __message_id__
+        )
+        return await self._run("describe", file_id, {}, context, __event_emitter__)
+
+    async def ask_audio(
+        self,
+        question: str,
+        file_id: str = "",
+        engine: str = "listen",
+        __files__=None,
+        __user__=None,
+        __request__=None,
+        __metadata__=None,
+        __chat_id__=None,
+        __message_id__=None,
+        __event_emitter__=None,
+    ):
+        """
+        Ask a question about an attached recording. The answer comes from an AI model and can be wrong.
+        :param question: The question, in words.
+        :param file_id: The id of the attached file. Leave empty when the chat has exactly one audio or video file.
+        :param engine: "listen" (default) lets an audio model hear the recording. "read" lets a text model answer
+            from the analysis (transcript, speakers, events, emotion) without hearing it.
+        """
+        context = _Context(
+            __files__, __user__, __request__, __metadata__, __chat_id__, __message_id__
+        )
+        return await self._run(
+            "ask", file_id, {"question": question, "engine": engine}, context, __event_emitter__
+        )
+
+    async def find_clip(
+        self,
+        file_id: str = "",
+        __files__=None,
+        __user__=None,
+        __request__=None,
+        __metadata__=None,
+        __chat_id__=None,
+        __message_id__=None,
+        __event_emitter__=None,
+    ):
+        """
+        Find where the attached clip (at most 60 seconds) occurs in the recordings OpenAudio already holds.
+        :param file_id: The id of the attached clip. Leave empty when the chat has exactly one audio or video file.
+        """
+        context = _Context(
+            __files__, __user__, __request__, __metadata__, __chat_id__, __message_id__
+        )
+        return await self._run("find", file_id, {}, context, __event_emitter__)
+
+    async def search_audio(self, query: str, limit: int = 10, __event_emitter__=None) -> str:
+        """
+        Search every recording on the OpenAudio server for a sound by describing it; returns recordings with the
+        times where it is heard.
+        :param query: A short English caption of the sound, such as "A dog barks near traffic."
+        :param limit: The most recordings to return, from 1 to 50.
+        """
+        params = {"q": query, "limit": min(max(limit, 1), 50)}
+        try:
+            response = await self._request("GET", "/v1/search", params=params)
+        except _ToolError as err:
+            return await self._done(__event_emitter__, str(err))
+        lines = []
+        for item in response.json().get("items", []):
+            times = ", ".join(
+                f"{_clock(r['start_s'])}-{_clock(r['end_s'])}" for r in item["ranges"]
+            )
+            lines.append(f"{item['recording']['name']}: {times}. {item['url']}")
+        answer = "\n".join(lines) or "No recording in OpenAudio matches that description."
+        return await self._done(__event_emitter__, answer)
 
     async def run_audio_operation(
         self,

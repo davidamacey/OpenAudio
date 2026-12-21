@@ -36,6 +36,10 @@ _PDX = (
     "https://raw.githubusercontent.com/pdx-cs-sound/wavs/ed5ebcbbbc2d11f0adddc9b50b78d581c29f738c"
 )
 _COMMONS = "https://upload.wikimedia.org/wikipedia/commons"
+_VOXLINGUA = (
+    "https://huggingface.co/speechbrain/lang-id-voxlingua107-ecapa/resolve/"
+    "0253049ae131d6a4be1c4f0d8b0ff483a0f8c8e9"
+)
 
 
 @dataclass(frozen=True)
@@ -115,6 +119,20 @@ SAMPLES = (
         "0aeb1fa7a3d9647d3284e97d9880b6375b54db2eda6a517c64e3bb02ac8a51cc",
         "Public domain (Wikimedia Commons)",
         "Background noise of a restaurant, used as the noise to remove",
+    ),
+    Sample(
+        "language/udhr_th.wav",
+        f"{_VOXLINGUA}/udhr_th.wav",
+        "5bdc3a0a686eed58c6ccff264c5605a3c245e6598610dcc6e355104758acc6d7",
+        "Test audio in speechbrain/lang-id-voxlingua107-ecapa (Apache-2.0 repository)",
+        "Thai speech, a language Parakeet does not cover",
+    ),
+    Sample(
+        "synthetic/vits_speech.wav",
+        f"{_COMMONS}/f/f2/The_Chaos_synthesized_by_VITS.ogg",
+        "be20ca60ccc02db4b8d620ebbaa85d38ea32e0c24de96261716dce5aed90445f",
+        "CC BY-SA 4.0 (Wikimedia Commons, 'The Chaos synthesized by VITS')",
+        "English from a text-to-speech model (VITS, LJ Speech voice), for the synthetic-voice hint",
     ),
 )
 

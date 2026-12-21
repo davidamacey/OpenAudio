@@ -1,6 +1,8 @@
 # Puts the API on an existing Docker network so another container (Open WebUI) reaches it by name:
 # http://openaudio-api:8080 (the tool in integrations/openwebui/). Add this file to COMPOSE_FILE and set
 # OPENWEBUI_NETWORK. Set API_TOKEN too: every container on that network can call the API.
+# The CPU worker joins it as well, so TEXT_LLM_URL can name a model server there (for example a vLLM
+# container: http://<its name>:8000/v1).
 
 services:
   backend:
@@ -9,6 +11,10 @@ services:
       openwebui:
         aliases:
           - openaudio-api
+  celery-cpu-worker:
+    networks:
+      - default
+      - openwebui
 
 networks:
   openwebui:
