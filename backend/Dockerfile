@@ -25,6 +25,7 @@ RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends curl ffmpeg libchromaprint-tools libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall --yes --quiet pip \
     && useradd --create-home --uid 1000 --user-group openaudio \
     && mkdir -p /app /data/media /data/scratch \
     && chown -R openaudio:openaudio /app /data
