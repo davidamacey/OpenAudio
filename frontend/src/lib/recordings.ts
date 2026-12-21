@@ -25,3 +25,19 @@ export function formatLine(
     .filter(Boolean)
     .join(' ');
 }
+
+/** Every recording made from `id`, directly or not, nearest first. */
+export function descendants<T extends Pick<Recording, 'id' | 'parent_id'>>(
+  tree: T[],
+  id: string
+): T[] {
+  const found: T[] = [];
+  const queue = [id];
+  for (const parent of queue) {
+    for (const r of tree.filter((v) => v.parent_id === parent)) {
+      found.push(r);
+      queue.push(r.id);
+    }
+  }
+  return found;
+}

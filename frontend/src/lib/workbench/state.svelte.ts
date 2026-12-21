@@ -15,7 +15,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { getRecording, listVersions } from '#lib/api/recordings.js';
 import { listSpeakers, patchSpeaker } from '#lib/api/speakers.js';
 import { startJob } from '#lib/jobActions.js';
-import { isFinished } from '#lib/jobs.js';
+import { concerns, isFinished } from '#lib/jobs.js';
 import { jobStore } from '#lib/stores/jobs.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { AnnotationEditor } from './editor.svelte';
@@ -124,8 +124,10 @@ export class Workbench {
   /** Reload what a job changed when it ends. Returns the unsubscribe. */
   watch(): () => void {
     return jobStore.onFinished((job) => {
-      if (job.recording_id !== this.id && !this.#jobs.some((j) => j.id === job.id)) return;
-      this.addJob(job);
+      const own = job.recording_id === this.id || this.#jobs.some((j) => j.id === job.id);
+      if (!own && !concerns(job, this.id)) return;
+      // A batch is not one of this recording's jobs, but what it changed is shown.
+      if (own) this.addJob(job);
       void (async () => {
         if (this.recording?.status !== 'ready') await this.load();
         else await this.refreshResults();

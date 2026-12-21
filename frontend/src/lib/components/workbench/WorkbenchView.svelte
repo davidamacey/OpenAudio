@@ -9,7 +9,7 @@
   import { analyze, deleteRecording, renameRecording } from '#lib/api/recordings.js';
   import { formatTime } from '#lib/format.js';
   import { isFinished } from '#lib/jobs.js';
-  import { DERIVATION_LABEL, formatLine } from '#lib/recordings.js';
+  import { DERIVATION_LABEL, descendants, formatLine } from '#lib/recordings.js';
   import { labelClassStore } from '#lib/stores/labelClasses.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import { buildLanes } from '#lib/workbench/lanes.js';
@@ -59,7 +59,7 @@
   const tab = $derived<Tab>(TABS.find((t) => t === page.url.searchParams.get('tab')) ?? 'labels');
   const lanes = $derived(buildLanes(editor.items, workbench.speakers, labelClassStore.list));
   const parent = $derived(workbench.versions.find((v) => v.id === recording?.parent_id));
-  const children = $derived(workbench.versions.filter((v) => v.parent_id === id));
+  const removedWithIt = $derived(descendants(workbench.versions, id));
   const analysis = $derived(workbench.latestJob('analyze'));
   const ingest = $derived(workbench.latestJob('ingest', 'url_import'));
   const analysing = $derived(!!analysis && !isFinished(analysis.status));
@@ -422,10 +422,10 @@
 {:else if dialog === 'delete' && recording}
   <ConfirmDialog
     title="Delete {recording.name}?"
-    message={children.length
+    message={removedWithIt.length
       ? 'Its labels and these versions are deleted too. This cannot be undone.'
       : 'Its labels are deleted too. This cannot be undone.'}
-    items={children.map((c) => `${DERIVATION_LABEL[c.derivation]}: ${c.name}`)}
+    items={removedWithIt.map((c) => `${DERIVATION_LABEL[c.derivation]}: ${c.name}`)}
     onconfirm={remove}
     oncancel={() => (dialog = '')}
   />
