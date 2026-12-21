@@ -28,12 +28,15 @@
   import PageShell from '../ui/PageShell.svelte';
   import Skeleton from '../ui/Skeleton.svelte';
   import Tabs from '../ui/Tabs.svelte';
+  import AskTab from './AskTab.svelte';
   import CleanTab from './CleanTab.svelte';
   import EditTab from './EditTab.svelte';
   import ExtractTab from './ExtractTab.svelte';
+  import FindTab from './FindTab.svelte';
   import JobsTab from './JobsTab.svelte';
   import LabelLanes from './LabelLanes.svelte';
   import LabelsTab from './LabelsTab.svelte';
+  import MeasureTab from './MeasureTab.svelte';
   import RangeBar from './RangeBar.svelte';
   import ShortcutsDialog from './ShortcutsDialog.svelte';
   import Spectrogram from './Spectrogram.svelte';
@@ -49,7 +52,18 @@
   const player = workbench.player;
   const editor = workbench.editor;
 
-  const TABS = ['labels', 'transcript', 'speakers', 'clean', 'extract', 'edit', 'jobs'] as const;
+  const TABS = [
+    'labels',
+    'transcript',
+    'speakers',
+    'measure',
+    'ask',
+    'find',
+    'clean',
+    'extract',
+    'edit',
+    'jobs',
+  ] as const;
   type Tab = (typeof TABS)[number];
 
   let dialog = $state<'' | 'export' | 'rename' | 'delete' | 'keys'>('');
@@ -70,6 +84,9 @@
     { id: 'labels', label: 'Labels', count: editor.items.length || undefined },
     { id: 'transcript', label: 'Transcript' },
     { id: 'speakers', label: 'Speakers', count: workbench.speakers.length || undefined },
+    { id: 'measure', label: 'Measure' },
+    { id: 'ask', label: 'Ask' },
+    { id: 'find', label: 'Find' },
     { id: 'clean', label: 'Clean' },
     { id: 'extract', label: 'Extract' },
     { id: 'edit', label: 'Edit' },
@@ -80,6 +97,13 @@
     void workbench.load();
     void labelClassStore.refresh();
     return workbench.watch();
+  });
+
+  // A link with `?t=` opens the recording at that moment, once the audio can seek.
+  $effect(() => {
+    const at = page.url.searchParams.get('t');
+    if (!player.ready || at === null) return;
+    untrack(() => player.seek(Number(at) || 0));
   });
 
   function show(next: string) {
@@ -373,6 +397,12 @@
                 onanalyze={() => run(ALL_STEPS)}
                 onclips={() => openExport('speaker_clips')}
               />
+            {:else if tab === 'measure'}
+              <MeasureTab {workbench} />
+            {:else if tab === 'ask'}
+              <AskTab {workbench} />
+            {:else if tab === 'find'}
+              <FindTab {workbench} />
             {:else if tab === 'clean'}
               <CleanTab {workbench} />
             {:else if tab === 'extract'}

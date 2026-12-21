@@ -45,6 +45,8 @@ export type {
   ReviewItem,
   SearchItem,
   SimilarRequest,
+  SearchResults,
+  RecordingMatches,
   SeparateRequest,
   Source,
   Speaker,
