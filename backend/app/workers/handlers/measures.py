@@ -96,7 +96,7 @@ def run_quality(ctx: JobContext) -> None:
     turns, looked = speech_turns(ctx)
     if not looked:
         raise JobFailed("quality needs speech regions: run VAD or diarization first")
-    speech = [(a, b) for a, b, _ in turns]
+    speech = logic.merged_spans(turns)
     path = ctx.canonical_path()
     spans = logic.windows(rec.duration_s or 0.0, QUALITY_WINDOW_S, QUALITY_WINDOW_S)
     reg = catalog.registry()

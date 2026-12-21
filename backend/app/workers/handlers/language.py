@@ -13,6 +13,7 @@ from collections import defaultdict
 from dataclasses import replace
 from typing import Any
 
+from app.analysis import logic
 from app.analysis.language_routing import Chunk, LangSpan, plan_chunks, smooth, vote, window_plan
 from app.db.enums import Layer, ModelTask, Source
 from app.ml import catalog
@@ -34,17 +35,6 @@ PARAKEET = "nvidia/parakeet-tdt-0.6b-v3"
 WHISPER = "openai/whisper-large-v3-turbo"
 
 
-def _segments(turns: list[tuple[float, float, int | None]]) -> list[tuple[float, float]]:
-    """Speech stretches with overlaps (two speakers at once) joined."""
-    out: list[tuple[float, float]] = []
-    for start, end, _ in sorted(turns):
-        if out and start <= out[-1][1]:
-            out[-1] = (out[-1][0], max(out[-1][1], end))
-        else:
-            out.append((start, end))
-    return out
-
-
 def run_language(ctx: JobContext) -> None:
     rec = ctx.require_recording()
     turns, looked = speech_turns(ctx)
@@ -54,7 +44,7 @@ def run_language(ctx: JobContext) -> None:
         ctx.summary = "No speech in this recording, so there is no language to identify."
         ctx.result = {"languages": {}}
         return
-    segments = _segments(turns)
+    segments = logic.merged_spans(turns)
     path = ctx.canonical_path()
     with model_run(ctx, ModelTask.language, catalog.LANGUAGE_KEY, {}) as (runner, run_id):
         assert isinstance(runner, LanguageIdentifier)
