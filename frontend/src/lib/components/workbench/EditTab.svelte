@@ -55,7 +55,7 @@
       Pick a range on the waveform, select words in the transcript, or tick labels.
     </p>
     {#if regions.length}
-      <ul class="max-h-32 overflow-y-auto text-meta tabular-nums">
+      <ul class="text-meta tabular-nums">
         {#each regions as r, i (i)}
           <li>{formatTimestamp(r.start)} to {formatTimestamp(r.end)}</li>
         {/each}

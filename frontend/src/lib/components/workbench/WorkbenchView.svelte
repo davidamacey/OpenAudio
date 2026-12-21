@@ -319,7 +319,7 @@
         </div>
       {/if}
       <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]">
-        <div class="surface min-w-0 space-y-3 p-3">
+        <div class="surface min-w-0 space-y-3 p-3 xl:sticky xl:top-4">
           <div class="relative md:pl-28">
             <p class="absolute top-6 left-0 hidden text-caption text-fg-3 md:block">Waveform</p>
             <Waveform
@@ -353,12 +353,7 @@
 
         <aside class="surface min-w-0" aria-label="Tools">
           <Tabs items={tabItems} value={tab} label="Tools" idPrefix="tools" onselect={show} />
-          <div
-            id="tools-panel"
-            role="tabpanel"
-            aria-labelledby="tools-tab-{tab}"
-            class="p-3 xl:max-h-[calc(100dvh-12rem)] xl:overflow-y-auto"
-          >
+          <div id="tools-panel" role="tabpanel" aria-labelledby="tools-tab-{tab}" class="p-3">
             {#if tab === 'labels'}
               <LabelsTab
                 {workbench}
