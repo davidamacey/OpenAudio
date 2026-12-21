@@ -9,6 +9,7 @@
   import Icon from '../ui/Icon.svelte';
   import ABCompare from './ABCompare.svelte';
   import OperationJob from './OperationJob.svelte';
+  import QualityCard from './QualityCard.svelte';
   import ResultItem from './ResultItem.svelte';
 
   let { workbench }: { workbench: Workbench } = $props();
@@ -77,6 +78,7 @@
       {/if}
       {#key result.id}
         <ABCompare original={workbench.recording} {result} resultLabel="Cleaned" />
+        <QualityCard recording={result} />
         <ResultItem recording={result} {workbench} player={false} />
       {/key}
     {:else}

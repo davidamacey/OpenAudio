@@ -1,12 +1,14 @@
 /** Turns annotations into timeline lanes: one per speaker, one per other layer. */
 import type { Annotation, LabelClass, Layer, Speaker } from '#lib/api/models.js';
 import { LAYER_LABEL } from '#lib/exports.js';
-import { languageName } from '#lib/hints.js';
+import { languageName, syntheticHint } from '#lib/hints.js';
 import { paletteColor, speakerName } from '#lib/speakers.js';
 
 export interface LaneItem {
   annotation: Annotation;
   text: string;
+  /** What hovering shows, where the short text is not enough. */
+  hint: string;
   color: string;
   /** Sub-row, so that overlapping items stay visible. */
   row: number;
@@ -77,6 +79,10 @@ export function buildLanes(
     const items = list.map((annotation) => ({
       annotation,
       text: annotationText(annotation, speakers, classes),
+      hint:
+        annotation.layer === 'synthetic' && annotation.confidence != null
+          ? syntheticHint(annotation.confidence)
+          : annotationText(annotation, speakers, classes),
       color: annotationColor(annotation, speakers, classes),
       row: 0,
     }));

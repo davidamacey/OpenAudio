@@ -48,7 +48,7 @@ describe('buildLanes', () => {
       ['My labels', undefined],
       ['Language', 'German'],
       ['Captions', 'A dog barks.'],
-      ['Synthetic voice hint', 'Possibly synthetic (0.91)'],
+      ['Synthetic hint', 'Possibly synthetic (0.91)'],
     ]);
   });
 });

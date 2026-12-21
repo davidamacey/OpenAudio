@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { errorText } from '#lib/api/client.js';
+  import { getSettings } from '#lib/api/system.js';
   import type { Identity, Matches, Speaker } from '#lib/api/models.js';
   import { allPages } from '#lib/api/paging.js';
   import {
@@ -15,6 +16,7 @@
   import { toast } from '#lib/stores/toast.svelte.js';
   import type { Workbench } from '#lib/workbench/state.svelte.js';
   import ConfirmDialog from '../ConfirmDialog.svelte';
+  import SyntheticHint from '../SyntheticHint.svelte';
   import Icon from '../ui/Icon.svelte';
 
   let {
@@ -26,6 +28,8 @@
   let identities = $state<Identity[]>([]);
   let matches = $state<Record<string, Matches>>({});
   let merging = $state<{ source: Speaker; target: Speaker } | null>(null);
+  /** A speaker's score shows as a hint from the saved threshold up. */
+  let threshold = $state(0.8);
 
   async function readIdentities() {
     try {
@@ -37,6 +41,10 @@
 
   onMount(() => {
     void readIdentities();
+    getSettings().then(
+      (s) => (threshold = s.options?.synthetic_threshold ?? threshold),
+      () => {}
+    );
   });
 
   async function newPerson(speaker: Speaker) {
@@ -130,6 +138,9 @@
           <p class="text-meta text-fg-3">
             {formatTime(speaker.speech_s)} of speech in {plural(speaker.segment_count, 'turn')}
           </p>
+          {#if speaker.synthetic_score != null && speaker.synthetic_score >= threshold}
+            <SyntheticHint score={speaker.synthetic_score} />
+          {/if}
           <label class="label mb-0">
             Person across recordings
             <select

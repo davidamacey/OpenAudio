@@ -56,7 +56,7 @@ export const LAYERS: { value: Layer; label: string }[] = [
   { value: 'overlap', label: 'Overlap' },
   { value: 'event', label: 'Sound events' },
   { value: 'emotion', label: 'Emotion' },
-  { value: 'synthetic', label: 'Synthetic voice hint' },
+  { value: 'synthetic', label: 'Synthetic hint' },
 ];
 
 export const LAYER_LABEL = Object.fromEntries(LAYERS.map((l) => [l.value, l.label])) as Record<
