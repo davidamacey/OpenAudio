@@ -15,3 +15,10 @@ runs = "pytest tests/scripts"
 needs = []
 paths = ["tests/scripts/**"]
 markers = []
+
+[tier.openwebui]
+description = "The Open WebUI tool against a fake OpenAudio server; no Open WebUI install."
+runs = "pytest integrations/openwebui/tests"
+needs = []
+paths = ["integrations/openwebui/tests/**"]
+markers = []
