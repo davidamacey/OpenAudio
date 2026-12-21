@@ -63,6 +63,7 @@ ENUMS = {
         "split",
         "redact",
         "batch",
+        "pipeline",
     ),
     "job_status": (
         "queued",

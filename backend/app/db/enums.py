@@ -83,6 +83,7 @@ class JobKind(StrEnum):
     split_ = "split"
     redact = "redact"
     batch = "batch"
+    pipeline = "pipeline"
 
 
 class JobStatus(StrEnum):

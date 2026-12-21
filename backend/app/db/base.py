@@ -28,7 +28,7 @@ class IdMixin:
 
 class PublicIdMixin:
     public_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, unique=True, server_default=text("gen_random_uuid()")
+        Uuid, unique=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
     )
 
 
