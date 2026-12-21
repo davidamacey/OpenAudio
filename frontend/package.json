@@ -18,11 +18,13 @@
     "lint": "eslint . && prettier --check src e2e scripts \"*.{js,ts,json}\" --no-error-on-unmatched-pattern --ignore-path .prettierignore",
     "format": "prettier --write src e2e scripts \"*.{js,ts,json}\" --no-error-on-unmatched-pattern --ignore-path .prettierignore",
     "test": "vitest run",
-    "gen:api": "node scripts/gen-api.mjs"
+    "gen:api": "node scripts/gen-api.mjs",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@hey-api/openapi-ts": "0.99.0",
+    "@playwright/test": "^1.66.1",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.5.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",

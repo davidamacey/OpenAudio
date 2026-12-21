@@ -20,3 +20,9 @@ description = "Shared helpers the frontend tests import."
 runs = "npm test (in frontend/)"
 needs = []
 paths = ["frontend/src/lib/test/**"]
+
+[tier.frontend-e2e]
+description = "Playwright flows and screenshots against the running stack."
+runs = "BASE_URL=<app url> npm run test:e2e (in frontend/)"
+needs = ["running stack", "GPU worker", "browser", "samples/"]
+paths = ["frontend/e2e/**"]
