@@ -1,158 +1,158 @@
 # OpenAudio backend revival (lane A, 2026-12-20): the old backend was rewritten, not patched.
-backend/tests/test_api.py::TestCollectionsAPI.test_create_collection	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestCollectionsAPI.test_create_collection_minimal	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestCollectionsAPI.test_create_collection_validation	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestCollectionsAPI.test_list_collections	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestCollectionsAPI.test_get_collection	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestCollectionsAPI.test_get_collection_not_found	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestCollectionsAPI.test_update_collection	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestCollectionsAPI.test_delete_collection	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestFilesAPI.test_list_files_empty	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestFilesAPI.test_upload_file	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestFilesAPI.test_upload_file_to_collection	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestFilesAPI.test_upload_multiple_samples	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestFilesAPI.test_upload_rejected_extension	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestFilesAPI.test_get_file	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestFilesAPI.test_update_file_metadata	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api.py::TestFilesAPI.test_delete_file	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_*.py
-backend/tests/test_api_analysis.py::TestDiarizeEndpoint.test_diarize_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDiarizeEndpoint.test_diarize_creates_task_record	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDiarizeEndpoint.test_diarize_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDiarizeEndpoint.test_diarize_default_params	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDetectEventsEndpoint.test_detect_events_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDetectEventsEndpoint.test_detect_events_custom_categories	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDetectEventsEndpoint.test_detect_events_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestSeparateEndpoint.test_separate_demucs	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestSeparateEndpoint.test_separate_sam_audio	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestSeparateEndpoint.test_separate_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEnhanceEndpoint.test_enhance_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEnhanceEndpoint.test_enhance_defaults	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEnhanceEndpoint.test_enhance_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestFeatureExtractionEndpoint.test_features_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestFeatureExtractionEndpoint.test_features_defaults	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestFeatureExtractionEndpoint.test_features_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestClusterSpeakersEndpoint.test_cluster_by_collection	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestClusterSpeakersEndpoint.test_cluster_by_file_ids	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDiarizationResults.test_results_empty	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDiarizationResults.test_results_with_segments	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDiarizationResults.test_results_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEventDetectionResults.test_results_empty	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEventDetectionResults.test_results_with_events	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEventDetectionResults.test_results_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDetectEventsModelRouting.test_beats_model_routing	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDetectEventsModelRouting.test_ast_model_routing	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDetectEventsModelRouting.test_yamnet_default_routing	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDetectEventsModelRouting.test_invalid_model_falls_back_to_yamnet	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEventResultsModelFilter.test_filter_by_model	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEventResultsModelFilter.test_event_results_include_model_field	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDetectEmotionsEndpoint.test_detect_emotions_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDetectEmotionsEndpoint.test_detect_emotions_creates_task	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDetectEmotionsEndpoint.test_detect_emotions_default_params	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestDetectEmotionsEndpoint.test_detect_emotions_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEmotionResults.test_results_empty	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEmotionResults.test_results_with_segments	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEmotionResults.test_results_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestVadEndpoint.test_vad_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestVadEndpoint.test_vad_creates_task	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestVadEndpoint.test_vad_default_params	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestVadEndpoint.test_vad_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestVadResults.test_results_empty	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestVadResults.test_results_with_segments	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestVadResults.test_results_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEnhancementResults.test_enhancement_results_empty	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEnhancementResults.test_enhancement_results_with_completed	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEnhancementResults.test_enhancement_results_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEnhancementResults.test_enhancement_delete_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_analysis.py::TestEnhancementResults.test_enhancement_delete_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_work_*.py and test_dispatch.py
-backend/tests/test_api_export.py::TestExportRegion.test_export_region_success	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportRegion.test_export_region_with_format	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportRegion.test_export_region_invalid_times	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportRegion.test_export_region_invalid_format	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportRegion.test_export_region_invalid_sample_rate	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportRegion.test_export_region_invalid_bit_depth	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportRegion.test_export_region_file_not_found	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportSpeaker.test_export_speaker_success	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportSpeaker.test_export_speaker_separate_segments	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportSpeaker.test_export_speaker_not_found	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportEvent.test_export_event_success	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportEvent.test_export_event_with_padding	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportEvent.test_export_event_not_found	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportCollection.test_export_collection_success	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportCollection.test_export_collection_without_analysis	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestExportCollection.test_export_collection_not_found	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestDownloadExport.test_download_task_not_found	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestDownloadExport.test_download_task_not_completed	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_export.py::TestDownloadExport.test_download_no_output_path	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and test_exports.py
-backend/tests/test_api_plugin.py::TestPluginAuth.test_no_key_in_dev_mode	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginAuth.test_valid_key	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginAuth.test_invalid_key_rejected	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginAuth.test_missing_key_rejected	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginHealth.test_health_check	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginDiarize.test_diarize_success	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginDiarize.test_diarize_creates_task	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginDetectEvents.test_detect_events_success	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginDetectEvents.test_detect_events_with_categories	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginSeparate.test_separate_demucs	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginSeparate.test_separate_sam_audio	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginEnhance.test_enhance_success	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginTaskStatus.test_status_pending	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginTaskStatus.test_status_completed_with_result	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginTaskStatus.test_status_failed_with_error	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginTaskStatus.test_status_not_found	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_plugin.py::TestPluginWebhook.test_webhook_test_success	plugin API removed (plan A9, open question 3); replaced by the /v1 tool tests backend/tests/test_tool_api.py
-backend/tests/test_api_speakers.py::TestListSpeakers.test_list_empty	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestListSpeakers.test_list_with_speakers	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestListSpeakers.test_filter_by_file_id	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestListSpeakers.test_filter_by_collection_id	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestListSpeakers.test_search_by_name	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestListSpeakers.test_pagination	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestGetSpeaker.test_get_speaker	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestGetSpeaker.test_get_speaker_with_segments	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestGetSpeaker.test_get_speaker_exclude_segments	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestGetSpeaker.test_get_speaker_not_found	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestUpdateSpeaker.test_update_name	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestUpdateSpeaker.test_update_metadata	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestUpdateSpeaker.test_update_verified	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestUpdateSpeaker.test_update_not_found	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestDeleteSpeaker.test_delete_speaker	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestDeleteSpeaker.test_delete_not_found	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestExtractEmbedding.test_extract_embedding	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestExtractEmbedding.test_extract_embedding_not_found	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestFindMatchingSpeakers.test_match_with_results	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestFindMatchingSpeakers.test_match_no_embedding	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestFindMatchingSpeakers.test_match_speaker_not_found	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestMergeSpeakers.test_merge_success	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestMergeSpeakers.test_merge_source_not_found	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestMergeSpeakers.test_merge_target_not_found	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestSpeakerAppearances.test_appearances_no_segments	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestSpeakerAppearances.test_appearances_with_segments	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_speakers.py::TestSpeakerAppearances.test_appearances_not_found	old speakers API removed (plan A8); replaced by backend/tests/test_speakers*.py
-backend/tests/test_api_tasks.py::TestListTasks.test_list_empty	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestListTasks.test_list_with_tasks	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestListTasks.test_filter_by_status	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestListTasks.test_filter_by_type	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestListTasks.test_filter_by_file_id	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestListTasks.test_pagination	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestGetTaskStatus.test_get_task	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestGetTaskStatus.test_get_task_not_found	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestGetTaskStatus.test_get_task_with_error	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestGetTaskStatus.test_get_task_with_result	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestCancelTask.test_cancel_pending	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestCancelTask.test_cancel_processing_revokes_celery	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestCancelTask.test_cancel_completed_fails	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestCancelTask.test_cancel_already_cancelled_fails	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestCancelTask.test_cancel_not_found	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestRetryTask.test_retry_failed_diarization	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestRetryTask.test_retry_non_failed_task	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestRetryTask.test_retry_not_found	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestDeleteTask.test_delete_completed	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestDeleteTask.test_delete_failed	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestDeleteTask.test_delete_cancelled	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestDeleteTask.test_delete_pending_fails	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestDeleteTask.test_delete_processing_fails	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestDeleteTask.test_delete_not_found	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestTaskStats.test_stats_empty	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
-backend/tests/test_api_tasks.py::TestTaskStats.test_stats_with_tasks	old tasks API removed (plan A5); replaced by backend/tests/test_jobs*.py
+backend/tests/test_api.py::TestCollectionsAPI.test_create_collection	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestCollectionsAPI.test_create_collection_minimal	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestCollectionsAPI.test_create_collection_validation	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestCollectionsAPI.test_list_collections	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestCollectionsAPI.test_get_collection	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestCollectionsAPI.test_get_collection_not_found	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestCollectionsAPI.test_update_collection	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestCollectionsAPI.test_delete_collection	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestFilesAPI.test_list_files_empty	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestFilesAPI.test_upload_file	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestFilesAPI.test_upload_file_to_collection	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestFilesAPI.test_upload_multiple_samples	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestFilesAPI.test_upload_rejected_extension	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestFilesAPI.test_get_file	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestFilesAPI.test_update_file_metadata	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api.py::TestFilesAPI.test_delete_file	old /files and /collections API and UUID-keyed schema removed (plan A3); new routes covered by backend/tests/test_api_surface.py and backend/tests/e2e/
+backend/tests/test_api_analysis.py::TestDiarizeEndpoint.test_diarize_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDiarizeEndpoint.test_diarize_creates_task_record	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDiarizeEndpoint.test_diarize_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDiarizeEndpoint.test_diarize_default_params	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDetectEventsEndpoint.test_detect_events_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDetectEventsEndpoint.test_detect_events_custom_categories	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDetectEventsEndpoint.test_detect_events_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestSeparateEndpoint.test_separate_demucs	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestSeparateEndpoint.test_separate_sam_audio	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestSeparateEndpoint.test_separate_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEnhanceEndpoint.test_enhance_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEnhanceEndpoint.test_enhance_defaults	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEnhanceEndpoint.test_enhance_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestFeatureExtractionEndpoint.test_features_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestFeatureExtractionEndpoint.test_features_defaults	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestFeatureExtractionEndpoint.test_features_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestClusterSpeakersEndpoint.test_cluster_by_collection	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestClusterSpeakersEndpoint.test_cluster_by_file_ids	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDiarizationResults.test_results_empty	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDiarizationResults.test_results_with_segments	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDiarizationResults.test_results_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEventDetectionResults.test_results_empty	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEventDetectionResults.test_results_with_events	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEventDetectionResults.test_results_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDetectEventsModelRouting.test_beats_model_routing	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDetectEventsModelRouting.test_ast_model_routing	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDetectEventsModelRouting.test_yamnet_default_routing	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDetectEventsModelRouting.test_invalid_model_falls_back_to_yamnet	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEventResultsModelFilter.test_filter_by_model	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEventResultsModelFilter.test_event_results_include_model_field	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDetectEmotionsEndpoint.test_detect_emotions_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDetectEmotionsEndpoint.test_detect_emotions_creates_task	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDetectEmotionsEndpoint.test_detect_emotions_default_params	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestDetectEmotionsEndpoint.test_detect_emotions_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEmotionResults.test_results_empty	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEmotionResults.test_results_with_segments	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEmotionResults.test_results_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestVadEndpoint.test_vad_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestVadEndpoint.test_vad_creates_task	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestVadEndpoint.test_vad_default_params	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestVadEndpoint.test_vad_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestVadResults.test_results_empty	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestVadResults.test_results_with_segments	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestVadResults.test_results_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEnhancementResults.test_enhancement_results_empty	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEnhancementResults.test_enhancement_results_with_completed	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEnhancementResults.test_enhancement_results_file_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEnhancementResults.test_enhancement_delete_success	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_analysis.py::TestEnhancementResults.test_enhancement_delete_not_found	old /analysis routes removed (plan A5, A6); replaced by backend/tests/test_dispatch.py, backend/tests/db/test_jobs_flow.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_export.py::TestExportRegion.test_export_region_success	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportRegion.test_export_region_with_format	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportRegion.test_export_region_invalid_times	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportRegion.test_export_region_invalid_format	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportRegion.test_export_region_invalid_sample_rate	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportRegion.test_export_region_invalid_bit_depth	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportRegion.test_export_region_file_not_found	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportSpeaker.test_export_speaker_success	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportSpeaker.test_export_speaker_separate_segments	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportSpeaker.test_export_speaker_not_found	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportEvent.test_export_event_success	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportEvent.test_export_event_with_padding	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportEvent.test_export_event_not_found	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportCollection.test_export_collection_success	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportCollection.test_export_collection_without_analysis	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestExportCollection.test_export_collection_not_found	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestDownloadExport.test_download_task_not_found	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestDownloadExport.test_download_task_not_completed	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_export.py::TestDownloadExport.test_download_no_output_path	old MinIO export routes removed (plan A10); replaced by backend/tests/test_label_formats.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginAuth.test_no_key_in_dev_mode	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginAuth.test_valid_key	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginAuth.test_invalid_key_rejected	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginAuth.test_missing_key_rejected	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginHealth.test_health_check	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginDiarize.test_diarize_success	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginDiarize.test_diarize_creates_task	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginDetectEvents.test_detect_events_success	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginDetectEvents.test_detect_events_with_categories	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginSeparate.test_separate_demucs	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginSeparate.test_separate_sam_audio	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginEnhance.test_enhance_success	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginTaskStatus.test_status_pending	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginTaskStatus.test_status_completed_with_result	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginTaskStatus.test_status_failed_with_error	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginTaskStatus.test_status_not_found	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_plugin.py::TestPluginWebhook.test_webhook_test_success	plugin API removed (plan A9, open question 3); replaced by the /v1 tests in backend/tests/test_api_surface.py and backend/tests/e2e/test_labels_jobs_e2e.py
+backend/tests/test_api_speakers.py::TestListSpeakers.test_list_empty	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestListSpeakers.test_list_with_speakers	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestListSpeakers.test_filter_by_file_id	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestListSpeakers.test_filter_by_collection_id	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestListSpeakers.test_search_by_name	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestListSpeakers.test_pagination	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestGetSpeaker.test_get_speaker	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestGetSpeaker.test_get_speaker_with_segments	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestGetSpeaker.test_get_speaker_exclude_segments	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestGetSpeaker.test_get_speaker_not_found	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestUpdateSpeaker.test_update_name	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestUpdateSpeaker.test_update_metadata	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestUpdateSpeaker.test_update_verified	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestUpdateSpeaker.test_update_not_found	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestDeleteSpeaker.test_delete_speaker	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestDeleteSpeaker.test_delete_not_found	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestExtractEmbedding.test_extract_embedding	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestExtractEmbedding.test_extract_embedding_not_found	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestFindMatchingSpeakers.test_match_with_results	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestFindMatchingSpeakers.test_match_no_embedding	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestFindMatchingSpeakers.test_match_speaker_not_found	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestMergeSpeakers.test_merge_success	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestMergeSpeakers.test_merge_source_not_found	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestMergeSpeakers.test_merge_target_not_found	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestSpeakerAppearances.test_appearances_no_segments	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestSpeakerAppearances.test_appearances_with_segments	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_speakers.py::TestSpeakerAppearances.test_appearances_not_found	old speakers API removed (plan A8); replaced by backend/tests/db/test_services.pytest_services.py and backend/tests/e2e/test_analysis_e2e.py
+backend/tests/test_api_tasks.py::TestListTasks.test_list_empty	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestListTasks.test_list_with_tasks	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestListTasks.test_filter_by_status	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestListTasks.test_filter_by_type	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestListTasks.test_filter_by_file_id	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestListTasks.test_pagination	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestGetTaskStatus.test_get_task	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestGetTaskStatus.test_get_task_not_found	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestGetTaskStatus.test_get_task_with_error	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestGetTaskStatus.test_get_task_with_result	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestCancelTask.test_cancel_pending	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestCancelTask.test_cancel_processing_revokes_celery	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestCancelTask.test_cancel_completed_fails	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestCancelTask.test_cancel_already_cancelled_fails	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestCancelTask.test_cancel_not_found	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestRetryTask.test_retry_failed_diarization	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestRetryTask.test_retry_non_failed_task	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestRetryTask.test_retry_not_found	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestDeleteTask.test_delete_completed	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestDeleteTask.test_delete_failed	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestDeleteTask.test_delete_cancelled	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestDeleteTask.test_delete_pending_fails	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestDeleteTask.test_delete_processing_fails	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestDeleteTask.test_delete_not_found	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestTaskStats.test_stats_empty	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
+backend/tests/test_api_tasks.py::TestTaskStats.test_stats_with_tasks	old tasks API removed (plan A5); replaced by backend/tests/db/test_services.pytest_jobs_flow.py
 backend/tests/test_auth.py::TestRegister.test_register_success	accounts and auth removed (owner decision 2026-12-20, plan question 1)
 backend/tests/test_auth.py::TestRegister.test_register_duplicate_email	accounts and auth removed (owner decision 2026-12-20, plan question 1)
 backend/tests/test_auth.py::TestRegister.test_register_weak_password	accounts and auth removed (owner decision 2026-12-20, plan question 1)
@@ -233,33 +233,33 @@ backend/tests/test_auth.py::TestAuthServiceDirect.test_authenticate_stores_ip_an
 backend/tests/test_auth.py::TestAuthServiceDirect.test_lockout_increments_lockout_count	accounts and auth removed (owner decision 2026-12-20, plan question 1)
 backend/tests/test_auth.py::TestAuthServiceDirect.test_refresh_token_rotation_revokes_old	accounts and auth removed (owner decision 2026-12-20, plan question 1)
 backend/tests/test_auth.py::TestAuthServiceDirect.test_refresh_reuse_revokes_all_user_tokens	accounts and auth removed (owner decision 2026-12-20, plan question 1)
-backend/tests/test_database.py::TestDatabaseConnectivity.test_connection_works	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestDatabaseConnectivity.test_all_tables_exist	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestDatabaseConnectivity.test_uuid_ossp_extension	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestUpdatedAtTriggers.test_collection_trigger	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestUpdatedAtTriggers.test_audio_file_trigger	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestUpdatedAtTriggers.test_task_trigger	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestCheckConstraints.test_task_status_valid_values	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestCheckConstraints.test_task_status_invalid_value	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestForeignKeyConstraints.test_audio_file_collection_fk	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestForeignKeyConstraints.test_audio_file_invalid_collection_fk	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestForeignKeyConstraints.test_speaker_file_fk	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestForeignKeyConstraints.test_segment_speaker_fk	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestUniqueConstraints.test_audio_metrics_unique_per_file	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestUniqueConstraints.test_system_setting_unique_key	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestCascadeDeletes.test_delete_file_cascades_speakers	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestCascadeDeletes.test_delete_file_cascades_segments	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestCascadeDeletes.test_delete_file_cascades_events	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestCascadeDeletes.test_delete_file_cascades_overlap_regions	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestCascadeDeletes.test_delete_collection_nulls_file_fk	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestCascadeDeletes.test_delete_collection_nulls_export_fk	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestSystemSettings.test_seed_data_exists	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestSystemSettings.test_seed_data_keys	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestSystemSettings.test_system_setting_integer_pk	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestSeparationResults.test_create_separation_result	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestSeparationResults.test_cascade_delete_with_task	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestExportModel.test_create_export	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
-backend/tests/test_database.py::TestExportModel.test_export_without_collection	old schema removed (plan 3.2); replaced by tests/db/test_migrations.py and backend/tests/db/
+backend/tests/test_database.py::TestDatabaseConnectivity.test_connection_works	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestDatabaseConnectivity.test_all_tables_exist	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestDatabaseConnectivity.test_uuid_ossp_extension	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestUpdatedAtTriggers.test_collection_trigger	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestUpdatedAtTriggers.test_audio_file_trigger	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestUpdatedAtTriggers.test_task_trigger	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestCheckConstraints.test_task_status_valid_values	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestCheckConstraints.test_task_status_invalid_value	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestForeignKeyConstraints.test_audio_file_collection_fk	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestForeignKeyConstraints.test_audio_file_invalid_collection_fk	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestForeignKeyConstraints.test_speaker_file_fk	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestForeignKeyConstraints.test_segment_speaker_fk	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestUniqueConstraints.test_audio_metrics_unique_per_file	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestUniqueConstraints.test_system_setting_unique_key	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestCascadeDeletes.test_delete_file_cascades_speakers	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestCascadeDeletes.test_delete_file_cascades_segments	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestCascadeDeletes.test_delete_file_cascades_events	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestCascadeDeletes.test_delete_file_cascades_overlap_regions	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestCascadeDeletes.test_delete_collection_nulls_file_fk	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestCascadeDeletes.test_delete_collection_nulls_export_fk	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestSystemSettings.test_seed_data_exists	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestSystemSettings.test_seed_data_keys	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestSystemSettings.test_system_setting_integer_pk	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestSeparationResults.test_create_separation_result	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestSeparationResults.test_cascade_delete_with_task	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestExportModel.test_create_export	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
+backend/tests/test_database.py::TestExportModel.test_export_without_collection	old schema removed (plan 3.2); replaced by backend/tests/db/test_services.pytest_migrations.py and backend/tests/db/test_query_plans.py
 backend/tests/test_integration.py::TestFileUploadPipeline.test_upload_stores_in_minio	old MinIO/auth integration flow removed; replaced by backend/tests/e2e/
 backend/tests/test_integration.py::TestFileUploadPipeline.test_upload_creates_db_record	old MinIO/auth integration flow removed; replaced by backend/tests/e2e/
 backend/tests/test_integration.py::TestFileUploadPipeline.test_upload_and_download_roundtrip	old MinIO/auth integration flow removed; replaced by backend/tests/e2e/
@@ -296,136 +296,136 @@ backend/tests/test_integration.py::TestAnalysisResultsIntegration.test_event_det
 backend/tests/test_integration.py::TestDatabaseIntegrity.test_updated_at_trigger_fires	old MinIO/auth integration flow removed; replaced by backend/tests/e2e/
 backend/tests/test_integration.py::TestDatabaseIntegrity.test_cascade_delete_file_removes_children	old MinIO/auth integration flow removed; replaced by backend/tests/e2e/
 backend/tests/test_integration.py::TestDatabaseIntegrity.test_health_endpoint_reports_all_services	old MinIO/auth integration flow removed; replaced by backend/tests/e2e/
-backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_diarization_model_loads	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_embedding_model_loads	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_diarization_produces_segments	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_diarize_audio_full_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_diarize_with_num_speakers	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_speaker_embedding_extraction	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_diarization_results_queryable	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestYAMNetEventDetection.test_yamnet_model_loads	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestYAMNetEventDetection.test_yamnet_detects_speech	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestYAMNetEventDetection.test_yamnet_detects_cat	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestYAMNetEventDetection.test_detect_events_full_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestYAMNetEventDetection.test_confidence_threshold	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestYAMNetEventDetection.test_min_duration_filter	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestSAMAudioSeparation.test_sam_model_loads_lite	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestSAMAudioSeparation.test_sam_separates_with_prompt	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestSAMAudioSeparation.test_separate_with_sam_full_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestSAMAudioSeparation.test_sam_output_length_matches_input	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestSAMAudioSeparation.test_sam_extracted_differs_from_residual	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestDeepFilterEnhancement.test_deepfilter_model_loads	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestDeepFilterEnhancement.test_deepfilter_enhances_audio	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestDeepFilterEnhancement.test_enhance_audio_full_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestDeepFilterEnhancement.test_enhanced_audio_sample_rate	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestEssentiaFeatures.test_feature_extraction_all_features	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestEssentiaFeatures.test_extract_features_full_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestEssentiaFeatures.test_analyze_audio_metrics_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestEssentiaFeatures.test_features_different_audio	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestSpeakerClustering.test_clustering_groups_similar_speakers	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestSpeakerClustering.test_cluster_speakers_full_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestSpeakerClustering.test_single_speaker_not_clustered	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_ml_pipeline.py::TestCrossModelPipeline.test_diarize_then_extract_features	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_models.py::TestCollectionModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestCollectionModel.test_metadata_column	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestCollectionModel.test_file_count_property	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestAudioFileModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestAudioFileModel.test_file_metadata	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestAudioFileModel.test_collection_relationship	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestAudioFileModel.test_detach_from_collection_no_delete	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestSpeakerModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestSpeakerModel.test_embedding	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestSpeakerModel.test_collection_relationship	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestSpeakerSegmentModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestSpeakerSegmentModel.test_cascade_delete_with_file	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestSoundEventModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestSoundEventModel.test_cascade_delete_with_file	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestTaskModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestTaskModel.test_status_transitions	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestAudioMetricsModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestAudioMetricsModel.test_unique_per_file	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestOverlapRegionModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestOverlapRegionModel.test_cascade_delete_with_file	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestSeparationResultModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestSeparationResultModel.test_relationships	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestExportModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestExportModel.test_collection_set_null_on_delete	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestSystemSettingModel.test_seed_data_exists	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestSystemSettingModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_models.py::TestSystemSettingModel.test_unique_key	old ORM models removed (plan 3.2); replaced by backend/tests/db/
-backend/tests/test_new_ml_models.py::TestNewConstants.test_analysis_type_emotion_detection	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestNewConstants.test_analysis_type_vad	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestNewConstants.test_event_detection_models	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestNewConstants.test_emotion2vec_labels	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestNewConstants.test_existing_analysis_types_still_present	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestNewConfig.test_beats_model_setting	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestNewConfig.test_ast_model_setting	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestNewConfig.test_emotion2vec_model_setting	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestNewConfig.test_silero_vad_threshold_setting	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_emotion_detection_settings_defaults	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_emotion_detection_settings_custom	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_vad_settings_defaults	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_vad_settings_threshold_validation	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_vad_settings_custom	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_event_detection_settings_model_field	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_event_detection_settings_beats	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_event_detection_settings_ast	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_analysis_model_settings_includes_new_sections	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_app_settings_full_structure	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_app_settings_serialization	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_event_detection_request_model_field	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_event_detection_request_beats	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_event_detection_request_ast	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_emotion_detection_request_defaults	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_emotion_detection_request_custom	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_emotion_detection_response_fields	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_vad_request_defaults	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_vad_request_threshold_validation	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_vad_request_custom	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_vad_response_fields	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestDBModelImports.test_vad_segment_import	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestDBModelImports.test_emotion_segment_import	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestDBModelImports.test_sound_event_has_model_column	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestDBModelImports.test_vad_segment_columns	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestDBModelImports.test_emotion_segment_columns	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestDBModelImports.test_audio_file_has_vad_relationship	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestDBModelImports.test_audio_file_has_emotion_relationship	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestDBModelImports.test_speaker_segment_has_emotion_relationship	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestCeleryRouting.test_beats_task_routed_to_gpu	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestCeleryRouting.test_ast_task_routed_to_gpu	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestCeleryRouting.test_emotion_task_routed_to_gpu	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestCeleryRouting.test_vad_task_routed_to_cpu	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAudioSetUtils.test_human_category	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAudioSetUtils.test_music_category	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAudioSetUtils.test_animal_category	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAudioSetUtils.test_vehicle_category	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAudioSetUtils.test_unknown_defaults_to_other	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestAudioSetUtils.test_category_mapping_consistency	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestBEATsLabelMapping.test_audioset_csv_format	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestBEATsLabelMapping.test_beats_label_mapping_with_csv	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestBEATsLabelMapping.test_beats_label_mapping_without_csv	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestBEATsLabelMapping.test_beats_fallback_label_format	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestYAMNetSharedCategory.test_yamnet_uses_shared_get_category	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestModelWrapperStructure.test_silero_vad_module_loadable	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestModelWrapperStructure.test_beats_module_loadable	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestModelWrapperStructure.test_ast_module_loadable	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestModelWrapperStructure.test_emotion2vec_module_loadable	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestModelRegistry.test_silero_vad_registered	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestModelRegistry.test_silero_vad_zero_vram	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestModelRegistry.test_beats_registered_if_torch	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestModelRegistry.test_ast_registered_if_torch	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestModelRegistry.test_emotion2vec_registered_if_torch	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsService.test_settings_map_has_event_detection_model	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsService.test_settings_map_has_emotion_detection_keys	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSettingsService.test_settings_map_has_vad_keys	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestVadSegmentDB.test_create_vad_segment	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestVadSegmentDB.test_vad_segment_cascade_delete	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestEmotionSegmentDB.test_create_emotion_segment	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestEmotionSegmentDB.test_emotion_segment_cascade_delete	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSoundEventModelColumn.test_sound_event_default_model	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSoundEventModelColumn.test_sound_event_beats_model	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSoundEventModelColumn.test_sound_event_ast_model	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
-backend/tests/test_new_ml_models.py::TestSoundEventModelColumn.test_duplicate_event_cleanup	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/
+backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_diarization_model_loads	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_embedding_model_loads	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_diarization_produces_segments	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_diarize_audio_full_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_diarize_with_num_speakers	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_speaker_embedding_extraction	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestPyAnnoteDiarization.test_diarization_results_queryable	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestYAMNetEventDetection.test_yamnet_model_loads	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestYAMNetEventDetection.test_yamnet_detects_speech	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestYAMNetEventDetection.test_yamnet_detects_cat	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestYAMNetEventDetection.test_detect_events_full_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestYAMNetEventDetection.test_confidence_threshold	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestYAMNetEventDetection.test_min_duration_filter	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestSAMAudioSeparation.test_sam_model_loads_lite	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestSAMAudioSeparation.test_sam_separates_with_prompt	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestSAMAudioSeparation.test_separate_with_sam_full_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestSAMAudioSeparation.test_sam_output_length_matches_input	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestSAMAudioSeparation.test_sam_extracted_differs_from_residual	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestDeepFilterEnhancement.test_deepfilter_model_loads	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestDeepFilterEnhancement.test_deepfilter_enhances_audio	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestDeepFilterEnhancement.test_enhance_audio_full_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestDeepFilterEnhancement.test_enhanced_audio_sample_rate	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestEssentiaFeatures.test_feature_extraction_all_features	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestEssentiaFeatures.test_extract_features_full_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestEssentiaFeatures.test_analyze_audio_metrics_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestEssentiaFeatures.test_features_different_audio	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestSpeakerClustering.test_clustering_groups_similar_speakers	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestSpeakerClustering.test_cluster_speakers_full_pipeline	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestSpeakerClustering.test_single_speaker_not_clustered	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_ml_pipeline.py::TestCrossModelPipeline.test_diarize_then_extract_features	YAMNet/BEATs/AST/DeepFilterNet removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_models.py::TestCollectionModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestCollectionModel.test_metadata_column	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestCollectionModel.test_file_count_property	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestAudioFileModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestAudioFileModel.test_file_metadata	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestAudioFileModel.test_collection_relationship	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestAudioFileModel.test_detach_from_collection_no_delete	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestSpeakerModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestSpeakerModel.test_embedding	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestSpeakerModel.test_collection_relationship	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestSpeakerSegmentModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestSpeakerSegmentModel.test_cascade_delete_with_file	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestSoundEventModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestSoundEventModel.test_cascade_delete_with_file	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestTaskModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestTaskModel.test_status_transitions	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestAudioMetricsModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestAudioMetricsModel.test_unique_per_file	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestOverlapRegionModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestOverlapRegionModel.test_cascade_delete_with_file	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestSeparationResultModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestSeparationResultModel.test_relationships	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestExportModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestExportModel.test_collection_set_null_on_delete	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestSystemSettingModel.test_seed_data_exists	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestSystemSettingModel.test_create	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_models.py::TestSystemSettingModel.test_unique_key	old ORM models removed (plan 3.2); replaced by backend/tests/db/test_services.py
+backend/tests/test_new_ml_models.py::TestNewConstants.test_analysis_type_emotion_detection	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestNewConstants.test_analysis_type_vad	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestNewConstants.test_event_detection_models	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestNewConstants.test_emotion2vec_labels	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestNewConstants.test_existing_analysis_types_still_present	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestNewConfig.test_beats_model_setting	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestNewConfig.test_ast_model_setting	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestNewConfig.test_emotion2vec_model_setting	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestNewConfig.test_silero_vad_threshold_setting	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_emotion_detection_settings_defaults	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_emotion_detection_settings_custom	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_vad_settings_defaults	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_vad_settings_threshold_validation	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_vad_settings_custom	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_event_detection_settings_model_field	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_event_detection_settings_beats	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_event_detection_settings_ast	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_analysis_model_settings_includes_new_sections	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_app_settings_full_structure	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsSchemas.test_app_settings_serialization	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_event_detection_request_model_field	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_event_detection_request_beats	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_event_detection_request_ast	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_emotion_detection_request_defaults	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_emotion_detection_request_custom	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_emotion_detection_response_fields	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_vad_request_defaults	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_vad_request_threshold_validation	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_vad_request_custom	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAnalysisSchemas.test_vad_response_fields	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestDBModelImports.test_vad_segment_import	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestDBModelImports.test_emotion_segment_import	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestDBModelImports.test_sound_event_has_model_column	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestDBModelImports.test_vad_segment_columns	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestDBModelImports.test_emotion_segment_columns	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestDBModelImports.test_audio_file_has_vad_relationship	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestDBModelImports.test_audio_file_has_emotion_relationship	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestDBModelImports.test_speaker_segment_has_emotion_relationship	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestCeleryRouting.test_beats_task_routed_to_gpu	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestCeleryRouting.test_ast_task_routed_to_gpu	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestCeleryRouting.test_emotion_task_routed_to_gpu	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestCeleryRouting.test_vad_task_routed_to_cpu	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAudioSetUtils.test_human_category	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAudioSetUtils.test_music_category	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAudioSetUtils.test_animal_category	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAudioSetUtils.test_vehicle_category	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAudioSetUtils.test_unknown_defaults_to_other	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestAudioSetUtils.test_category_mapping_consistency	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestBEATsLabelMapping.test_audioset_csv_format	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestBEATsLabelMapping.test_beats_label_mapping_with_csv	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestBEATsLabelMapping.test_beats_label_mapping_without_csv	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestBEATsLabelMapping.test_beats_fallback_label_format	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestYAMNetSharedCategory.test_yamnet_uses_shared_get_category	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestModelWrapperStructure.test_silero_vad_module_loadable	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestModelWrapperStructure.test_beats_module_loadable	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestModelWrapperStructure.test_ast_module_loadable	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestModelWrapperStructure.test_emotion2vec_module_loadable	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestModelRegistry.test_silero_vad_registered	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestModelRegistry.test_silero_vad_zero_vram	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestModelRegistry.test_beats_registered_if_torch	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestModelRegistry.test_ast_registered_if_torch	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestModelRegistry.test_emotion2vec_registered_if_torch	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsService.test_settings_map_has_event_detection_model	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsService.test_settings_map_has_emotion_detection_keys	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSettingsService.test_settings_map_has_vad_keys	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestVadSegmentDB.test_create_vad_segment	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestVadSegmentDB.test_vad_segment_cascade_delete	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestEmotionSegmentDB.test_create_emotion_segment	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestEmotionSegmentDB.test_emotion_segment_cascade_delete	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSoundEventModelColumn.test_sound_event_default_model	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSoundEventModelColumn.test_sound_event_beats_model	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSoundEventModelColumn.test_sound_event_ast_model	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
+backend/tests/test_new_ml_models.py::TestSoundEventModelColumn.test_duplicate_event_cleanup	old ML wrappers removed (plan A9); runners covered by backend/tests/gpu/test_runners_gpu.py and backend/tests/test_analysis_logic.py
 backend/tests/test_password_policy.py::TestPasswordPolicy.test_valid_password	accounts and auth removed (owner decision 2026-12-20)
 backend/tests/test_password_policy.py::TestPasswordPolicy.test_too_short	accounts and auth removed (owner decision 2026-12-20)
 backend/tests/test_password_policy.py::TestPasswordPolicy.test_no_uppercase	accounts and auth removed (owner decision 2026-12-20)
@@ -476,18 +476,18 @@ backend/tests/test_security.py::TestJWTTokens.test_refresh_token_includes_role	J
 backend/tests/test_security.py::TestJWTTokens.test_access_token_subject_preserved	JWT and password hashing removed with accounts (owner decision 2026-12-20)
 backend/tests/test_security.py::TestJWTTokens.test_tampered_token_rejected	JWT and password hashing removed with accounts (owner decision 2026-12-20)
 backend/tests/test_security.py::TestJWTTokens.test_algorithm_matches_config	JWT and password hashing removed with accounts (owner decision 2026-12-20)
-backend/tests/test_services.py::TestCollectionService.test_create_collection	old services removed (plan A3-A10); replaced by the per-service tests in backend/tests/
-backend/tests/test_services.py::TestCollectionService.test_create_collection_without_metadata	old services removed (plan A3-A10); replaced by the per-service tests in backend/tests/
-backend/tests/test_services.py::TestCollectionService.test_get_collection	old services removed (plan A3-A10); replaced by the per-service tests in backend/tests/
-backend/tests/test_services.py::TestCollectionService.test_get_collection_not_found	old services removed (plan A3-A10); replaced by the per-service tests in backend/tests/
-backend/tests/test_services.py::TestCollectionService.test_list_collections	old services removed (plan A3-A10); replaced by the per-service tests in backend/tests/
-backend/tests/test_services.py::TestCollectionService.test_update_collection	old services removed (plan A3-A10); replaced by the per-service tests in backend/tests/
-backend/tests/test_services.py::TestCollectionService.test_delete_collection	old services removed (plan A3-A10); replaced by the per-service tests in backend/tests/
-backend/tests/test_services.py::TestCollectionService.test_add_file_to_collection	old services removed (plan A3-A10); replaced by the per-service tests in backend/tests/
-backend/tests/test_services.py::TestCollectionService.test_remove_file_from_collection	old services removed (plan A3-A10); replaced by the per-service tests in backend/tests/
-backend/tests/test_services.py::TestCollectionService.test_delete_collection_preserves_files	old services removed (plan A3-A10); replaced by the per-service tests in backend/tests/
-backend/tests/test_services.py::TestCollectionMetadataIntegrity.test_metadata_stored_as_collection_metadata	old services removed (plan A3-A10); replaced by the per-service tests in backend/tests/
-backend/tests/test_services.py::TestCollectionMetadataIntegrity.test_metadata_roundtrip_through_schema	old services removed (plan A3-A10); replaced by the per-service tests in backend/tests/
+backend/tests/test_services.py::TestCollectionService.test_create_collection	old services removed (plan A3-A10); replaced by backend/tests/db/test_services.py and backend/tests/db/test_jobs_flow.py
+backend/tests/test_services.py::TestCollectionService.test_create_collection_without_metadata	old services removed (plan A3-A10); replaced by backend/tests/db/test_services.py and backend/tests/db/test_jobs_flow.py
+backend/tests/test_services.py::TestCollectionService.test_get_collection	old services removed (plan A3-A10); replaced by backend/tests/db/test_services.py and backend/tests/db/test_jobs_flow.py
+backend/tests/test_services.py::TestCollectionService.test_get_collection_not_found	old services removed (plan A3-A10); replaced by backend/tests/db/test_services.py and backend/tests/db/test_jobs_flow.py
+backend/tests/test_services.py::TestCollectionService.test_list_collections	old services removed (plan A3-A10); replaced by backend/tests/db/test_services.py and backend/tests/db/test_jobs_flow.py
+backend/tests/test_services.py::TestCollectionService.test_update_collection	old services removed (plan A3-A10); replaced by backend/tests/db/test_services.py and backend/tests/db/test_jobs_flow.py
+backend/tests/test_services.py::TestCollectionService.test_delete_collection	old services removed (plan A3-A10); replaced by backend/tests/db/test_services.py and backend/tests/db/test_jobs_flow.py
+backend/tests/test_services.py::TestCollectionService.test_add_file_to_collection	old services removed (plan A3-A10); replaced by backend/tests/db/test_services.py and backend/tests/db/test_jobs_flow.py
+backend/tests/test_services.py::TestCollectionService.test_remove_file_from_collection	old services removed (plan A3-A10); replaced by backend/tests/db/test_services.py and backend/tests/db/test_jobs_flow.py
+backend/tests/test_services.py::TestCollectionService.test_delete_collection_preserves_files	old services removed (plan A3-A10); replaced by backend/tests/db/test_services.py and backend/tests/db/test_jobs_flow.py
+backend/tests/test_services.py::TestCollectionMetadataIntegrity.test_metadata_stored_as_collection_metadata	old services removed (plan A3-A10); replaced by backend/tests/db/test_services.py and backend/tests/db/test_jobs_flow.py
+backend/tests/test_services.py::TestCollectionMetadataIntegrity.test_metadata_roundtrip_through_schema	old services removed (plan A3-A10); replaced by backend/tests/db/test_services.py and backend/tests/db/test_jobs_flow.py
 backend/tests/conftest.py::test_email	fixture of the removed old-schema and auth tests, not a test
 backend/tests/conftest.py::test_engine	fixture of the removed old-schema and auth tests, not a test
 backend/tests/conftest.py::test_password	fixture of the removed old-schema and auth tests, not a test
