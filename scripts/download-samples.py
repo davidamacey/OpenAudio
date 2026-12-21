@@ -36,6 +36,7 @@ _PDX = (
     "https://raw.githubusercontent.com/pdx-cs-sound/wavs/ed5ebcbbbc2d11f0adddc9b50b78d581c29f738c"
 )
 _COMMONS = "https://upload.wikimedia.org/wikipedia/commons"
+_KOKORO = "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/samples"
 _VOXLINGUA = (
     "https://huggingface.co/speechbrain/lang-id-voxlingua107-ecapa/resolve/"
     "0253049ae131d6a4be1c4f0d8b0ff483a0f8c8e9"
@@ -128,11 +129,11 @@ SAMPLES = (
         "Thai speech, a language Parakeet does not cover",
     ),
     Sample(
-        "synthetic/vits_speech.wav",
-        f"{_COMMONS}/f/f2/The_Chaos_synthesized_by_VITS.ogg",
-        "be20ca60ccc02db4b8d620ebbaa85d38ea32e0c24de96261716dce5aed90445f",
-        "CC BY-SA 4.0 (Wikimedia Commons, 'The Chaos synthesized by VITS')",
-        "English from a text-to-speech model (VITS, LJ Speech voice), for the synthetic-voice hint",
+        "synthetic/kokoro_speech.wav",
+        f"{_KOKORO}/af_heart_3.wav",
+        "e758efcd852e77569772ee5a424df724695903db61a323a6021ee1c6a50ca616",
+        "Sample audio in hexgrad/Kokoro-82M (Apache-2.0 repository)",
+        "English from a text-to-speech model (Kokoro), for the synthetic-voice hint",
     ),
 )
 

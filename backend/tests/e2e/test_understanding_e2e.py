@@ -3,7 +3,7 @@ duplicates and clips, synthetic hint, language, and the /v1 surface.
 
 Run in the backend container after the GPU grant: `pytest -m e2e --timeout=900`. Fixtures are built
 from scripts/download-samples.py samples with numpy and ffmpeg; the synthetic clip
-(`synthetic/vits_speech.wav`) is lane B's addition.
+(`synthetic/kokoro_speech.wav`) is lane B's addition.
 """
 
 from __future__ import annotations
@@ -266,7 +266,7 @@ def test_duplicates_and_clip_finding(api: Api, tmp_path: Path) -> None:
 def test_the_synthetic_clip_scores_above_real_speech(api: Api) -> None:
     scores = {}
     for rel in (
-        "synthetic/vits_speech.wav",
+        "synthetic/kokoro_speech.wav",
         "diarization/english_speech.wav",
         "diarization/german_speech.wav",
         "diarization/two_speakers.wav",
@@ -277,7 +277,7 @@ def test_the_synthetic_clip_scores_above_real_speech(api: Api) -> None:
         scores[rel] = max(s["synthetic_score"] or 0.0 for s in speakers)
         if scores[rel] >= 0.8:
             assert "treat this as a hint, not proof" in job["summary"]
-    fake = scores.pop("synthetic/vits_speech.wav")
+    fake = scores.pop("synthetic/kokoro_speech.wav")
     assert fake > max(scores.values())
     assert sum(s < 0.8 for s in scores.values()) >= 2
 

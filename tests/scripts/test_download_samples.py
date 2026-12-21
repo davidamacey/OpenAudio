@@ -51,5 +51,5 @@ def test_every_listed_sample_is_pinned_and_licensed() -> None:
 def test_the_understanding_checks_have_a_synthetic_and_a_thai_sample() -> None:
     by_path = {s.path: s for s in samples.SAMPLES}
 
-    assert by_path["synthetic/vits_speech.wav"].licence.startswith("CC BY-SA 4.0")
+    assert "Apache-2.0" in by_path["synthetic/kokoro_speech.wav"].licence
     assert "Apache-2.0" in by_path["language/udhr_th.wav"].licence
