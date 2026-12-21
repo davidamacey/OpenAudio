@@ -36,12 +36,13 @@ export const RESERVED_KEYS = [' ', 'l', 's', 'm', '[', ']', '?'];
 
 /** Why a label class cannot take this key, or nothing. */
 export function hotkeyProblem(
-  hotkey: string | null,
+  hotkey: string | null | undefined,
   classes: LabelClass[],
   ownId?: string
 ): string | undefined {
   if (!hotkey) return undefined;
   const key = hotkey.toLowerCase();
+  if (!/^[0-9a-z]$/.test(key)) return 'A class key is one letter or digit.';
   if (RESERVED_KEYS.includes(key)) return `The key ${key} already does something else.`;
   const other = classes.find((c) => c.id !== ownId && c.hotkey?.toLowerCase() === key);
   return other ? `The key ${key} belongs to ${other.name}.` : undefined;

@@ -31,7 +31,6 @@ export const KIND_LABEL: Record<JobKind, string> = {
   enhance: 'Clean',
   separation: 'Extract',
   export: 'Export',
-  label_import: 'Label import',
   cluster: 'Speaker grouping',
   align: 'Alignment',
   trim: 'Trim silence',

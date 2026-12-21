@@ -1,18 +1,19 @@
 import { API_BASE, http, query } from './client';
 import type {
+  AnalysisStep,
+  BatchOperation,
   CleanRequest,
+  Derivation,
+  IngestAccepted,
   Job,
   Page,
   Peaks,
   Recording,
+  RecordingStatus,
   RedactRequest,
   SeparateRequest,
   SplitRequest,
   TrimRequest,
-  AnalysisStep,
-  BatchOperation,
-  Derivation,
-  RecordingStatus,
 } from './models';
 
 export interface RecordingFilters {
@@ -39,7 +40,7 @@ export const deleteRecording = async (id: string): Promise<void> => {
 
 /** The recording's family: the original and everything derived from it. */
 export const listVersions = async (id: string): Promise<Recording[]> =>
-  (await http.get(`/recordings/${id}/versions`)).data.items;
+  (await http.get(`/recordings/${id}/versions`)).data;
 
 export const getPeaks = async (id: string): Promise<Peaks> =>
   (await http.get(`/recordings/${id}/peaks`)).data;
@@ -51,7 +52,7 @@ export async function uploadRecording(
   file: File,
   collectionId: string | undefined,
   onProgress?: (fraction: number) => void
-): Promise<{ recording: Recording; job: Job }> {
+): Promise<IngestAccepted> {
   const form = new FormData();
   form.append('file', file);
   if (collectionId) form.append('collection_id', collectionId);
@@ -63,8 +64,8 @@ export async function uploadRecording(
   return res.data;
 }
 
-export const importUrl = async (url: string): Promise<{ recording: Recording; job: Job }> =>
-  (await http.post('/recordings/import-url', { url })).data;
+export const importUrl = async (url: string, collectionId?: string): Promise<IngestAccepted> =>
+  (await http.post('/recordings/import-url', { url, collection_id: collectionId })).data;
 
 const work = async (path: string, body: object): Promise<Job> => (await http.post(path, body)).data;
 

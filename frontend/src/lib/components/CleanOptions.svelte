@@ -1,9 +1,9 @@
 <!-- How hard to clean and whether to level the loudness. Used by one recording and by a batch. -->
 <script lang="ts">
-  import type { CleanRequest } from '#lib/api/models.js';
+  import type { CleanSettings } from '#lib/api/models.js';
   import Segmented from './ui/Segmented.svelte';
 
-  let { value = $bindable() }: { value: CleanRequest } = $props();
+  let { value = $bindable() }: { value: CleanSettings } = $props();
   const uid = $props.id();
 
   const TARGETS = [
@@ -53,8 +53,8 @@
         <input
           class="input w-20"
           type="number"
-          min="-36"
-          max="-6"
+          min="-40"
+          max="-5"
           step="0.5"
           bind:value={value.normalize_lufs}
         />

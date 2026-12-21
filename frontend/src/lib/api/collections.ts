@@ -1,5 +1,5 @@
 import { http, query } from './client';
-import type { Collection, Job, Page } from './models';
+import type { AlignMethod, Collection, Job, Page } from './models';
 
 export const listCollections = async (cursor?: string): Promise<Page<Collection>> =>
   (await http.get('/collections', { params: query({ cursor, limit: 100 }) })).data;
@@ -31,8 +31,6 @@ export const removeFromCollection = async (id: string, ids: string[]): Promise<v
 
 export const clusterCollection = async (id: string, threshold: number): Promise<Job> =>
   (await http.post(`/collections/${id}/cluster`, { threshold })).data;
-
-export type AlignMethod = 'correlation' | 'transient' | 'timestamp';
 
 export const alignCollection = async (id: string, method: AlignMethod): Promise<Job> =>
   (await http.post(`/collections/${id}/align`, { method })).data;

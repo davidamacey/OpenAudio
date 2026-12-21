@@ -1,5 +1,5 @@
 /** What an edit changed, so it can be taken back. */
-import type { Annotation, AnnotationCreate } from '#lib/api/models.js';
+import type { Annotation, AnnotationCreate, AnnotationPatch } from '#lib/api/models.js';
 
 export interface Change {
   added: Annotation[];
@@ -17,8 +17,17 @@ const FIELDS = [
   'speaker_id',
 ] as const satisfies (keyof Annotation)[];
 
-export function fieldsOf(a: Annotation): AnnotationCreate {
-  return Object.fromEntries(FIELDS.map((f) => [f, a[f]])) as unknown as AnnotationCreate;
+/** What recreates or restores a label. */
+export function fieldsOf(a: Annotation): AnnotationCreate & AnnotationPatch {
+  return {
+    layer: a.layer,
+    start_s: a.start_s,
+    end_s: a.end_s,
+    label: a.label ?? null,
+    label_class_id: a.label_class_id ?? null,
+    speaker_id: a.speaker_id ?? null,
+    attrs: a.attrs,
+  };
 }
 
 export function diffAnnotations(before: Annotation[], after: Annotation[]): Change {

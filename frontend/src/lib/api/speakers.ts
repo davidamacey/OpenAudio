@@ -1,23 +1,23 @@
 import { http, query } from './client';
-import type { Appearance, Identity, Page, Speaker, SpeakerMatch } from './models';
+import { allPages } from './paging';
+import type { Appearance, Identity, Matches, Page, Speaker, SpeakerUpdate } from './models';
 
 export const listSpeakers = async (recordingId: string): Promise<Speaker[]> =>
-  (await http.get(`/recordings/${recordingId}/speakers`)).data.items;
+  (await http.get(`/recordings/${recordingId}/speakers`)).data;
 
-export const patchSpeaker = async (
-  id: string,
-  body: { display_name?: string | null; identity_id?: string | null }
-): Promise<Speaker> => (await http.patch(`/speakers/${id}`, body)).data;
+export const patchSpeaker = async (id: string, body: SpeakerUpdate): Promise<Speaker> =>
+  (await http.patch(`/speakers/${id}`, body)).data;
 
 export const mergeSpeakers = async (sourceIds: string[], targetId: string): Promise<void> => {
   await http.post('/speakers/merge', { source_ids: sourceIds, target_id: targetId });
 };
 
-export const speakerMatches = async (id: string): Promise<SpeakerMatch[]> =>
-  (await http.get(`/speakers/${id}/matches`, { params: { limit: 5 } })).data.items;
+/** People, and speakers of other recordings, that sound alike. */
+export const speakerMatches = async (id: string): Promise<Matches> =>
+  (await http.get(`/speakers/${id}/matches`, { params: { limit: 5 } })).data;
 
-export const listIdentities = async (cursor?: string): Promise<Page<Identity>> =>
-  (await http.get('/identities', { params: query({ cursor, limit: 48 }) })).data;
+export const listIdentities = async (cursor?: string, q?: string): Promise<Page<Identity>> =>
+  (await http.get('/identities', { params: query({ cursor, q, limit: 48 }) })).data;
 
 export const createIdentity = async (name: string): Promise<Identity> =>
   (await http.post('/identities', { name })).data;
@@ -35,5 +35,10 @@ export const mergeIdentities = async (targetId: string, sourceIds: string[]): Pr
   await http.post(`/identities/${targetId}/merge`, { source_ids: sourceIds });
 };
 
-export const appearances = async (id: string): Promise<Appearance[]> =>
-  (await http.get(`/identities/${id}/appearances`)).data.items;
+export const appearances = (id: string): Promise<Appearance[]> =>
+  allPages(
+    async (cursor) =>
+      (await http.get(`/identities/${id}/appearances`, { params: query({ cursor, limit: 100 }) }))
+        .data,
+    5
+  );

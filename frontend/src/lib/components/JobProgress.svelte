@@ -1,6 +1,5 @@
 <!-- One job: state, real progress, its error, and cancel, retry and download. -->
 <script lang="ts">
-  import { outputUrl } from '#lib/api/jobs.js';
   import type { Job } from '#lib/api/models.js';
   import { formatBytes } from '#lib/format.js';
   import { cancel, retry } from '#lib/jobActions.js';
@@ -59,6 +58,20 @@
       <span class="w-10 text-right text-meta text-fg-3 tabular-nums">{percent}%</span>
     </div>
   {/if}
+  {#if job.steps.length > 1}
+    <ol class="space-y-0.5 text-meta" aria-label="Steps of {name}">
+      {#each job.steps as step (step.id)}
+        <li class="flex items-center gap-2">
+          <span class="chip {STATUS_LOOK[step.status].chip}">{STATUS_LOOK[step.status].label}</span>
+          <span class="text-fg-2">{KIND_LABEL[step.kind]}</span>
+          {#if step.status === 'running'}
+            <span class="text-fg-3 tabular-nums">{Math.round(step.progress * 100)}%</span>
+          {/if}
+          {#if step.error}<span class="truncate text-danger-text">{step.error}</span>{/if}
+        </li>
+      {/each}
+    </ol>
+  {/if}
   {#if job.error}
     <p class="text-meta break-words text-danger-text">{job.error}</p>
   {:else if job.summary}
@@ -68,7 +81,7 @@
     <ul class="flex flex-wrap gap-2">
       {#each job.outputs as output (output.id)}
         <li>
-          <a class="btn-sm" href={outputUrl(output.id)} download>
+          <a class="btn-sm" href={output.download_url} download>
             <Icon name="download" size={14} />
             {output.name}
             <span class="text-fg-3">{formatBytes(output.size_bytes)}</span>

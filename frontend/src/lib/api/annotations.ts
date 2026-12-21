@@ -6,11 +6,13 @@ import type {
   AnnotationPatch,
   AnnotationSet,
   ImportFormat,
-  Job,
   LabelClass,
   LabelClassInput,
+  LabelImportResult,
   Layer,
   Page,
+  ReviewItem,
+  TranscriptSegment,
 } from './models';
 
 export const listAnnotations = (recordingId: string): Promise<Annotation[]> =>
@@ -51,6 +53,25 @@ export const bulkDelete = async (ids: string[]): Promise<void> => {
   await http.post('/annotations/bulk', { ids, delete: true });
 };
 
+/** Mark model labels as reviewed and right. */
+export const bulkAccept = async (ids: string[]): Promise<void> => {
+  await http.post('/annotations/bulk', { ids, accept: true });
+};
+
+/** Transcript segments with their word times. */
+export const listTranscript = (recordingId: string): Promise<TranscriptSegment[]> =>
+  allPages(
+    async (cursor) =>
+      (
+        await http.get(`/recordings/${recordingId}/transcript`, {
+          params: query({ cursor, limit: 200 }),
+        })
+      ).data
+  );
+
+export const searchLabels = async (q: string, cursor?: string): Promise<Page<ReviewItem>> =>
+  (await http.get('/annotations/search', { params: query({ q, cursor, limit: 50 }) })).data;
+
 export interface ReviewFilters {
   layer?: Layer | '';
   max_confidence?: number;
@@ -58,22 +79,24 @@ export interface ReviewFilters {
   limit?: number;
 }
 
-export const listReview = async (filters: ReviewFilters): Promise<Page<Annotation>> =>
+export const listReview = async (filters: ReviewFilters): Promise<Page<ReviewItem>> =>
   (await http.get('/review', { params: query(filters) })).data;
 
 export async function importLabels(
   recordingId: string,
   format: ImportFormat,
-  file: File
-): Promise<Job> {
+  file: File,
+  layer?: Layer
+): Promise<LabelImportResult> {
   const form = new FormData();
   form.append('file', file);
   form.append('format', format);
+  if (layer) form.append('layer', layer);
   return (await http.post(`/recordings/${recordingId}/labels/import`, form)).data;
 }
 
 export const listLabelClasses = async (): Promise<LabelClass[]> =>
-  (await http.get('/label-classes')).data.items;
+  (await http.get('/label-classes')).data;
 
 export const createLabelClass = async (body: LabelClassInput): Promise<LabelClass> =>
   (await http.post('/label-classes', body)).data;

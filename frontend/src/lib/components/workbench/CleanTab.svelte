@@ -1,6 +1,6 @@
 <!-- Clean in three steps: choose, run, compare and keep. -->
 <script lang="ts">
-  import type { CleanRequest } from '#lib/api/models.js';
+  import type { CleanSettings } from '#lib/api/models.js';
   import { clean } from '#lib/api/recordings.js';
   import { formatDate } from '#lib/format.js';
   import { isFinished } from '#lib/jobs.js';
@@ -13,7 +13,7 @@
 
   let { workbench }: { workbench: Workbench } = $props();
 
-  let options = $state<CleanRequest>({ strength: 0.7, normalize_lufs: -16 });
+  let options = $state<CleanSettings>({ strength: 0.7, normalize_lufs: -16 });
   let chosen = $state('');
   let starting = $state(false);
 

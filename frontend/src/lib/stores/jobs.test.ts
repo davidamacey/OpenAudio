@@ -17,6 +17,9 @@ const job = (status: JobStatus, progress = 0): Job => ({
   started_at: null,
   finished_at: null,
   outputs: [],
+  steps: [],
+  result: {},
+  requested_via: 'ui',
 });
 
 beforeEach(() => vi.useFakeTimers());

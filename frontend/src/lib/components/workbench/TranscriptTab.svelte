@@ -5,6 +5,7 @@
 <script lang="ts">
   import type { Annotation } from '#lib/api/models.js';
   import { analyze } from '#lib/api/recordings.js';
+  import { onMount } from 'svelte';
   import { formatTimestamp } from '#lib/format.js';
   import { isFinished } from '#lib/jobs.js';
   import { paletteColor, speakerName } from '#lib/speakers.js';
@@ -24,6 +25,13 @@
   const job = $derived(workbench.latestJob('transcription', 'analyze'));
   const running = $derived(!!job && !isFinished(job.status));
 
+  // Splits and merges made elsewhere move words between segments.
+  onMount(() => {
+    void workbench.refreshWords();
+  });
+
+  const wordsOf = (s: Annotation) => workbench.words.get(s.id) ?? [];
+
   let editing = $state('');
   let naming = $state('');
   let picked = $state<{ segment: string; from: number; to: number } | null>(null);
@@ -35,7 +43,7 @@
   };
 
   function pickWord(e: MouseEvent, segment: Annotation, index: number) {
-    const words = segment.words!;
+    const words = wordsOf(segment);
     if (e.shiftKey && picked?.segment === segment.id) {
       picked = { ...picked, to: index };
       player.region = wordRange(words, picked.from, index);
@@ -101,7 +109,7 @@
     </div>
     <ol class="space-y-3">
       {#each segments as segment (segment.id)}
-        {const words = $derived(timedWords(segment))}
+        {const words = $derived(timedWords(segment, wordsOf(segment)))}
         {const speaker = $derived(speakerOf(segment))}
         <li
           class="rounded-control border-l-2 py-1 pl-2 {segment.id === current
@@ -151,6 +159,7 @@
             <textarea
               class="input mt-1"
               rows="3"
+              maxlength="500"
               aria-label="Transcript text"
               value={segment.label ?? ''}
               onkeydown={(e) => e.key === 'Escape' && (editing = '')}

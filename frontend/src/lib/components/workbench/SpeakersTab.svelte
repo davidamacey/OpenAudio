@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { errorText } from '#lib/api/client.js';
-  import type { Identity, Speaker, SpeakerMatch } from '#lib/api/models.js';
+  import type { Identity, Matches, Speaker } from '#lib/api/models.js';
   import { allPages } from '#lib/api/paging.js';
   import {
     createIdentity,
@@ -24,7 +24,7 @@
   }: { workbench: Workbench; onanalyze: () => void; onclips: () => void } = $props();
 
   let identities = $state<Identity[]>([]);
-  let matches = $state<Record<string, SpeakerMatch[]>>({});
+  let matches = $state<Record<string, Matches>>({});
   let merging = $state<{ source: Speaker; target: Speaker } | null>(null);
 
   async function readIdentities() {
@@ -134,7 +134,7 @@
             Person across recordings
             <select
               class="select mt-1"
-              value={speaker.identity_id ?? ''}
+              value={speaker.identity?.id ?? ''}
               onchange={(e) =>
                 workbench.updateSpeaker(speaker.id, {
                   identity_id: e.currentTarget.value || null,
@@ -147,7 +147,7 @@
             </select>
           </label>
           <div class="flex flex-wrap gap-2">
-            {#if !speaker.identity_id}
+            {#if !speaker.identity}
               <button type="button" class="btn-sm" onclick={() => newPerson(speaker)}>
                 <Icon name="user-plus" size={14} /> New person
               </button>
@@ -169,25 +169,40 @@
             {/if}
           </div>
           {#if matches[speaker.id]}
-            <ul class="space-y-1">
-              {#each matches[speaker.id] as match (match.identity_id)}
+            {const found = $derived(matches[speaker.id])}
+            <ul class="space-y-1" aria-label="Matches for {speakerName(speaker)}">
+              {#each found.identities as match (match.identity.id)}
                 <li class="flex items-center gap-2 text-body">
-                  <span class="min-w-0 flex-1 truncate">{match.name}</span>
-                  <span class="chip {match.score >= 0.5 ? 'chip-success' : 'chip-warn'}">
-                    {match.score.toFixed(2)}
+                  <span class="min-w-0 flex-1 truncate">{match.identity.name}</span>
+                  <span class="chip {match.similarity >= 0.5 ? 'chip-success' : 'chip-warn'}">
+                    {match.similarity.toFixed(2)}
                   </span>
                   <button
                     type="button"
                     class="btn-sm"
                     onclick={() =>
-                      workbench.updateSpeaker(speaker.id, { identity_id: match.identity_id })}
+                      workbench.updateSpeaker(speaker.id, { identity_id: match.identity.id })}
                   >
-                    Link<span class="sr-only">: {match.name}</span>
+                    Link<span class="sr-only">: {match.identity.name}</span>
                   </button>
                 </li>
-              {:else}
-                <li class="text-meta text-fg-3">No matching person yet.</li>
               {/each}
+              {#each found.speakers as match (match.speaker.id)}
+                <li class="flex items-center gap-2 text-body">
+                  <a
+                    class="min-w-0 flex-1 truncate text-accent-text"
+                    href="/r/{match.recording.id}"
+                  >
+                    {speakerName(match.speaker)} in {match.recording.name}
+                  </a>
+                  <span class="chip {match.similarity >= 0.5 ? 'chip-success' : 'chip-warn'}">
+                    {match.similarity.toFixed(2)}
+                  </span>
+                </li>
+              {/each}
+              {#if !found.identities.length && !found.speakers.length}
+                <li class="text-meta text-fg-3">No similar voice found.</li>
+              {/if}
             </ul>
           {/if}
         </li>

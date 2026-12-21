@@ -68,7 +68,7 @@
       });
       if (mine !== request) return;
       recordings = mode === 'more' ? [...recordings, ...res.items] : res.items;
-      cursor = res.next_cursor;
+      cursor = res.next_cursor ?? null;
       selection.keep(recordings.map((r) => r.id));
       if (mode !== 'keep') announce(`${plural(recordings.length, 'recording')} shown`);
     } catch (err) {
@@ -264,10 +264,7 @@
 {:else if dialog === 'record'}
   <RecordDialog
     collectionId={collection || undefined}
-    onuploaded={(recording, job) => {
-      jobStore.track(job);
-      uploaded(recording);
-    }}
+    onuploaded={uploaded}
     onclose={() => (dialog = '')}
   />
 {:else if dialog === 'collect'}

@@ -9,11 +9,10 @@ export const wordAt = (words: Word[], t: number): number =>
   words.findIndex((w) => t >= w.start_s && t < w.end_s);
 
 /** The words to show, or none when the text was corrected and no longer matches them. */
-export function timedWords(segment: Annotation): Word[] {
-  const words = segment.words ?? [];
+export function timedWords(segment: Annotation, words: Word[] = []): Word[] {
   const plain = (s: string) => s.replace(/\s+/g, '');
   const spoken = plain(words.map((w) => w.word).join(''));
-  return segment.label === null || plain(segment.label) === spoken ? words : [];
+  return segment.label == null || plain(segment.label) === spoken ? words : [];
 }
 
 export function wordRange(words: Word[], from: number, to: number): Region {

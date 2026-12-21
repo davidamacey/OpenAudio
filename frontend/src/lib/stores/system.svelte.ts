@@ -1,9 +1,9 @@
 import { errorText } from '#lib/api/client.js';
-import type { Health, SystemInfo } from '#lib/api/models.js';
+import type { Readiness, SystemInfo } from '#lib/api/models.js';
 import { getHealth, getSystem } from '#lib/api/system.js';
 
 class SystemStore {
-  health = $state<Health | null>(null);
+  health = $state<Readiness | null>(null);
   info = $state<SystemInfo | null>(null);
   error = $state('');
 

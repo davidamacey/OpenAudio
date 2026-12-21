@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FORMATS, KINDS, layersFor } from './exports';
+import { FORMATS, KINDS, kindsFor, layersFor } from './exports';
 
 describe('export choices', () => {
   it('offers a format for every kind, and all seven label formats', () => {
@@ -13,6 +13,15 @@ describe('export choices', () => {
       'vtt',
       'textgrid',
     ]);
+  });
+
+  it('matches the server: bundles are ZIP, a voice set needs one recording', () => {
+    for (const kind of ['stems', 'speaker_clips', 'voice_dataset', 'collection'] as const) {
+      expect(FORMATS[kind].map((f) => f.value)).toEqual(['zip']);
+    }
+    expect(kindsFor(3, false).map((k) => k.value)).not.toContain('voice_dataset');
+    expect(kindsFor(1, false).map((k) => k.value)).toContain('voice_dataset');
+    expect(kindsFor(0, true).map((k) => k.value)).toEqual(['collection']);
   });
 
   it('offers only the layers a format can carry', () => {

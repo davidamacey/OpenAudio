@@ -1,7 +1,7 @@
 import { http } from './client';
-import type { Health, ModelInfo, Settings, SystemInfo } from './models';
+import type { ModelInfo, Readiness, Settings, SystemInfo } from './models';
 
-export const getHealth = async (): Promise<Health> =>
+export const getHealth = async (): Promise<Readiness> =>
   (
     await http.get('/health/ready', {
       baseURL: '',

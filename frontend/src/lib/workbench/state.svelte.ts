@@ -1,7 +1,17 @@
 /** Everything the workbench knows about one recording, shared by its panels. */
 import { ApiError, errorText } from '#lib/api/client.js';
 import { listJobs } from '#lib/api/jobs.js';
-import type { Derivation, Job, JobKind, Recording, Speaker } from '#lib/api/models.js';
+import type {
+  Derivation,
+  Job,
+  JobKind,
+  Recording,
+  Speaker,
+  SpeakerUpdate,
+  Word,
+} from '#lib/api/models.js';
+import { listTranscript } from '#lib/api/annotations.js';
+import { SvelteMap } from 'svelte/reactivity';
 import { getRecording, listVersions } from '#lib/api/recordings.js';
 import { listSpeakers, patchSpeaker } from '#lib/api/speakers.js';
 import { startJob } from '#lib/jobActions.js';
@@ -17,6 +27,8 @@ export class Workbench {
   missing = $state(false);
   versions = $state.raw<Recording[]>([]);
   speakers = $state.raw<Speaker[]>([]);
+  /** Word times of each transcript segment, by its label id. */
+  words = new SvelteMap<string, Word[]>();
   #jobs = $state.raw<Job[]>([]);
   readonly player = new Player();
   readonly editor: AnnotationEditor;
@@ -63,12 +75,21 @@ export class Workbench {
     await Promise.all([
       this.editor.load(),
       this.refreshSpeakers(),
+      this.refreshWords(),
       this.#read(async () => (this.versions = await listVersions(this.id))),
     ]);
   }
 
   refreshSpeakers(): Promise<void> {
     return this.#read(async () => (this.speakers = await listSpeakers(this.id)));
+  }
+
+  refreshWords(): Promise<void> {
+    return this.#read(async () => {
+      const segments = await listTranscript(this.id);
+      this.words.clear();
+      for (const s of segments) this.words.set(s.annotation.id, s.words);
+    });
   }
 
   refreshVersions(): Promise<void> {
@@ -83,10 +104,7 @@ export class Workbench {
   }
 
   /** A speaker is renamed in one place; lanes, list and transcript all read this copy. */
-  async updateSpeaker(
-    id: string,
-    body: { display_name?: string | null; identity_id?: string | null }
-  ): Promise<void> {
+  async updateSpeaker(id: string, body: SpeakerUpdate): Promise<void> {
     await this.#read(async () => {
       const saved = await patchSpeaker(id, body);
       this.speakers = this.speakers.map((s) => (s.id === id ? saved : s));

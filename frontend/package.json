@@ -15,12 +15,14 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "lint": "eslint . && prettier --check src e2e \"*.{js,ts,json}\" --no-error-on-unmatched-pattern --ignore-path .prettierignore",
-    "format": "prettier --write src e2e \"*.{js,ts,json}\" --no-error-on-unmatched-pattern --ignore-path .prettierignore",
-    "test": "vitest run"
+    "lint": "eslint . && prettier --check src e2e scripts \"*.{js,ts,json}\" --no-error-on-unmatched-pattern --ignore-path .prettierignore",
+    "format": "prettier --write src e2e scripts \"*.{js,ts,json}\" --no-error-on-unmatched-pattern --ignore-path .prettierignore",
+    "test": "vitest run",
+    "gen:api": "node scripts/gen-api.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@hey-api/openapi-ts": "0.99.0",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.5.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",

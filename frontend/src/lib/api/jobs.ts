@@ -1,4 +1,4 @@
-import { API_BASE, http, query } from './client';
+import { http, query } from './client';
 import type { ExportRequest, Job, JobKind, JobStatus, Page } from './models';
 
 export interface JobFilters {
@@ -22,5 +22,3 @@ export const retryJob = async (id: string): Promise<Job> =>
 
 export const createExport = async (body: ExportRequest): Promise<Job> =>
   (await http.post('/exports', body)).data;
-
-export const outputUrl = (id: string): string => `${API_BASE}/outputs/${id}/download`;

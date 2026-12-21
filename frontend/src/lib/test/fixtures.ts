@@ -12,6 +12,8 @@ export const annotation = (id: string, over: Partial<Annotation> = {}): Annotati
   label_class_id: null,
   speaker_id: null,
   confidence: null,
+  attrs: {},
+  created_at: '2026-12-20T00:00:00Z',
   ...over,
 });
 
@@ -20,7 +22,8 @@ export const speaker = (id: string, over: Partial<Speaker> = {}): Speaker => ({
   recording_id: 'r1',
   local_label: 'SPEAKER_00',
   display_name: null,
-  identity_id: null,
+  identity: null,
+  has_embedding: true,
   speech_s: 1,
   segment_count: 1,
   ...over,

@@ -3,13 +3,21 @@ import type { ExportFormat, ExportKind, Layer } from './api/models';
 export const KINDS: { value: ExportKind; label: string; hint: string }[] = [
   { value: 'labels', label: 'Labels', hint: 'Regions, speakers and transcript as text files' },
   { value: 'audio', label: 'Audio', hint: 'The whole recording or the selected range' },
-  { value: 'stems', label: 'Extracted sounds', hint: 'Stems and residuals of this recording' },
+  { value: 'stems', label: 'Extracted sounds', hint: 'Stems and residuals of the recording, ZIP' },
+  { value: 'speaker_clips', label: 'Speaker clips', hint: 'Every turn of each speaker, ZIP' },
   {
-    value: 'speaker_clips',
-    label: 'Voice clips',
-    hint: 'One WAV per speaking turn with its transcript, in a ZIP',
+    value: 'voice_dataset',
+    label: 'Voice clip set',
+    hint: 'One speaker: a WAV per turn with its transcript, ZIP',
   },
-  { value: 'collection', label: 'Everything', hint: 'Audio and all labels, in a ZIP' },
+  { value: 'collection', label: 'Whole collection', hint: 'Audio and all labels, ZIP' },
+];
+
+const zip: { value: ExportFormat; label: string }[] = [{ value: 'zip', label: 'ZIP' }];
+const audio: { value: ExportFormat; label: string }[] = [
+  { value: 'wav', label: 'WAV' },
+  { value: 'flac', label: 'FLAC' },
+  { value: 'mp3', label: 'MP3' },
 ];
 
 export const FORMATS: Record<ExportKind, { value: ExportFormat; label: string }[]> = {
@@ -22,19 +30,21 @@ export const FORMATS: Record<ExportKind, { value: ExportFormat; label: string }[
     { value: 'vtt', label: 'VTT' },
     { value: 'textgrid', label: 'TextGrid' },
   ],
-  audio: [
-    { value: 'wav', label: 'WAV' },
-    { value: 'flac', label: 'FLAC' },
-    { value: 'mp3', label: 'MP3' },
-  ],
-  stems: [
-    { value: 'wav', label: 'WAV' },
-    { value: 'flac', label: 'FLAC' },
-    { value: 'mp3', label: 'MP3' },
-  ],
-  speaker_clips: [{ value: 'zip', label: 'ZIP' }],
-  collection: [{ value: 'zip', label: 'ZIP' }],
+  audio,
+  stems: zip,
+  speaker_clips: zip,
+  voice_dataset: zip,
+  collection: zip,
 };
+
+/** The kinds that make sense for what is being exported. */
+export function kindsFor(recordings: number, collection: boolean): typeof KINDS {
+  return KINDS.filter((k) => {
+    if (k.value === 'collection') return collection;
+    if (k.value === 'voice_dataset') return recordings === 1;
+    return recordings > 0;
+  });
+}
 
 export const LAYERS: { value: Layer; label: string }[] = [
   { value: 'label', label: 'My labels' },

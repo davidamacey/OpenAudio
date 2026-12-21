@@ -5,10 +5,11 @@
 
   const failing = $derived(
     Object.entries(systemStore.health?.checks ?? {})
-      .filter(([, ok]) => !ok)
+      .filter(([, check]) => check.status !== 'ok')
       .map(([name]) => name)
   );
-  const gpu = $derived(systemStore.info?.gpu);
+  const gpus = $derived(systemStore.info?.gpus ?? []);
+  const gb = (mb: number) => (mb / 1024).toFixed(1);
   const running = $derived(jobStore.active.length);
 </script>
 
@@ -26,11 +27,11 @@
       {systemStore.info.workers.length} worker{systemStore.info.workers.length === 1 ? '' : 's'}
     </a>
   {/if}
-  {#if gpu}
-    <a href="/models" class="chip">
-      GPU {gpu.vram_used_gb.toFixed(1)} / {gpu.vram_total_gb.toFixed(0)} GB
+  {#each gpus as gpu (gpu.index)}
+    <a href="/models" class="chip" title={gpu.name}>
+      GPU {gb(gpu.memory_used_mb)} / {gb(gpu.memory_total_mb)} GB
     </a>
-  {/if}
+  {/each}
 {:else}
   <span class="chip">Checking server</span>
 {/if}

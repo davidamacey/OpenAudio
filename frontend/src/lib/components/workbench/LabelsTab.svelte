@@ -48,7 +48,7 @@
       (a) =>
         (!layer || a.layer === layer) &&
         (!unsure ||
-          (a.source === 'model' && a.confidence !== null && a.confidence < LOW_CONFIDENCE)) &&
+          (a.source === 'model' && a.confidence != null && a.confidence < LOW_CONFIDENCE)) &&
         (!search.trim() ||
           annotationText(a, speakers, classes).toLowerCase().includes(search.trim().toLowerCase()))
     )
@@ -212,7 +212,7 @@
               <span class="sr-only">{LAYER_LABEL[a.layer]}</span>
               {#if a.source === 'model'}
                 <span class="chip" title="Made by a model">
-                  Model{a.confidence === null ? '' : ` ${Math.round(a.confidence * 100)}%`}
+                  Model{a.confidence == null ? '' : ` ${Math.round(a.confidence * 100)}%`}
                 </span>
               {:else if a.source === 'model_edited'}
                 <span class="chip chip-accent">Edited</span>

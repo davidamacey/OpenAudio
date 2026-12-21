@@ -13,8 +13,11 @@
   let { workbench }: { workbench: Workbench } = $props();
 
   let mode = $state<'mute' | 'bleep'>('mute');
-  let minSilence = $state(0.8);
-  let minPause = $state(0.5);
+  let edges = $state(true);
+  let maxPause = $state(1);
+  let minPause = $state(0.6);
+  let minClip = $state(1);
+  let maxClip = $state(30);
 
   const editor = $derived(workbench.editor);
   const regions = $derived(
@@ -25,6 +28,18 @@
         .map((a) => ({ start: a.start_s, end: a.end_s })),
     ])
   );
+
+  function apply() {
+    if (!regions.length || busy(redactJob)) return;
+    const range = workbench.player.region;
+    void workbench.start(() =>
+      redact(workbench.id, {
+        annotation_ids: [...editor.checked],
+        ranges: range ? [{ start_s: range.start, end_s: range.end }] : [],
+        mode,
+      })
+    );
+  }
 
   const busy = (job: { status: Parameters<typeof isFinished>[0] } | undefined) =>
     !!job && !isFinished(job.status);
@@ -62,15 +77,7 @@
         type="button"
         class="btn btn-primary"
         aria-disabled={!regions.length || busy(redactJob)}
-        onclick={() =>
-          regions.length &&
-          !busy(redactJob) &&
-          workbench.start(() =>
-            redact(workbench.id, {
-              regions: regions.map((r) => ({ start_s: r.start, end_s: r.end })),
-              mode,
-            })
-          )}
+        onclick={apply}
       >
         <Icon name="volume-x" />
         {mode === 'mute' ? 'Mute' : 'Bleep'}
@@ -85,15 +92,19 @@
 
   <section class="space-y-2 border-t border-line pt-4" aria-label="Trim silence">
     <h3 class="text-title font-semibold">Trim silence</h3>
+    <label class="flex items-center gap-2 text-body">
+      <input type="checkbox" bind:checked={edges} />
+      Cut silence at the start and end
+    </label>
     <label class="label">
-      Remove silences longer than (seconds)
+      Shorten pauses longer than (seconds)
       <input
         class="input mt-1 w-28"
         type="number"
         min="0.1"
-        max="10"
+        max="60"
         step="0.1"
-        bind:value={minSilence}
+        bind:value={maxPause}
       />
     </label>
     <button
@@ -102,7 +113,7 @@
       aria-disabled={busy(trimJob)}
       onclick={() =>
         !busy(trimJob) &&
-        workbench.start(() => trimSilence(workbench.id, { min_silence_s: minSilence }))}
+        workbench.start(() => trimSilence(workbench.id, { edges, max_pause_s: maxPause }))}
     >
       <Icon name="scissors" /> Trim silence
     </button>
@@ -125,13 +136,44 @@
         bind:value={minPause}
       />
     </label>
+    <div class="flex flex-wrap gap-3">
+      <label class="label">
+        Shortest part (s)
+        <input
+          class="input mt-1 w-28"
+          type="number"
+          min="0.2"
+          max="600"
+          step="0.1"
+          bind:value={minClip}
+        />
+      </label>
+      <label class="label">
+        Longest part (s)
+        <input
+          class="input mt-1 w-28"
+          type="number"
+          min="1"
+          max="3600"
+          step="1"
+          bind:value={maxClip}
+        />
+      </label>
+    </div>
     <button
       type="button"
       class="btn"
-      aria-disabled={busy(splitJob)}
+      aria-disabled={busy(splitJob) || maxClip < minClip}
       onclick={() =>
         !busy(splitJob) &&
-        workbench.start(() => splitAtPauses(workbench.id, { min_pause_s: minPause }))}
+        maxClip >= minClip &&
+        workbench.start(() =>
+          splitAtPauses(workbench.id, {
+            min_pause_s: minPause,
+            min_clip_s: minClip,
+            max_clip_s: maxClip,
+          })
+        )}
     >
       <Icon name="split" /> Split into parts
     </button>

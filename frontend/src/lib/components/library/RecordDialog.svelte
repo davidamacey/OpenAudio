@@ -1,10 +1,11 @@
 <!-- Record from the microphone, listen back, and add the take to the library. -->
 <script lang="ts">
   import { errorText } from '#lib/api/client.js';
-  import type { Job, Recording } from '#lib/api/models.js';
+  import type { Recording } from '#lib/api/models.js';
   import { uploadRecording } from '#lib/api/recordings.js';
   import { formatTime } from '#lib/format.js';
   import { pickRecordingType, takeName } from '#lib/recorder.js';
+  import { jobStore } from '#lib/stores/jobs.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import Modal from '../Modal.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -15,7 +16,7 @@
     onclose,
   }: {
     collectionId?: string;
-    onuploaded: (recording: Recording, job: Job) => void;
+    onuploaded: (recording: Recording) => void;
     onclose: () => void;
   } = $props();
 
@@ -96,7 +97,8 @@
         type: take.blob.type,
       });
       const res = await uploadRecording(file, collectionId);
-      onuploaded(res.recording, res.job);
+      jobStore.track(res.job);
+      if (res.recording) onuploaded(res.recording);
       toast.success('Recording added');
       onclose();
     } catch (err) {

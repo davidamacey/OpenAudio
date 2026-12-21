@@ -20,8 +20,8 @@ describe('transcript helpers', () => {
   });
 
   it('drops word timing once the text has been corrected', () => {
-    expect(timedWords(annotation('1', { label: 'Hello there.', words }))).toHaveLength(2);
-    expect(timedWords(annotation('1', { label: 'Hello dear.', words }))).toEqual([]);
+    expect(timedWords(annotation('1', { label: 'Hello there.' }), words)).toHaveLength(2);
+    expect(timedWords(annotation('1', { label: 'Hello dear.' }), words)).toEqual([]);
   });
 
   it('covers a run of words in either direction', () => {

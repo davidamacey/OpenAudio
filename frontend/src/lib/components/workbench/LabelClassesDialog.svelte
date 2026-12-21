@@ -13,7 +13,7 @@
 
   let { onclose }: { onclose: () => void } = $props();
 
-  let draft = $state<LabelClassInput>({
+  let draft = $state<Required<LabelClassInput>>({
     name: '',
     description: null,
     color_index: 0,
@@ -22,6 +22,7 @@
   let removing = $state<LabelClass | null>(null);
 
   async function save(input: LabelClassInput, id?: string): Promise<boolean> {
+    input = { ...input, hotkey: input.hotkey?.toLowerCase() ?? null };
     const clash = hotkeyProblem(input.hotkey, labelClassStore.list, id);
     if (clash) {
       toast.error(clash);
@@ -41,7 +42,8 @@
   async function add() {
     if (!draft.name.trim()) return;
     if (await save({ ...draft, name: draft.name.trim() })) {
-      draft = { name: '', description: null, color_index: draft.color_index + 1, hotkey: null };
+      const next = (draft.color_index + 1) % 8;
+      draft = { name: '', description: null, color_index: next, hotkey: null };
     }
   }
 

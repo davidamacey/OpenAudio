@@ -3,7 +3,7 @@
   import { untrack } from 'svelte';
   import { createExport } from '#lib/api/jobs.js';
   import type { ExportFormat, ExportKind, Job, Layer, Speaker } from '#lib/api/models.js';
-  import { FORMATS, KINDS, LAYERS, layersFor } from '#lib/exports.js';
+  import { FORMATS, kindsFor, LAYERS, layersFor } from '#lib/exports.js';
   import { formatTimestamp, plural } from '#lib/format.js';
   import { startJob } from '#lib/jobActions.js';
   import { speakerName } from '#lib/speakers.js';
@@ -15,12 +15,14 @@
     recordingIds,
     region = null,
     speakers = [],
+    collectionId,
     initialKind = 'labels',
     onclose,
   }: {
     recordingIds: string[];
     region?: { start: number; end: number } | null;
     speakers?: Speaker[];
+    collectionId?: string;
     initialKind?: ExportKind;
     onclose: () => void;
   } = $props();
@@ -30,42 +32,50 @@
   let chosen = $state<ExportFormat | ''>('');
   let layers = $state<Layer[]>(LAYERS.map((l) => l.value));
   let onlyRegion = $state(untrack(() => !!region));
-  let speakerIds = $state<string[]>(untrack(() => speakers.map((s) => s.id)));
+  // Empty means every speaker.
+  let speakerId = $state('');
+  let sampleRate = $state('');
   let job = $state<Job | null>(null);
   let busy = $state(false);
 
   const single = $derived(recordingIds.length === 1);
-  const kinds = $derived(KINDS.filter((k) => k.value !== 'speaker_clips' || single));
+  const kinds = $derived(kindsFor(recordingIds.length, !!collectionId));
   const format = $derived(
     FORMATS[kind].find((f) => f.value === chosen)?.value ?? FORMATS[kind][0].value
   );
   const offered = $derived(layersFor(format));
   const usable = $derived(layers.filter((l) => offered.includes(l)));
   const rangeAllowed = $derived(single && !!region && (kind === 'audio' || kind === 'labels'));
-  const nothing = $derived(
-    (kind === 'labels' && !usable.length) ||
-      (kind === 'speaker_clips' && speakers.length > 0 && !speakerIds.length)
-  );
+  const needsSpeaker = $derived(kind === 'voice_dataset');
+  const picksSpeaker = $derived(kind === 'voice_dataset' || kind === 'speaker_clips');
+  const rate = $derived(kind === 'audio' || kind === 'voice_dataset');
+  const nothing = $derived((kind === 'labels' && !usable.length) || (needsSpeaker && !speakerId));
 
   async function run() {
     if (busy || nothing) return;
     busy = true;
     job = await startJob(() =>
       createExport({
-        recording_ids: recordingIds,
+        recording_ids: kind === 'collection' ? [] : recordingIds,
+        collection_id: kind === 'collection' ? collectionId : undefined,
         kind,
         format,
         layers: kind === 'labels' ? usable : undefined,
         start_s: rangeAllowed && onlyRegion ? region?.start : undefined,
         end_s: rangeAllowed && onlyRegion ? region?.end : undefined,
-        speaker_ids: kind === 'speaker_clips' && speakers.length ? speakerIds : undefined,
+        speaker_id: picksSpeaker && speakerId ? speakerId : undefined,
+        sample_rate: rate && sampleRate ? Number(sampleRate) : undefined,
       })
     );
     busy = false;
   }
 </script>
 
-<Modal title="Export {plural(recordingIds.length, 'recording')}" wide {onclose}>
+<Modal
+  title={recordingIds.length ? `Export ${plural(recordingIds.length, 'recording')}` : 'Export'}
+  wide
+  {onclose}
+>
   <form
     class="space-y-4"
     onsubmit={(e) => {
@@ -108,18 +118,36 @@
       </fieldset>
     {/if}
 
-    {#if kind === 'speaker_clips' && speakers.length}
-      <fieldset>
-        <legend class="label">Speakers</legend>
-        <div class="flex flex-wrap gap-x-4 gap-y-1">
-          {#each speakers as speaker (speaker.id)}
-            <label class="flex items-center gap-2 text-body">
-              <input type="checkbox" bind:group={speakerIds} value={speaker.id} />
-              {speakerName(speaker)}
-            </label>
-          {/each}
-        </div>
-      </fieldset>
+    {#if picksSpeaker}
+      {#if speakers.length}
+        <label class="label">
+          Speaker
+          <select class="select mt-1" bind:value={speakerId}>
+            <option value="">{needsSpeaker ? 'Choose a speaker' : 'Every speaker'}</option>
+            {#each speakers as speaker (speaker.id)}
+              <option value={speaker.id}>{speakerName(speaker)}</option>
+            {/each}
+          </select>
+        </label>
+      {:else if needsSpeaker}
+        <p class="text-meta text-warn-text">
+          Open the recording and analyze it to find speakers first.
+        </p>
+      {/if}
+    {/if}
+
+    {#if rate}
+      <label class="label">
+        Sample rate
+        <select class="select mt-1" bind:value={sampleRate}>
+          <option value="">As recorded</option>
+          <option value="16000">16 kHz</option>
+          <option value="22050">22.05 kHz</option>
+          <option value="24000">24 kHz</option>
+          <option value="44100">44.1 kHz</option>
+          <option value="48000">48 kHz</option>
+        </select>
+      </label>
     {/if}
 
     {#if rangeAllowed && region}

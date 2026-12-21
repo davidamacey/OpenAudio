@@ -1,16 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Speaker } from './api/models';
+import { speaker as make } from './test/fixtures';
 import { paletteColor, speakerName } from './speakers';
 
-const speaker = (local_label: string, display_name: string | null): Speaker => ({
-  id: 's',
-  recording_id: 'r',
-  local_label,
-  display_name,
-  identity_id: null,
-  speech_s: 0,
-  segment_count: 0,
-});
+const speaker = (local_label: string, display_name: string | null) =>
+  make('s', { local_label, display_name });
 
 describe('speakerName', () => {
   it('prefers the given name, else numbers from one', () => {

@@ -1,7 +1,7 @@
 <!-- Clean or analyze several recordings as one batch job with its own progress. -->
 <script lang="ts">
   import { ALL_STEPS } from '#lib/analysis.js';
-  import type { AnalysisStep, BatchOperation, CleanRequest, Job } from '#lib/api/models.js';
+  import type { AnalysisStep, BatchOperation, CleanSettings, Job } from '#lib/api/models.js';
   import { runBatch } from '#lib/api/recordings.js';
   import { plural } from '#lib/format.js';
   import { startJob } from '#lib/jobActions.js';
@@ -16,7 +16,7 @@
     onclose,
   }: { operation: BatchOperation; recordingIds: string[]; onclose: () => void } = $props();
 
-  let cleanOptions = $state<CleanRequest>({ strength: 0.7, normalize_lufs: -16 });
+  let cleanOptions = $state<CleanSettings>({ strength: 0.7, normalize_lufs: -16 });
   let steps = $state<AnalysisStep[]>([...ALL_STEPS]);
   let job = $state<Job | null>(null);
   let busy = $state(false);

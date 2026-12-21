@@ -2,7 +2,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { errorText } from '#lib/api/client.js';
-  import type { Collection, Job, Recording } from '#lib/api/models.js';
+  import type { Collection, IngestAccepted, Recording } from '#lib/api/models.js';
   import { importUrl, uploadRecording } from '#lib/api/recordings.js';
   import { formatBytes, plural } from '#lib/format.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
@@ -56,9 +56,9 @@
     void send();
   }
 
-  function finished(recording: Recording, job: Job) {
+  function finished({ recording, job }: IngestAccepted) {
     jobStore.track(job);
-    onuploaded(recording);
+    if (recording) onuploaded(recording);
   }
 
   // One file at a time: large uploads in parallel only slow each other down.
@@ -73,8 +73,8 @@
           current.progress = p;
         });
         current.state = 'done';
-        current.recordingId = res.recording.id;
-        finished(res.recording, res.job);
+        current.recordingId = res.recording?.id ?? '';
+        finished(res);
       } catch (err) {
         current.state = 'failed';
         current.error = errorText(err);
@@ -97,9 +97,8 @@
     if (!url.trim() || importing) return;
     importing = true;
     try {
-      const res = await importUrl(url.trim());
-      finished(res.recording, res.job);
-      toast.success('Import started');
+      finished(await importUrl(url.trim(), target || undefined));
+      toast.success('Import started; it appears in the library when the download ends.');
       url = '';
     } catch (err) {
       toast.error(errorText(err));
@@ -159,9 +158,11 @@
               <span class="text-meta text-fg-3">{formatBytes(item.file.size)}</span>
               {#if item.state === 'done'}
                 <span class="chip chip-success">Uploaded</span>
-                <a class="btn-sm" href="/r/{item.recordingId}">
-                  Open<span class="sr-only">: {item.file.name}</span>
-                </a>
+                {#if item.recordingId}
+                  <a class="btn-sm" href="/r/{item.recordingId}">
+                    Open<span class="sr-only">: {item.file.name}</span>
+                  </a>
+                {/if}
               {:else if item.state === 'failed'}
                 <span class="chip chip-danger">Failed</span>
                 <button type="button" class="btn-sm" onclick={() => again(item)}>
