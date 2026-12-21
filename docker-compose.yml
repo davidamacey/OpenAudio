@@ -1,259 +1,272 @@
-# OpenAudio Base Configuration
-# This file contains common configuration for all environments
+# OpenAudio base stack. Alone it is a production-like build from this checkout.
 #
-# Usage:
-#   Development:   docker compose up (auto-loads docker-compose.override.yml)
-#   Production:    docker compose -f docker-compose.yml -f docker-compose.prod.yml up
-#   Offline:       docker compose -f docker-compose.yml -f docker-compose.offline.yml up
+#   Development:  docker-compose.yml:docker-compose.override.yml   (COMPOSE_FILE in .env)
+#   Docker Hub:   docker-compose.yml:docker-compose.prod.yml
+#   Open WebUI:   append :docker-compose.openwebui.yml to either of them
 #
-# All environment variables are loaded from .env via env_file.
-# See .env.example for the full list of variables and their defaults.
+# Model weights come from MODEL_STORE_DIR, mounted read-only; scripts/download-models.sh fills it.
+# Only the variables listed in .env.example are read from .env; each container gets just what it uses.
+
+name: openaudio
+
+x-env: &env
+  POSTGRES_HOST: postgres
+  POSTGRES_DB: ${POSTGRES_DB:-openaudio}
+  POSTGRES_USER: ${POSTGRES_USER:-openaudio}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./setup-openaudio.sh}
+  REDIS_HOST: redis
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?run ./setup-openaudio.sh}
+  API_TOKEN: ${API_TOKEN:-}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${FRONTEND_PORT:-5473}}
+  CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:${FRONTEND_PORT:-5473},http://localhost:5173}
+  MEDIA_DIR: /data/media
+  SCRATCH_DIR: /data/scratch
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-2048}
+  MAX_AUDIO_SECONDS: ${MAX_AUDIO_SECONDS:-14400}
+  TOOL_MAX_WAIT_S: ${TOOL_MAX_WAIT_S:-120}
+  JOB_MAX_DELIVERIES: ${JOB_MAX_DELIVERIES:-2}
+  GPU_MEMORY_LIMIT_GB: ${GPU_MEMORY_LIMIT_GB:-}
+  MODEL_IDLE_TIMEOUT: ${MODEL_IDLE_TIMEOUT:-300}
+  # The model store layout (models/manifest.yaml). Runtime containers never download.
+  HF_HOME: /models
+  HF_HUB_CACHE: /models/hub
+  HF_HUB_OFFLINE: "1"
+  TRANSFORMERS_OFFLINE: "1"
+  EMOTION2VEC_DIR: /models/emotion2vec_plus_large
+  IMAGEBIND_CKPT: /models/imagebind/imagebind_huge.pth
+  DPDFNET_DIR: /models/dpdfnet
+  # The name the dpdfnet library itself reads.
+  DPDFNET_MODEL_DIR: /models/dpdfnet
+  SILERO_VAD_PATH: /models/silero/silero_vad.onnx
+
+x-service: &service
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            capabilities: [gpu]
+            device_ids: ["${GPU_DEVICE_ID:-0}"]
+
+x-volumes: &volumes
+  - media:/data
+  - ${MODEL_STORE_DIR:-./model_store}:/models:ro
+
+# Containers of the API image. `backend` builds it; the others never pull, so they run that same build.
+x-app: &app
+  <<: *service
+  image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
+  environment: *env
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
 
 services:
   postgres:
+    <<: *service
     container_name: openaudio-postgres
-    image: pgvector/pgvector:pg17
-    restart: always
-    env_file: .env
+    image: davidamacey/openaudio-postgres:${IMAGE_TAG:-latest}
+    build:
+      context: ./docker/postgres
+    command: postgres -c shared_preload_libraries=vchord,pg_stat_statements
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-openaudio}
+      POSTGRES_USER: ${POSTGRES_USER:-openaudio}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./setup-openaudio.sh}
+    shm_size: 256mb
     volumes:
-      - postgres_data:/var/lib/postgresql/data/
+      # PostgreSQL 18 images keep the data directory in a version folder under this path.
+      - pg18_data:/var/lib/postgresql
     ports:
-      - "${POSTGRES_PUBLISHED_PORT:-5476}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5476}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      # TCP, so the temporary socket-only server of the first initialisation does not count as ready.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
-      retries: 5
-
-  minio:
-    container_name: openaudio-minio
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
-    restart: always
-    env_file: .env
-    volumes:
-      - minio_data:/data
-    ports:
-      - "${MINIO_PUBLISHED_PORT:-5478}:9000"
-      - "${MINIO_CONSOLE_PORT:-5479}:9001"
-    command: server /data --console-address ":9001"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 5s
-      timeout: 10s
-      retries: 5
+      retries: 12
 
   redis:
+    <<: *service
     container_name: openaudio-redis
-    image: redis:8.2.2-alpine3.22
-    restart: always
-    env_file: .env
-    ports:
-      - "${REDIS_PUBLISHED_PORT:-5477}:6379"
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    # The command is a shell, so the image entrypoint does not drop privileges itself.
+    user: redis
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run ./setup-openaudio.sh}
+      # redis-cli reads this, so the password is never on a command line.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?run ./setup-openaudio.sh}
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 &&
+        printf 'requirepass "%s"\nappendonly yes\ndir /data\n' "$$REDIS_PASSWORD" > /tmp/redis.conf &&
+        exec redis-server /tmp/redis.conf
     volumes:
       - redis_data:/data
-    command: >
-      sh -c "if [ -n \"$REDIS_PASSWORD\" ]; then
-        redis-server --requirepass \"$REDIS_PASSWORD\";
-      else
-        redis-server;
-      fi"
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-5477}:6379"
     healthcheck:
-      test: >
-        sh -c "if [ -n \"$REDIS_PASSWORD\" ]; then
-          redis-cli -a \"$REDIS_PASSWORD\" ping;
-        else
-          redis-cli ping;
-        fi"
+      # redis-cli exits 0 on an authentication error, so check the reply.
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 5s
-      timeout: 30s
-      retries: 50
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    <<: *app
+    container_name: openaudio-migrate
+    pull_policy: never
+    restart: "no"
+    command: alembic upgrade head
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   backend:
+    <<: *app
     container_name: openaudio-backend
-    restart: always
-    env_file: .env
-    environment:
-      UPLOAD_DIR: /app/data/uploads
-      OUTPUT_DIR: /app/data/outputs
-      TEMP_DIR: /app/data/temp
-    volumes:
-      - openaudio_data:/app/data
+    build:
+      context: ./backend
+      target: prod
+    volumes: *volumes
     ports:
-      - "${BACKEND_PORT:-5474}:8080"
+      - "${API_BIND_ADDRESS:-0.0.0.0}:${BACKEND_PORT:-5474}:8080"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 30s
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      minio:
-        condition: service_healthy
-
-  celery-torch-worker:
-    container_name: openaudio-celery-torch-worker
-    restart: always
-    env_file: .env
-    command: celery -A app.core.celery worker --loglevel=info -Q gpu --concurrency=1 --pool=solo
-    environment:
-      UPLOAD_DIR: /app/data/uploads
-      OUTPUT_DIR: /app/data/outputs
-      TEMP_DIR: /app/data/temp
-    volumes:
-      - openaudio_data:/app/data
-      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
-      - ${MODEL_CACHE_DIR:-./models}/beats:/home/openaudio/.cache/beats
-      - ${MODEL_CACHE_DIR:-./models}/modelscope:/home/openaudio/.cache/modelscope
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d celery@$$HOSTNAME"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
-    depends_on:
-      - postgres
-      - redis
-      - minio
-
-  celery-sam-worker:
-    container_name: openaudio-celery-sam-worker
-    restart: always
-    env_file: .env
-    command: celery -A app.core.celery worker --loglevel=info -Q sam --concurrency=1 --pool=solo
-    environment:
-      UPLOAD_DIR: /app/data/uploads
-      OUTPUT_DIR: /app/data/outputs
-      TEMP_DIR: /app/data/temp
-    volumes:
-      - openaudio_data:/app/data
-      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d celery@$$HOSTNAME"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
-    depends_on:
-      - postgres
-      - redis
-      - minio
-
-  celery-enhance-worker:
-    container_name: openaudio-celery-enhance-worker
-    restart: always
-    env_file: .env
-    command: celery -A app.core.celery worker --loglevel=info -Q enhance --concurrency=4 --max-tasks-per-child=50
-    environment:
-      UPLOAD_DIR: /app/data/uploads
-      OUTPUT_DIR: /app/data/outputs
-      TEMP_DIR: /app/data/temp
-    volumes:
-      - openaudio_data:/app/data
-      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
-      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d celery@$$HOSTNAME"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
-    depends_on:
-      - postgres
-      - redis
-      - minio
 
   celery-cpu-worker:
+    <<: *app
     container_name: openaudio-celery-cpu-worker
-    restart: always
-    env_file: .env
-    command: celery -A app.core.celery worker --loglevel=info -Q cpu,utility,export,download,nlp --concurrency=8 --max-tasks-per-child=20
-    environment:
-      UPLOAD_DIR: /app/data/uploads
-      OUTPUT_DIR: /app/data/outputs
-      TEMP_DIR: /app/data/temp
-    volumes:
-      - openaudio_data:/app/data
-      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
-      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
+    pull_policy: never
+    command: >
+      celery -A app.core.celery worker --loglevel=info -Q cpu
+      --concurrency=${CPU_WORKER_CONCURRENCY:-4} --max-tasks-per-child=20 --hostname cpu@%h
+    volumes: *volumes
     healthcheck:
-      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d celery@$$HOSTNAME"]
+      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d cpu@$$HOSTNAME"]
       interval: 30s
-      timeout: 10s
+      timeout: 15s
       retries: 3
       start_period: 40s
-    depends_on:
-      - postgres
-      - redis
-      - minio
+
+  celery-gpu-worker:
+    <<: [*app, *gpu]
+    container_name: openaudio-celery-gpu-worker
+    image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.gpu
+      target: prod
+    command: >
+      celery -A app.core.celery worker --loglevel=info -Q gpu
+      --pool=solo --concurrency=1 --prefetch-multiplier=1 --hostname gpu@%h
+    environment:
+      <<: *env
+      # video: the CUDA build of torchcodec links the driver's libnvcuvid.
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+    shm_size: 2gb
+    volumes: *volumes
+    healthcheck:
+      # A solo-pool worker cannot answer a ping while it runs a model, so allow long silences.
+      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d gpu@$$HOSTNAME"]
+      interval: 60s
+      timeout: 15s
+      retries: 30
+      start_period: 60s
 
   celery-beat:
+    <<: *app
     container_name: openaudio-celery-beat
-    restart: always
-    env_file: .env
-    command: celery -A app.core.celery beat --loglevel=info
-    environment:
-      TEMP_DIR: /app/data/temp
+    pull_policy: never
+    command: celery -A app.core.celery beat --loglevel=info --schedule=/data/scratch/celerybeat-schedule
     volumes:
-      - openaudio_data:/app/data
+      - media:/data
     healthcheck:
-      test: ["CMD-SHELL", "python3 -c 'import glob; exit(0 if glob.glob(\"/app/data/temp/celerybeat-schedule*\") else 1)'"]
+      # Beat writes its schedule file at least every few minutes while its scheduler loop runs.
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import glob, os, sys, time;
+          files = glob.glob('/data/scratch/celerybeat-schedule*');
+          sys.exit(0 if files and time.time() - max(map(os.path.getmtime, files)) < 600 else 1)
       interval: 60s
       timeout: 10s
       retries: 3
-      start_period: 60s
-    depends_on:
-      - postgres
-      - redis
-
-  frontend:
-    container_name: openaudio-frontend
-    restart: always
-    env_file: .env
-    # Note: ports, healthcheck, and NODE_ENV defined in override files (dev vs prod)
-    depends_on:
-      backend:
-        condition: service_healthy
+      start_period: 240s
 
   flower:
+    <<: *app
     container_name: openaudio-flower
-    restart: always
-    env_file: .env
-    command: >
-      python3 -m celery -A app.core.celery flower
-      --port=5555
-      --url_prefix=${VITE_FLOWER_URL_PREFIX:-flower}
-      --persistent=True
-      --db=/app/flower-db/flower.db
+    pull_policy: never
+    command: celery -A app.core.celery flower --port=5555
+    # No login: loopback only.
     ports:
-      - "${FLOWER_PORT:-5475}:5555"
-    environment:
-      # CELERY_BROKER_URL requires dynamic construction from REDIS_PASSWORD
-      CELERY_BROKER_URL: "redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}${REDIS_HOST:-redis}:${REDIS_PORT:-6379}/0"
+      - "127.0.0.1:${FLOWER_PORT:-5475}:5555"
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:5555/flower/"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:5555/healthcheck"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 30s
+
+  frontend:
+    <<: *service
+    container_name: openaudio-frontend
+    image: davidamacey/openaudio-frontend:${IMAGE_TAG:-latest}
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    environment:
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-2048}
+    ports:
+      - "${API_BIND_ADDRESS:-0.0.0.0}:${FRONTEND_PORT:-5473}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     depends_on:
-      - redis
-      - celery-torch-worker
+      backend:
+        condition: service_healthy
+
+  # The only writer to the model store, run on demand by scripts/download-models.sh. It uses the GPU image for
+  # its Python packages but gets no GPU. HF_TOKEN is passed here and nowhere else.
+  model-downloader:
+    <<: *service
+    image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
+    pull_policy: never
+    profiles: [tools]
+    restart: "no"
+    entrypoint: ["python", "/scripts/model_store.py", "--manifest", "/manifest/manifest.yaml", "--store", "/store"]
+    command: []
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HOME: /tmp/hf
     volumes:
-      - flower_data:/app/flower-db
+      - ${MODEL_STORE_DIR:-./model_store}:/store
+      - ./scripts:/scripts:ro
+      - ./models:/manifest:ro
 
 volumes:
-  postgres_data:
-  minio_data:
+  pg18_data:
+    name: openaudio_pg18_data
+  media:
+    name: openaudio_media
   redis_data:
-  flower_data:
-  openaudio_data:
-
-networks:
-  default:
-    driver: bridge
+    name: openaudio_redis8_data
