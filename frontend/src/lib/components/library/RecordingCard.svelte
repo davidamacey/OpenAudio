@@ -3,6 +3,7 @@
   import { audioUrl } from '#lib/api/recordings.js';
   import { formatBytes, formatDate, formatTime } from '#lib/format.js';
   import { DERIVATION_LABEL, formatLine } from '#lib/recordings.js';
+  import CardPlayer from './CardPlayer.svelte';
 
   let {
     recording,
@@ -43,13 +44,7 @@
     <span>{formatDate(recording.created_at)}</span>
   </div>
   {#if recording.status === 'ready'}
-    <audio
-      aria-label="Audio: {recording.name}"
-      controls
-      preload="metadata"
-      src={audioUrl(recording.id)}
-      class="w-full"
-    ></audio>
+    <CardPlayer src={audioUrl(recording.id)} label={recording.name} />
   {:else if recording.error}
     <p class="line-clamp-2 text-meta text-danger-text">{recording.error}</p>
   {/if}

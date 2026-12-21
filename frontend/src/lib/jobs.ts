@@ -43,3 +43,10 @@ export const KIND_LABEL: Record<JobKind, string> = {
   batch: 'Batch',
   pipeline: 'Chat tool request',
 };
+
+/** A chat tool's job says which operation it asked for. */
+export function jobTitle(job: { kind: JobKind; params: Record<string, unknown> }): string {
+  const operation = job.kind === 'pipeline' ? job.params.operation : undefined;
+  if (typeof operation !== 'string') return KIND_LABEL[job.kind];
+  return `Chat request: ${operation}`;
+}

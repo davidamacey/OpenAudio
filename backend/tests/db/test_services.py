@@ -11,13 +11,14 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from sqlalchemy import Engine, delete
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import Conflict, Invalid
 from app.db.enums import Layer, ModelTask, RequestedVia, Source
-from app.db.models import Annotation, ModelVersion, Recording
+from app.db.models import Annotation, ModelVersion, Recording, Speaker, TranscriptWord
+from app.ml.runtime import Diarization, Turn
 from app.repositories import analysis as analysis_repo
 from app.schemas.annotations import AnnotationCreate, AnnotationUpdate, BulkRequest, BulkSet
 from app.schemas.collections import CollectionCreate
@@ -25,6 +26,7 @@ from app.schemas.recordings import IngestAccepted
 from app.schemas.speakers import IdentityCreate, SpeakerMerge
 from app.services import collections, identities, ingest, labels, recordings, speakers
 from app.storage.local import LocalStorage
+from app.workers.handlers.analysis import write_diarization
 from tests.db import factories
 
 pytestmark = pytest.mark.db
@@ -214,3 +216,44 @@ def test_two_runs_finishing_together_leave_one_current(engine: Engine) -> None:
             cleanup.execute(delete(Recording).where(Recording.id == rec_id))
             cleanup.execute(delete(ModelVersion).where(ModelVersion.model_key.startswith(key)))
             cleanup.commit()
+
+
+def test_a_new_speaker_pass_moves_the_transcript_to_its_speakers(db: Session) -> None:
+    rec = factories.recording(db)
+    # A speaker nothing points at any more, left behind by a pass before the previous one.
+    stale_run = factories.run(db, rec, ModelTask.diarization)
+    factories.speaker(db, rec, stale_run, "SPEAKER_00", factories.unit(2))
+    old_run = factories.run(db, rec, ModelTask.diarization)
+    old = factories.speaker(db, rec, old_run, "SPEAKER_00", factories.unit(0))
+    analysis_repo.make_current(db, old_run.id)
+    text_run = factories.run(db, rec, ModelTask.transcription)
+    line = factories.annotation(
+        db,
+        rec,
+        1.0,
+        2.0,
+        layer=Layer.transcript,
+        source=Source.model,
+        run_id=text_run.id,
+        speaker_id=old.id,
+    )
+    word = TranscriptWord(
+        annotation_id=line.id, idx=0, start_s=1.0, end_s=2.0, word="hello", speaker_id=old.id
+    )
+    db.add(word)
+    analysis_repo.make_current(db, text_run.id)
+
+    new_run = factories.run(db, rec, ModelTask.diarization)
+    result = Diarization(
+        turns=[Turn(0.0, 3.0, "SPEAKER_00")],
+        overlaps=[],
+        embeddings={"SPEAKER_00": factories.unit(1)},
+    )
+    write_diarization(db, rec.id, new_run.id, result)
+    analysis_repo.make_current(db, new_run.id)
+    db.expire_all()
+
+    speakers = list(db.scalars(select(Speaker).where(Speaker.recording_id == rec.id)))
+    assert [s.run_id for s in speakers] == [new_run.id]
+    assert db.get_one(Annotation, line.id).speaker_id == speakers[0].id
+    assert db.get_one(TranscriptWord, word.id).speaker_id == speakers[0].id

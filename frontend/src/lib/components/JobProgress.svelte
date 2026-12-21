@@ -3,7 +3,7 @@
   import type { Job } from '#lib/api/models.js';
   import { formatBytes } from '#lib/format.js';
   import { cancel, retry } from '#lib/jobActions.js';
-  import { canCancel, canRetry, isFinished, KIND_LABEL, STATUS_LOOK } from '#lib/jobs.js';
+  import { canCancel, canRetry, isFinished, jobTitle, KIND_LABEL, STATUS_LOOK } from '#lib/jobs.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
   import Icon from './ui/Icon.svelte';
 
@@ -21,7 +21,7 @@
 
   // The store has the newest state of a watched job.
   const job = $derived(jobStore.get(given.id) ?? given);
-  const name = $derived(title ?? KIND_LABEL[job.kind]);
+  const name = $derived(title ?? jobTitle(job));
   const percent = $derived(Math.round(job.progress * 100));
 
   async function again() {
