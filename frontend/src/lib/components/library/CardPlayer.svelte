@@ -7,11 +7,13 @@
   import { formatTime } from '#lib/format.js';
   import Icon from '../ui/Icon.svelte';
 
-  let { src, label }: { src: string; label: string } = $props();
+  let { src, label, seconds = 0 }: { src: string; label: string; seconds?: number } = $props();
 
   let paused = $state(true);
   let time = $state(0);
   let duration = $state(0);
+  // The server's length until the browser has its own.
+  const length = $derived(Number.isFinite(duration) && duration > 0 ? duration : seconds);
 </script>
 
 <div class="flex items-center gap-2">
@@ -35,12 +37,13 @@
     type="range"
     class="range min-w-0 flex-1"
     min="0"
-    max={duration || 0}
+    max={length}
     step="0.01"
+    defaultValue={0}
     bind:value={time}
     {@attach rangeFill(time)}
     aria-label="Position in {label}"
-    aria-valuetext="{formatTime(time)} of {formatTime(duration || 0)}"
+    aria-valuetext="{formatTime(time)} of {formatTime(length)}"
   />
   <span class="text-meta text-fg-3 tabular-nums">{formatTime(time)}</span>
 </div>

@@ -44,7 +44,11 @@
     <span>{formatDate(recording.created_at)}</span>
   </div>
   {#if recording.status === 'ready'}
-    <CardPlayer src={audioUrl(recording.id)} label={recording.name} />
+    <CardPlayer
+      src={audioUrl(recording.id)}
+      label={recording.name}
+      seconds={recording.duration_s ?? 0}
+    />
   {:else if recording.error}
     <p class="line-clamp-2 text-meta text-danger-text">{recording.error}</p>
   {/if}
