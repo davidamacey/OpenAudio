@@ -1,4 +1,4 @@
-import type { Job, JobKind, JobStatus } from './api/models';
+import type { JobKind, JobStatus } from './api/models';
 
 const DONE: JobStatus[] = ['succeeded', 'failed', 'cancelled', 'skipped'];
 

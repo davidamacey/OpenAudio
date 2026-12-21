@@ -2,7 +2,7 @@
  * The one place jobs are polled. It reads only unfinished jobs, waits longer while nothing
  * moves, and stops when there is nothing left to watch.
  */
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { ApiError } from '#lib/api/client.js';
 import { getJob } from '#lib/api/jobs.js';
 import type { Job } from '#lib/api/models.js';
@@ -13,8 +13,8 @@ export const MAX_DELAY_MS = 5000;
 
 export class JobStore {
   jobs = new SvelteMap<string, Job>();
-  #listeners = new Set<(job: Job) => void>();
-  #finished = new Set<string>();
+  #listeners = new SvelteSet<(job: Job) => void>();
+  #finished = new SvelteSet<string>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #delay = MIN_DELAY_MS;
 
