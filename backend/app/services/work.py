@@ -8,11 +8,13 @@ from uuid import UUID
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import Conflict, Invalid, NotFound
 from app.db.enums import JobKind, RecordingStatus, RequestedVia
 from app.db.models import Job, Recording
 from app.jobs import flow
 from app.jobs.params import STEP_KINDS, AnalyzeParams, BatchParams, StepParams, ordered_steps
+from app.ml import catalog
 from app.repositories import recordings as rec_repo
 from app.schemas.jobs import Job as JobOut
 from app.schemas.recordings import (
@@ -48,8 +50,10 @@ def build_analyze_chain(
     parent: Job | None = None,
 ) -> Job:
     """A parent `analyze` job and one child per step, in dependency order (diarization before the
-    steps that read its turns). Nothing is sent until `flow.start_children` and a commit."""
-    ordered = ordered_steps(steps)
+    steps that read its turns). Nothing is sent until `flow.start_children` and a commit.
+    Transcription with no language given is preceded by language identification when its model is
+    in the store, so each stretch goes to the transcriber that knows its language."""
+    ordered = ordered_steps(steps, detect_language=options.language is None and _can_detect())
     chain = flow.create(
         db,
         JobKind.analyze,
@@ -67,6 +71,22 @@ def build_analyze_chain(
             recording_id=recording_id,
             parent=chain,
         )
+    return chain
+
+
+def _can_detect() -> bool:
+    settings = get_settings()
+    return settings.transcription_provider == "local" and catalog.BY_KEY[
+        catalog.LANGUAGE_KEY
+    ].present(settings)
+
+
+def queue_steps(
+    db: Session, recording_id: int, steps: Sequence[AnalysisStep], *, via: RequestedVia
+) -> Job:
+    """Queue analysis steps with default options (follow-ups such as fingerprint and quality)."""
+    chain = build_analyze_chain(db, recording_id, steps, AnalyzeOptions(), via=via)
+    flow.start_children(db, chain)
     return chain
 
 

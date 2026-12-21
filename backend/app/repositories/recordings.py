@@ -220,3 +220,16 @@ def collection_ids_of(db: Session, recording_id: int) -> list[int]:
             )
         )
     )
+
+
+def ready_page(
+    db: Session, *, after_id: int, limit: int, originals_only: bool = False
+) -> list[Recording]:
+    """Ready recordings in id order (backfills walk them in pages); primary key and
+    ix_recordings_status."""
+    stmt = select(Recording).where(
+        Recording.status == RecordingStatus.ready, Recording.id > after_id
+    )
+    if originals_only:
+        stmt = stmt.where(Recording.parent_id.is_(None))
+    return list(db.scalars(stmt.order_by(Recording.id).limit(limit)))

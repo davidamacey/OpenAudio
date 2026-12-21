@@ -5,12 +5,21 @@ from app.db.models.jobs import Job, JobOutput, Setting
 from app.db.models.labels import Annotation, LabelClass, TranscriptWord
 from app.db.models.media import Collection, CollectionRecording, Recording
 from app.db.models.speakers import EMBEDDING_DIM, Identity, Speaker
+from app.db.models.understanding import (
+    AUDIO_EMBEDDING_DIM,
+    AudioWindow,
+    QualityScore,
+    RecordingMatch,
+    RecordingQuestion,
+)
 
 __all__ = [
+    "AUDIO_EMBEDDING_DIM",
     "EMBEDDING_DIM",
     "AnalysisRun",
     "Annotation",
     "AudioFeatures",
+    "AudioWindow",
     "Collection",
     "CollectionRecording",
     "Identity",
@@ -18,7 +27,10 @@ __all__ = [
     "JobOutput",
     "LabelClass",
     "ModelVersion",
+    "QualityScore",
     "Recording",
+    "RecordingMatch",
+    "RecordingQuestion",
     "Setting",
     "Speaker",
     "TranscriptWord",

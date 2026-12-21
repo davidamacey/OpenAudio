@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    REAL,
     BigInteger,
     Boolean,
+    CheckConstraint,
     Double,
     ForeignKey,
     Index,
@@ -15,6 +19,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin
@@ -64,8 +69,14 @@ class Speaker(IdMixin, PublicIdMixin, TimestampMixin, Base):
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
     speech_s: Mapped[float] = mapped_column(Double, server_default=text("0"))
     segment_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    voice_stats: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    synthetic_score: Mapped[float | None] = mapped_column(REAL)
 
     __table_args__ = (
+        CheckConstraint(
+            "synthetic_score IS NULL OR (synthetic_score >= 0 AND synthetic_score <= 1)",
+            name="synthetic_score_range",
+        ),
         # Speakers of a recording in label order; also the per-run uniqueness.
         UniqueConstraint("recording_id", "run_id", "local_label"),
         Index("ix_speakers_run_id", "run_id"),

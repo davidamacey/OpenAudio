@@ -183,3 +183,10 @@ def test_key_estimate_finds_c_major_from_its_profile() -> None:
     chroma = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
     assert estimate_key(chroma) == "C major"
     assert estimate_key(np.roll(chroma, 2)) == "D major"
+
+
+def test_overlapping_turns_merge_into_one_stretch() -> None:
+    from app.analysis.logic import merged_spans
+
+    turns = [(5.0, 9.0, 2), (0.0, 6.0, 1), (12.0, 13.0, 1)]
+    assert merged_spans(turns) == [(0.0, 9.0), (12.0, 13.0)]

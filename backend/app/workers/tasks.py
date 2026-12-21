@@ -10,7 +10,7 @@ import importlib
 from datetime import timedelta
 from typing import Any
 
-from app.core.celery import TASK_TIME_LIMIT_S, celery_app, task_name
+from app.core.celery import EMBED_TEXT_TASK, TASK_TIME_LIMIT_S, celery_app, task_name
 from app.db.enums import JobKind
 from app.db.session import session_scope
 from app.jobs import flow
@@ -25,7 +25,7 @@ HANDLERS: dict[JobKind, str] = {
     JobKind.diarization: "analysis:run_diarization",
     JobKind.events: "analysis:run_events",
     JobKind.emotion: "analysis:run_emotion",
-    JobKind.transcription: "analysis:run_transcription",
+    JobKind.transcription: "language:run_transcription",
     JobKind.features: "analysis:run_features",
     JobKind.enhance: "editing:run_clean",
     JobKind.separation: "editing:run_separate",
@@ -35,6 +35,16 @@ HANDLERS: dict[JobKind, str] = {
     JobKind.export: "exporting:run_export",
     JobKind.cluster: "collections:run_cluster",
     JobKind.align: "collections:run_align",
+    JobKind.language: "language:run_language",
+    JobKind.quality: "measures:run_quality",
+    JobKind.voice: "measures:run_voice",
+    JobKind.synthetic: "measures:run_synthetic",
+    JobKind.embed: "search:run_embed",
+    JobKind.fingerprint: "fingerprints:run_fingerprint",
+    JobKind.find_clip: "fingerprints:run_find_clip",
+    JobKind.caption: "asking:run_caption",
+    JobKind.ask_audio: "asking:run_ask",
+    JobKind.ask_text: "asking:run_ask",
 }
 RUNNABLE = frozenset(JobKind) - PARENT_KINDS
 assert set(HANDLERS) == RUNNABLE, "every runnable job kind needs a handler"
@@ -58,6 +68,14 @@ def _make_task(kind: JobKind) -> Any:
 
 
 TASKS: dict[JobKind, Any] = {kind: _make_task(kind) for kind in sorted(RUNNABLE)}
+
+
+# The one task with a result (the API waits for it); it never retries, the API answers 503 instead.
+@celery_app.task(name=EMBED_TEXT_TASK, ignore_result=False, acks_late=False, time_limit=60)
+def embed_text(text: str) -> list[float]:
+    from app.workers.handlers.search import embed_text as embed
+
+    return embed(text)
 
 
 @celery_app.task(name="openaudio.reap_stale_jobs")

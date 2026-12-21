@@ -21,6 +21,13 @@ OperationId = Literal[
     "split",
     "redact",
     "export",
+    "describe",
+    "ask",
+    "quality",
+    "languages",
+    "synthetic",
+    "voice",
+    "find",
 ]
 ToolStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 OutputKindName = Literal["audio", "labels", "archive", "report"]

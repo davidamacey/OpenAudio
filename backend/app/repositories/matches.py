@@ -1,0 +1,89 @@
+"""SQL for recording matches (shared audio found by fingerprints) and the fingerprint index lock."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import delete, func, insert, or_, select, text, update
+from sqlalchemy.orm import Session
+
+from app.db.enums import MatchKind, RecordingStatus
+from app.db.models import Recording, RecordingMatch
+
+# pg_advisory_xact_lock key for writes to the Olaf index (one writer at a time).
+FINGERPRINT_LOCK = 0x6F6C6166  # "olaf"
+
+
+def lock_index(db: Session) -> None:
+    """Hold the index write lock until this transaction ends."""
+    db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": FINGERPRINT_LOCK})
+
+
+def replace_for(
+    db: Session, recording_id: int, run_id: int, rows: Sequence[dict[str, Any]]
+) -> None:
+    """Every match of the recording, both directions, replaced by this run's. Deletes use
+    ix_recording_matches_recording_id_kind and ix_recording_matches_other_recording_id."""
+    db.execute(
+        delete(RecordingMatch).where(
+            or_(
+                RecordingMatch.recording_id == recording_id,
+                RecordingMatch.other_recording_id == recording_id,
+            )
+        )
+    )
+    if rows:
+        db.execute(insert(RecordingMatch), [{**r, "run_id": run_id} for r in rows])
+    db.execute(
+        update(Recording)
+        .where(Recording.id == recording_id)
+        .values(fingerprinted_at=datetime.now(UTC))
+    )
+
+
+def of_recording(db: Session, recording_id: int) -> list[RecordingMatch]:
+    """ix_recording_matches_recording_id_kind; duplicates first, then by score."""
+    return list(
+        db.scalars(
+            select(RecordingMatch)
+            .where(RecordingMatch.recording_id == recording_id)
+            .order_by(RecordingMatch.kind, RecordingMatch.score.desc(), RecordingMatch.id)
+        )
+    )
+
+
+def duplicate_counts(db: Session, recording_ids: Sequence[int]) -> dict[int, int]:
+    """ix_recording_matches_recording_id_kind; one query for a page."""
+    if not recording_ids:
+        return {}
+    rows = db.execute(
+        select(RecordingMatch.recording_id, func.count())
+        .where(
+            RecordingMatch.recording_id.in_(recording_ids),
+            RecordingMatch.kind == MatchKind.duplicate,
+        )
+        .group_by(RecordingMatch.recording_id)
+    )
+    return {int(r): int(n) for r, n in rows}
+
+
+def indexed_originals(db: Session, public_ids: Sequence[str]) -> dict[str, tuple[int, float]]:
+    """Ready recordings among the ids Olaf returned: public id -> (id, duration). Ids of deleted
+    recordings (still in the index until a rebuild) are not found and so dropped."""
+    wanted: list[UUID] = []
+    for p in set(public_ids):
+        try:
+            wanted.append(UUID(p))
+        except ValueError:
+            continue
+    if not wanted:
+        return {}
+    rows = db.execute(
+        select(Recording.public_id, Recording.id, Recording.duration_s).where(
+            Recording.public_id.in_(wanted), Recording.status == RecordingStatus.ready
+        )
+    )
+    return {str(p): (int(i), float(d or 0.0)) for p, i, d in rows}

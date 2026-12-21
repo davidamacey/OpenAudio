@@ -19,8 +19,10 @@ from app.db.models import (
     AnalysisRun,
     Annotation,
     AudioFeatures,
+    AudioWindow,
     ModelVersion,
     Recording,
+    RecordingMatch,
     Speaker,
     TranscriptWord,
 )
@@ -101,6 +103,9 @@ def make_current(db: Session, run_id: int) -> None:
                 Annotation.run_id == previous.id, Annotation.source == Source.model
             )
         )
+        # ix_audio_windows_run_id, ix_recording_matches_run_id
+        db.execute(delete(AudioWindow).where(AudioWindow.run_id == previous.id))
+        db.execute(delete(RecordingMatch).where(RecordingMatch.run_id == previous.id))
     if run.kind == ModelTask.diarization:
         # Speakers of any earlier pass that no kept annotation or word still points at.
         db.execute(
@@ -182,3 +187,27 @@ def upsert_features(db: Session, recording_id: int, run_id: int, values: dict[st
 
 def speakers_of_run(db: Session, run_id: int) -> list[Speaker]:
     return list(db.scalars(select(Speaker).where(Speaker.run_id == run_id)))
+
+
+def layer_rows(
+    db: Session, recording_id: int, layers: Sequence[Layer]
+) -> list[tuple[Layer, float, float, str | None, float | None, int | None, dict[str, Any]]]:
+    """(layer, start, end, label, confidence, speaker id, attrs) of the recording's rows of these
+    layers in time order. ix_annotations_recording_layer_start."""
+    rows = db.execute(
+        select(
+            Annotation.layer,
+            Annotation.start_s,
+            Annotation.end_s,
+            Annotation.label,
+            Annotation.confidence,
+            Annotation.speaker_id,
+            Annotation.attrs,
+        )
+        .where(Annotation.recording_id == recording_id, Annotation.layer.in_(layers))
+        .order_by(Annotation.start_s, Annotation.id)
+    )
+    return [
+        (layer, float(a), float(b), label, conf, spk, dict(attrs or {}))
+        for layer, a, b, label, conf, spk, attrs in rows
+    ]
