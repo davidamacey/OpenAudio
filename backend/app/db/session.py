@@ -11,15 +11,19 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
 
+# Bounded pool (database.md): a request waiting longer than POOL_TIMEOUT_S gets a 503.
+POOL_SIZE = 10
+POOL_TIMEOUT_S = 5.0
+
 
 @lru_cache
 def get_engine() -> Engine:
     settings = get_settings()
     return create_engine(
         settings.database_url,
-        pool_size=settings.db_pool_size,
+        pool_size=POOL_SIZE,
         max_overflow=0,
-        pool_timeout=settings.db_pool_timeout_s,
+        pool_timeout=POOL_TIMEOUT_S,
         pool_pre_ping=True,
         pool_recycle=1800,
     )

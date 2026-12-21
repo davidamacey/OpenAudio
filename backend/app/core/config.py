@@ -42,8 +42,6 @@ class Settings(BaseSettings):
     postgres_user: str = "openaudio"
     postgres_password: str
     postgres_db: str = "openaudio"
-    db_pool_size: int = 10
-    db_pool_timeout_s: float = 5.0
 
     redis_host: str = "redis"
     redis_password: str
