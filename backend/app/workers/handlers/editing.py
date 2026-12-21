@@ -48,7 +48,7 @@ def run_clean(ctx: JobContext) -> None:
     params = CleanRequest.model_validate(ctx.params)
     rec = ctx.require_recording()
     src = ctx.canonical_path()
-    key = "Ceva-IP/DPDFNet:dpdfnet8_48khz_hr"
+    key = "Ceva-IP/DPDFNet:dpdfnet2_48khz_hr"
     with model_run(ctx, ModelTask.enhance, key, params.model_dump(mode="json")) as (runner, run_id):
         assert isinstance(runner, Enhancer)
         cleaned = ctx.scratch / "cleaned.flac"

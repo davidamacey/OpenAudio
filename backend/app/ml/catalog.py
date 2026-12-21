@@ -71,7 +71,7 @@ def _hub(repo_id: str) -> Callable[[Settings], bool]:
 
 
 def _dpdfnet(settings: Settings) -> bool:
-    return (settings.dpdfnet_dir / "dpdfnet8_48khz_hr.onnx").is_file()
+    return (settings.dpdfnet_dir / "dpdfnet2_48khz_hr.onnx").is_file()
 
 
 def _opentranscribe(settings: Settings) -> bool:
@@ -92,7 +92,7 @@ SPECS: tuple[ModelSpec, ...] = (
         0.2,
     ),
     ModelSpec(
-        "Ceva-IP/DPDFNet:dpdfnet8_48khz_hr",
+        "Ceva-IP/DPDFNet:dpdfnet2_48khz_hr",
         ModelTask.enhance,
         "Apache-2.0",
         0.0,
