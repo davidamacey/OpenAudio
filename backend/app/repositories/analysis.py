@@ -101,10 +101,12 @@ def make_current(db: Session, run_id: int) -> None:
                 Annotation.run_id == previous.id, Annotation.source == Source.model
             )
         )
-        # Speakers of the old run that no kept annotation or word still points at.
+    if run.kind == ModelTask.diarization:
+        # Speakers of any earlier pass that no kept annotation or word still points at.
         db.execute(
             delete(Speaker).where(
-                Speaker.run_id == previous.id,
+                Speaker.recording_id == run.recording_id,
+                Speaker.run_id != run.id,
                 ~exists().where(Annotation.speaker_id == Speaker.id),
                 ~exists().where(TranscriptWord.speaker_id == Speaker.id),
             )
@@ -133,6 +135,26 @@ def add_annotations(db: Session, rows: Sequence[dict[str, Any]]) -> list[int]:
         insert(Annotation).returning(Annotation.id, sort_by_parameter_order=True), list(rows)
     )
     return [int(r) for r in result]
+
+
+def of_models(db: Session, recording_id: int, layers: Sequence[Layer]) -> list[Annotation]:
+    """Untouched model annotations of these layers. ix_annotations_recording_layer_start."""
+    return list(
+        db.scalars(
+            select(Annotation).where(
+                Annotation.recording_id == recording_id,
+                Annotation.layer.in_(layers),
+                Annotation.source == Source.model,
+            )
+        )
+    )
+
+
+def words_of(db: Session, annotation_ids: Sequence[int]) -> list[TranscriptWord]:
+    """uq_transcript_words_annotation_id_idx."""
+    return list(
+        db.scalars(select(TranscriptWord).where(TranscriptWord.annotation_id.in_(annotation_ids)))
+    )
 
 
 def turns_of_current(

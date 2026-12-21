@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 from app.ml.runtime import EventTag, Span, Turn, Word
 
@@ -60,8 +61,17 @@ def overlap(a0: float, a1: float, b0: float, b1: float) -> float:
     return max(0.0, min(a1, b1) - max(a0, b0))
 
 
+class Timed(Protocol):
+    """Anything with a time range: a transcript segment, a stored annotation or a word."""
+
+    @property
+    def start_s(self) -> float: ...
+    @property
+    def end_s(self) -> float: ...
+
+
 def assign_speakers(
-    items: Sequence[Span], turns: Sequence[tuple[float, float, int | None]]
+    items: Sequence[Timed], turns: Sequence[tuple[float, float, int | None]]
 ) -> list[int | None]:
     """For each span, the speaker whose turn overlaps it most; the nearest turn when none does."""
     if not turns:

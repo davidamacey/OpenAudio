@@ -160,7 +160,26 @@ def write_diarization(db: Session, recording_id: int, run_id: int, result: Diari
         for o in result.overlaps
     ]
     repo.add_annotations(db, rows)
+    _move_to_speakers(
+        db, recording_id, [(t.start_s, t.end_s, ids[t.speaker]) for t in result.turns]
+    )
     return len(ids)
+
+
+def _move_to_speakers(
+    db: Session, recording_id: int, turns: list[tuple[float, float, int]]
+) -> None:
+    """Point the transcript and emotion marks of earlier runs at the new speakers. Left alone they
+    keep the old ones alive, and every person is listed twice. Hand-edited marks keep theirs."""
+    marks = repo.of_models(db, recording_id, [Layer.transcript, Layer.emotion])
+    if not marks:
+        return
+    words = repo.words_of(db, [m.id for m in marks])
+    for item, speaker_id in zip(marks, logic.assign_speakers(marks, turns), strict=True):
+        item.speaker_id = speaker_id
+    for word, speaker_id in zip(words, logic.assign_speakers(words, turns), strict=True):
+        word.speaker_id = speaker_id
+    db.flush()
 
 
 def run_diarization(ctx: JobContext) -> None:
