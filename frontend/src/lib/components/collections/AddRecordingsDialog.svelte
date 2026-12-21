@@ -75,7 +75,7 @@
     {:else if !offered.length}
       <p class="text-body text-fg-3">No other recordings to add.</p>
     {:else}
-      <ul class="max-h-80 space-y-1 overflow-y-auto">
+      <ul class="space-y-1">
         {#each offered as r (r.id)}
           <li>
             <label class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2">

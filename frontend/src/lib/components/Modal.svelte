@@ -36,7 +36,7 @@
 <dialog
   {@attach open}
   aria-label={title}
-  class="border border-line-strong bg-surface-1 p-0 text-fg-1 shadow-e3 backdrop:bg-black/60 {side
+  class="overscroll-contain border border-line-strong bg-surface-1 p-0 text-fg-1 shadow-e3 backdrop:bg-black/60 {side
     ? 'mr-0 ml-auto h-dvh max-h-dvh w-full max-w-lg'
     : `m-auto max-h-[90dvh] w-[calc(100%-2rem)] rounded-modal ${wide ? 'max-w-3xl' : 'max-w-lg'}`}"
   oncancel={(e) => {

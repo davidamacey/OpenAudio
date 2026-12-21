@@ -86,6 +86,10 @@
     color: var(--color-fg-1);
     -webkit-font-smoothing: antialiased;
   }
+  /* A dialog scrolls on its own; the page behind it stays put. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
   ::placeholder {
     color: var(--color-fg-3);
   }

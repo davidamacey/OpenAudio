@@ -22,7 +22,7 @@
 <Modal {title} onclose={oncancel}>
   <p class="text-body text-fg-2">{message}</p>
   {#if items.length}
-    <ul class="mt-2 max-h-40 list-disc overflow-y-auto pl-5 text-meta text-fg-2">
+    <ul class="mt-2 list-disc pl-5 text-meta text-fg-2">
       {#each items as item, i (i)}
         <li class="break-words">{item}</li>
       {/each}
