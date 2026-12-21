@@ -128,7 +128,7 @@
       />
     {/if}
   {:else}
-    <ReviewList bind:items onempty={() => load()} />
+    <ReviewList bind:items review={mode === 'review'} onempty={() => load()} />
     {#if cursor}
       <div class="mt-4 text-center">
         <button type="button" class="btn" disabled={loading} onclick={() => load(true)}>

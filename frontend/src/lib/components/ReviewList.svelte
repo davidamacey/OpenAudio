@@ -1,6 +1,7 @@
 <!--
-  Labels from anywhere in the library, to hear and settle one after another: A accepts,
-  F fixes the text, Delete removes, up and down move, Space plays.
+  Labels from anywhere in the library. Space plays, F fixes the text, Delete removes, up and
+  down move. In the review queue A also accepts, and a settled label leaves the list; search
+  results stay, since they still match.
 -->
 <script lang="ts">
   import {
@@ -21,7 +22,11 @@
   import Icon from './ui/Icon.svelte';
   import Kbd from './ui/Kbd.svelte';
 
-  let { items = $bindable(), onempty }: { items: ReviewItem[]; onempty: () => void } = $props();
+  let {
+    items = $bindable(),
+    review,
+    onempty,
+  }: { items: ReviewItem[]; review: boolean; onempty: () => void } = $props();
 
   let index = $state(0);
   let fixing = $state(false);
@@ -74,12 +79,17 @@
     }, a.id);
   }
 
-  function fix(item: ReviewItem, text: string) {
+  async function fix(item: ReviewItem, text: string) {
+    const id = item.annotation.id;
     if (text.trim() === (item.annotation.label ?? '')) return void (fixing = false);
-    void act(
-      () => patchAnnotation(item.annotation.id, { label: text.trim() || null }),
-      item.annotation.id
-    );
+    try {
+      const annotation = await patchAnnotation(id, { label: text.trim() || null });
+      if (review) return settle(id);
+      items = items.map((i) => (i.annotation.id === id ? { ...i, annotation } : i));
+      fixing = false;
+    } catch (err) {
+      toast.error(errorText(err));
+    }
   }
 
   async function acceptAll() {
@@ -102,7 +112,7 @@
       ArrowDown: () => (index = Math.min(items.length - 1, index + 1)),
       ArrowUp: () => (index = Math.max(0, index - 1)),
       ' ': () => play(current),
-      a: () => void accept(current),
+      a: review ? () => void accept(current) : undefined,
       f: () => (fixing = true),
       Delete: () => void remove(current),
       Backspace: () => void remove(current),
@@ -129,13 +139,15 @@
 
 <div class="mb-3 flex flex-wrap items-center gap-2 text-meta text-fg-3">
   <span><Kbd combo="space" /> hear</span>
-  <span><Kbd combo="a" /> accept</span>
+  {#if review}<span><Kbd combo="a" /> accept</span>{/if}
   <span><Kbd combo="f" /> fix</span>
   <span><Kbd combo="delete" /> delete</span>
   <span class="grow"></span>
-  <button type="button" class="btn-sm" onclick={acceptAll}>
-    <Icon name="check" size={14} /> Accept all {items.length}
-  </button>
+  {#if review}
+    <button type="button" class="btn-sm" onclick={acceptAll}>
+      <Icon name="check" size={14} /> Accept all {items.length}
+    </button>
+  {/if}
 </div>
 
 <ul class="space-y-2" aria-label="Labels to review">
@@ -190,13 +202,15 @@
         </span>
       {/if}
       <div class="flex gap-1.5">
-        <button
-          type="button"
-          class="btn-sm {active ? 'btn-primary' : ''}"
-          onclick={() => accept(item)}
-        >
-          <Icon name="check" size={14} /> Accept
-        </button>
+        {#if review}
+          <button
+            type="button"
+            class="btn-sm {active ? 'btn-primary' : ''}"
+            onclick={() => accept(item)}
+          >
+            <Icon name="check" size={14} /> Accept
+          </button>
+        {/if}
         <button
           type="button"
           class="btn-sm"
