@@ -1062,6 +1062,162 @@
         "title": "ExportRequest",
         "type": "object"
       },
+      "FeedModel": {
+        "description": "One model in the status feed (same shape as open_speakers' /v1/status, kind audio-processing).",
+        "properties": {
+          "available": {
+            "default": true,
+            "title": "Available",
+            "type": "boolean"
+          },
+          "best_for": {
+            "title": "Best For",
+            "type": "string"
+          },
+          "busy": {
+            "title": "Busy",
+            "type": "boolean"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "expected_load_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Load S"
+          },
+          "gpu": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "audio-processing",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Epoch seconds of the last state change",
+            "title": "Since"
+          },
+          "source": {
+            "default": "openaudio",
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "stopped",
+              "loading",
+              "ready",
+              "unloading",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "vram_mb": {
+            "title": "Vram Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state",
+          "gpu",
+          "vram_mb",
+          "busy",
+          "capabilities",
+          "best_for"
+        ],
+        "title": "FeedModel",
+        "type": "object"
+      },
+      "FeedPool": {
+        "description": "One GPU the workers use; sizes are null when no worker has reported them.",
+        "properties": {
+          "gpu": {
+            "title": "Gpu",
+            "type": "integer"
+          },
+          "limit_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Mb"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "used_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Mb"
+          }
+        },
+        "required": [
+          "name",
+          "gpu"
+        ],
+        "title": "FeedPool",
+        "type": "object"
+      },
       "Gpu": {
         "properties": {
           "index": {
@@ -1516,7 +1672,8 @@
           "trim",
           "split",
           "redact",
-          "batch"
+          "batch",
+          "pipeline"
         ],
         "title": "JobKind",
         "type": "string"
@@ -2818,6 +2975,35 @@
           }
         },
         "title": "SplitRequest",
+        "type": "object"
+      },
+      "StatusFeed": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/FeedModel"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "pools": {
+            "items": {
+              "$ref": "#/components/schemas/FeedPool"
+            },
+            "title": "Pools",
+            "type": "array"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated_at",
+          "pools",
+          "models"
+        ],
+        "title": "StatusFeed",
         "type": "object"
       },
       "SystemInfo": {
@@ -9998,6 +10184,7 @@
     },
     "/v1/operations": {
       "get": {
+        "description": "What this server can do for a chat tool: each operation, its parameters and whether its\nmodels are in the store.",
         "operationId": "operations_v1_operations_get",
         "parameters": [
           {
@@ -10195,6 +10382,106 @@
           }
         },
         "summary": "Output",
+        "tags": [
+          "tool"
+        ]
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "description": "Load state of every model (open_speakers' /v1/status shape, kind audio-processing).",
+        "operationId": "status_feed_v1_status_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusFeed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Status Feed",
         "tags": [
           "tool"
         ]

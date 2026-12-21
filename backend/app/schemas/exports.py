@@ -31,11 +31,8 @@ class ExportRequest(Wire):
 
     @model_validator(mode="after")
     def _consistent(self) -> ExportRequest:
-        if self.kind == "collection":
-            if self.collection_id is None:
-                raise ValueError("a collection export needs collection_id")
-        elif not self.recording_ids:
-            raise ValueError("give recording_ids")
+        if self.kind == "collection" and self.collection_id is None:
+            raise ValueError("a collection export needs collection_id")
         if self.kind == "labels" and self.format not in LABEL_FORMATS:
             raise ValueError(f"labels export formats: {sorted(LABEL_FORMATS)}")
         if self.kind == "audio" and self.format not in AUDIO_FORMATS:

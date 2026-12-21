@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
-from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -25,23 +24,13 @@ from app.api.routes import (
 )
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.core.version import app_version
 from app.schemas.common import ErrorBody
 
 API_PREFIX = "/api/v1"
 ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
     code: {"model": ErrorBody} for code in (400, 404, 409, 413, 422, 503)
 }
-
-
-VERSION_FILE = Path(__file__).resolve().parents[3] / "VERSION"
-
-
-def app_version() -> str:
-    """The release version, from the repository's VERSION file (copied into the image)."""
-    try:
-        return VERSION_FILE.read_text(encoding="utf-8").strip()
-    except OSError:
-        return "unknown"
 
 
 def _error(

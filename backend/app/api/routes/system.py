@@ -27,8 +27,8 @@ async def ready(settings: Config, store: Store, response: Response) -> Readiness
 
 
 @router.get("/models")
-def list_models(db: Db) -> list[ModelInfo]:
-    return system.models(db)
+def list_models(settings: Config) -> list[ModelInfo]:
+    return system.models(settings)
 
 
 @router.get("/system")

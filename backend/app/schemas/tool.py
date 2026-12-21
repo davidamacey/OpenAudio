@@ -23,6 +23,8 @@ OperationId = Literal[
     "export",
 ]
 ToolStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
+OutputKindName = Literal["audio", "labels", "archive", "report"]
+FeedState = Literal["stopped", "loading", "ready", "unloading", "failed"]
 
 
 class Operation(BaseModel):
@@ -76,7 +78,7 @@ class ToolRecording(BaseModel):
 class ToolOutput(BaseModel):
     id: UUID
     name: str
-    kind: Literal["audio", "labels", "archive", "report"]
+    kind: OutputKindName
     format: str
     media_type: str
     bytes: int
@@ -92,3 +94,37 @@ class ToolJob(BaseModel):
     recording: ToolRecording | None = None
     outputs: list[ToolOutput]
     error: str | None = None
+
+
+class FeedPool(BaseModel):
+    """One GPU the workers use; sizes are null when no worker has reported them."""
+
+    name: str
+    gpu: int
+    limit_mb: int | None = None
+    used_mb: int | None = None
+
+
+class FeedModel(BaseModel):
+    """One model in the status feed (same shape as open_speakers' /v1/status, kind audio-processing)."""
+
+    id: str
+    name: str
+    kind: str = "audio-processing"
+    state: FeedState
+    gpu: int | None
+    vram_mb: int
+    expected_load_s: float | None = None
+    since: int | None = Field(default=None, description="Epoch seconds of the last state change")
+    busy: bool
+    available: bool = True
+    reason: str | None = None
+    source: str = "openaudio"
+    capabilities: list[str]
+    best_for: str
+
+
+class StatusFeed(BaseModel):
+    updated_at: int
+    pools: list[FeedPool]
+    models: list[FeedModel]

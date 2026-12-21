@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, get_args
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -13,8 +13,16 @@ from pydantic import ValidationError
 from starlette.datastructures import UploadFile
 
 from app.api.deps import Config, Db, Store, bounded_upload, require_token
-from app.core.errors import Invalid
-from app.schemas.tool import Operations, ToolJob, ToolJobAccepted, ToolJobRequest, ToolUpload
+from app.core.errors import Invalid, NotFound
+from app.schemas.tool import (
+    OperationId,
+    Operations,
+    StatusFeed,
+    ToolJob,
+    ToolJobAccepted,
+    ToolJobRequest,
+    ToolUpload,
+)
 from app.services import tool
 
 router = APIRouter(prefix="/v1", tags=["tool"], dependencies=[Depends(require_token)])
@@ -46,9 +54,21 @@ def _first_error(exc: ValidationError) -> str:
     return f"{where}: {err.get('msg')}" if where else str(err.get("msg"))
 
 
+def _known_operation(operation: object) -> None:
+    """An unknown operation is 404 (it names a resource that does not exist), not a bad field."""
+    if isinstance(operation, str) and operation not in get_args(OperationId):
+        raise NotFound(f"unknown operation {operation!r}", code="unknown_operation")
+
+
 async def _read_json(request: Request) -> ToolJobRequest:
     try:
-        return ToolJobRequest.model_validate_json(await request.body())
+        raw = json.loads(await request.body() or b"{}")
+    except json.JSONDecodeError as exc:
+        raise Invalid("the body is not JSON", code="bad_params") from exc
+    if isinstance(raw, dict):
+        _known_operation(raw.get("operation"))
+    try:
+        return ToolJobRequest.model_validate(raw)
     except ValidationError as exc:
         raise Invalid(_first_error(exc), code="bad_params") from exc
 
@@ -58,6 +78,7 @@ async def _read_multipart(request: Request) -> tuple[ToolUpload, UploadFile]:
     upload = form.get("file")
     if not isinstance(upload, UploadFile):
         raise Invalid("a multipart submission needs a file field", code="bad_params")
+    _known_operation(form.get("operation"))
     try:
         params = json.loads(str(form.get("params") or "{}"))
         body = ToolUpload.model_validate(
@@ -75,8 +96,16 @@ async def _read_multipart(request: Request) -> tuple[ToolUpload, UploadFile]:
 
 
 @router.get("/operations")
-def operations(db: Db) -> Operations:
-    return tool.operations(db)
+def operations(settings: Config) -> Operations:
+    """What this server can do for a chat tool: each operation, its parameters and whether its
+    models are in the store."""
+    return tool.operations(settings)
+
+
+@router.get("/status")
+def status_feed(settings: Config) -> StatusFeed:
+    """Load state of every model (open_speakers' /v1/status shape, kind audio-processing)."""
+    return tool.status_feed(settings)
 
 
 @router.post(

@@ -1,29 +1,202 @@
-"""Readiness, model state, system state and analysis settings."""
+"""Readiness (bounded checks off the event loop, A15), model state, system state and settings."""
 
 from __future__ import annotations
 
+import logging
+import shutil
+import subprocess
+import tempfile
+from typing import Literal
+
+import redis
+from kombu.exceptions import OperationalError
+from redis.exceptions import RedisError
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.schemas.system import AnalysisSettings, ModelInfo, Readiness, SystemInfo
+from app.core.version import app_version
+from app.db.session import get_engine
+from app.ml import catalog
+from app.schemas.system import (
+    AnalysisSettings,
+    Check,
+    Disk,
+    Gpu,
+    ModelInfo,
+    Readiness,
+    SystemInfo,
+    Worker,
+)
+from app.services import analysis_defaults
 from app.storage.base import Storage
+
+log = logging.getLogger(__name__)
+CHECK_TIMEOUT_S = 2.0
+BROKER_ERRORS = (OperationalError, RedisError, OSError, TimeoutError)
+
+
+def _check_db() -> Check:
+    try:
+        with get_engine().connect() as conn:
+            conn.execute(text("SET LOCAL statement_timeout = 2000"))
+            conn.execute(text("SELECT 1"))
+        return Check(status="ok")
+    except (SQLAlchemyError, OSError) as exc:
+        return Check(status="fail", detail=f"database: {type(exc).__name__}")
+
+
+def _check_redis(settings: Settings) -> Check:
+    try:
+        client = redis.Redis.from_url(
+            settings.redis_url,
+            socket_timeout=CHECK_TIMEOUT_S,
+            socket_connect_timeout=CHECK_TIMEOUT_S,
+        )
+        client.ping()
+        client.close()
+        return Check(status="ok")
+    except (RedisError, OSError) as exc:
+        return Check(status="fail", detail=f"redis: {type(exc).__name__}")
+
+
+def workers() -> list[Worker]:
+    """Celery workers answering within one second (one broadcast, not one call per worker)."""
+    from app.core.celery import celery_app
+
+    queues = celery_app.control.inspect(timeout=1.0).active_queues() or {}
+    active = celery_app.control.inspect(timeout=1.0).active() or {}
+    return [
+        Worker(name=name, queues=sorted(q["name"] for q in qs), active=len(active.get(name, [])))
+        for name, qs in sorted(queues.items())
+    ]
+
+
+def _check_workers() -> Check:
+    try:
+        found = workers()
+    except BROKER_ERRORS as exc:
+        return Check(status="fail", detail=f"workers: {type(exc).__name__}")
+    queues = {q for w in found for q in w.queues}
+    missing = {"cpu", "gpu"} - queues
+    if missing:
+        return Check(status="fail", detail=f"no worker for queue {', '.join(sorted(missing))}")
+    return Check(status="ok")
+
+
+def _check_storage(settings: Settings, store: Storage) -> Check:
+    try:
+        settings.media_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=settings.media_dir, prefix=".ready-"):
+            pass
+        return Check(status="ok")
+    except OSError as exc:
+        return Check(status="fail", detail=f"storage: {exc.strerror or type(exc).__name__}")
 
 
 def readiness(settings: Settings, store: Storage) -> Readiness:
-    raise NotImplementedError
+    checks = {
+        "database": _check_db(),
+        "redis": _check_redis(settings),
+        "workers": _check_workers(),
+        "storage": _check_storage(settings, store),
+    }
+    ok = all(c.status == "ok" for c in checks.values())
+    return Readiness(status="ok" if ok else "fail", checks=checks)
 
 
-def models(db: Session) -> list[ModelInfo]:
-    raise NotImplementedError
+ModelState = Literal["absent", "idle", "loading", "loaded"]
+
+
+def _state(present: bool, published: dict[str, object] | None) -> ModelState:
+    if not present:
+        return "absent"
+    state = (published or {}).get("state")
+    if state == "loading":
+        return "loading"
+    if state == "loaded":
+        return "loaded"
+    return "idle"
+
+
+def models(settings: Settings) -> list[ModelInfo]:
+    states = catalog.read_states(settings)
+    out = []
+    for spec in catalog.SPECS:
+        present = spec.present(settings)
+        revision = None
+        if present and spec.device != "remote":
+            try:
+                revision = spec.runner(settings).revision
+            except OSError:
+                revision = None
+        out.append(
+            ModelInfo(
+                key=spec.key,
+                task=spec.task,
+                revision=revision,
+                state=_state(present, states.get(spec.key)),
+                vram_gb=spec.vram_gb,
+                licence=spec.licence,
+            )
+        )
+    return out
+
+
+def gpus() -> list[Gpu]:
+    """nvidia-smi when this container has it; the GPU worker's view is in /v1/status."""
+    exe = shutil.which("nvidia-smi")
+    if exe is None:
+        return []
+    try:
+        proc = subprocess.run(
+            [
+                exe,
+                "--query-gpu=index,name,memory.total,memory.used",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=CHECK_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return []
+    out = []
+    for line in proc.stdout.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) == 4 and parts[0].isdigit():
+            out.append(
+                Gpu(
+                    index=int(parts[0]),
+                    name=parts[1],
+                    memory_total_mb=int(parts[2]),
+                    memory_used_mb=int(parts[3]),
+                )
+            )
+    return out
 
 
 def system_info(settings: Settings) -> SystemInfo:
-    raise NotImplementedError
+    disks = []
+    for path in (settings.media_dir, settings.scratch_dir):
+        try:
+            usage = shutil.disk_usage(path)
+            disks.append(Disk(path=str(path), free_bytes=usage.free, total_bytes=usage.total))
+        except OSError:
+            continue
+    try:
+        found = workers()
+    except BROKER_ERRORS:
+        log.warning("could not list workers")
+        found = []
+    return SystemInfo(version=app_version(), gpus=gpus(), workers=found, disks=disks)
 
 
 def analysis_settings(db: Session) -> AnalysisSettings:
-    raise NotImplementedError
+    return analysis_defaults.load(db)
 
 
 def save_analysis_settings(db: Session, body: AnalysisSettings) -> AnalysisSettings:
-    raise NotImplementedError
+    return analysis_defaults.save(db, body)
