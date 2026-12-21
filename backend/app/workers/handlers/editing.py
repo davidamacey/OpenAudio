@@ -6,13 +6,15 @@ from __future__ import annotations
 from uuid import UUID
 
 import numpy as np
+from sqlalchemy.orm import Session
 
 from app.analysis.editing import split_plan, trim_plan
-from app.db.enums import Derivation, Layer, ModelTask
+from app.db.enums import Derivation, Layer, ModelTask, RequestedVia
 from app.ml import catalog
 from app.ml.runtime import Enhancer, Separator, VoiceActivity
 from app.repositories import analysis as analysis_repo
 from app.repositories import labels as labels_repo
+from app.repositories import quality as quality_repo
 from app.repositories import recordings as rec_repo
 from app.schemas.recordings import (
     CleanRequest,
@@ -44,6 +46,15 @@ def loudness_gain(integrated: float | None, true_peak: float | None, target: flo
     return gain
 
 
+def _queue_quality(db: Session, child_id: int, parent_id: int) -> None:
+    """Score the cleaned audio, and the original when it has no score yet, so the two compare."""
+    from app.services.work import queue_steps
+
+    queue_steps(db, child_id, ["quality"], via=RequestedVia.ui)
+    if quality_repo.of(db, parent_id) is None:
+        queue_steps(db, parent_id, ["quality"], via=RequestedVia.ui)
+
+
 def run_clean(ctx: JobContext) -> None:
     params = CleanRequest.model_validate(ctx.params)
     rec = ctx.require_recording()
@@ -72,6 +83,8 @@ def run_clean(ctx: JobContext) -> None:
         )
         with ctx.session() as db:
             analysis_repo.make_current(db, run_id)
+            if params.score_quality:
+                _queue_quality(db, child.id, rec.id)
     ctx.summary = f"Cleaned {rec.name!r} with DPDFNet at strength {params.strength:.2f}{note}."
     ctx.result = {"recording_id": str(child.public_id)}
 

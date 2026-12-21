@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Job, JobOutput, Recording
 from app.repositories import jobs as jobs_repo
+from app.repositories import matches as matches_repo
+from app.repositories import quality as quality_repo
 from app.repositories import recordings as rec_repo
 from app.schemas import jobs as wire_jobs
 from app.schemas import recordings as wire_rec
@@ -19,6 +21,8 @@ def recordings(db: Session, rows: Sequence[Recording]) -> list[wire_rec.Recordin
     collections = rec_repo.collection_public_ids(db, ids)
     analyses = rec_repo.current_analyses(db, ids)
     parents = rec_repo.parent_public_ids(db, [r.parent_id for r in rows if r.parent_id])
+    duplicates = matches_repo.duplicate_counts(db, ids)
+    mos = quality_repo.speech_mos(db, ids)
     return [
         wire_rec.Recording(
             id=r.public_id,
@@ -37,6 +41,8 @@ def recordings(db: Session, rows: Sequence[Recording]) -> list[wire_rec.Recordin
             codec=r.codec,
             collection_ids=collections.get(r.id, []),
             analyses=analyses.get(r.id, []),
+            duplicate_count=duplicates.get(r.id, 0),
+            speech_mos=round(m, 2) if (m := mos.get(r.id)) is not None else None,
             created_at=r.created_at,
             updated_at=r.updated_at,
         )

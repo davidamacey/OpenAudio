@@ -36,6 +36,15 @@ module = [
     "huggingface_hub",
     "mutagen",
     "mutagen.*",
+    "parselmouth",
+    "parselmouth.*",
+    "speechbrain",
+    "speechbrain.*",
+    "distillmos",
+    "audiobox_aesthetics",
+    "audiobox_aesthetics.*",
+    "open_clip",
+    "open_clip.*",
 ]
 ignore_missing_imports = true
 

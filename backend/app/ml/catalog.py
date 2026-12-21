@@ -3,8 +3,10 @@ VRAM, and the runner that loads it. Loading is offline: a missing file is report
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
+import shutil
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -76,6 +78,40 @@ def _dpdfnet(settings: Settings) -> bool:
 
 def _opentranscribe(settings: Settings) -> bool:
     return settings.transcription_provider == "opentranscribe"
+
+
+def _module(name: str) -> Callable[[Settings], bool]:
+    """Weights or code that ship inside an image's Python packages (no store files)."""
+    return lambda _settings: importlib.util.find_spec(name) is not None
+
+
+def _text_llm(settings: Settings) -> bool:
+    return bool(settings.text_llm_url)
+
+
+def _olaf(_settings: Settings) -> bool:
+    return shutil.which("olaf") is not None
+
+
+def _packaged_gpu(_settings: Settings) -> bool:
+    """Distill-MOS weights ship in its wheel in the GPU image; the API (no torch) cannot import it,
+    so it trusts the image build."""
+    return True
+
+
+LANGUAGE_KEY = "speechbrain/lang-id-voxlingua107-ecapa"
+CLAP_KEY = "laion/clap2-large-audioxl-s1B"
+MOS_KEY = "distillmos"
+AESTHETICS_KEY = "facebook/audiobox-aesthetics"
+ANTISPOOF_KEYS = (
+    "Speech-Arena-2025/DF_Arena_1B_V_1",
+    "garystafford/wav2vec2-deepfake-voice-detector",
+)
+VOXTRAL_KEY = "mistralai/Voxtral-Mini-3B-2507"
+LISTEN_KEYS = (VOXTRAL_KEY,)
+TEXT_LLM_KEY = "text-llm"
+OLAF_KEY = "olaf"
+VOICE_KEY = "praat-parselmouth"
 
 
 SPECS: tuple[ModelSpec, ...] = (
@@ -199,6 +235,126 @@ SPECS: tuple[ModelSpec, ...] = (
         "Higher-quality prompted separation when the GPU has room for it.",
         60.0,
     ),
+    ModelSpec(
+        LANGUAGE_KEY,
+        ModelTask.language,
+        "Apache-2.0",
+        0.5,
+        _hub(LANGUAGE_KEY),
+        "speechbrain_lid:SpeechBrainLanguage",
+        "gpu",
+        ("language-identification", "language-per-segment"),
+        "Which of 107 languages is spoken, second by second; routes transcription per language.",
+        5.0,
+    ),
+    ModelSpec(
+        CLAP_KEY,
+        ModelTask.audio_embedding,
+        "Apache-2.0",
+        2.0,
+        _hub(CLAP_KEY),
+        "clap:Clap2Embedder",
+        "gpu",
+        ("audio-search", "text-to-audio-search", "similar-audio"),
+        "Finding audio by describing it ('a dog barks near traffic') or by example.",
+        15.0,
+    ),
+    ModelSpec(
+        MOS_KEY,
+        ModelTask.quality,
+        "MIT",
+        0.0,
+        _packaged_gpu,
+        "quality:DistillMos",
+        "cpu",
+        ("speech-quality", "mos"),
+        "Speech quality as a 1 to 5 opinion score, before and after cleaning.",
+        2.0,
+    ),
+    ModelSpec(
+        AESTHETICS_KEY,
+        ModelTask.quality,
+        "CC-BY-4.0",
+        1.0,
+        _hub(AESTHETICS_KEY),
+        "quality:AudioboxAesthetics",
+        "gpu",
+        ("audio-quality", "production-quality"),
+        "Production quality, complexity, enjoyment and usefulness of any audio (1 to 10).",
+        10.0,
+    ),
+    ModelSpec(
+        ANTISPOOF_KEYS[0],
+        ModelTask.antispoof,
+        "non-commercial (see the model card)",
+        3.0,
+        _hub(ANTISPOOF_KEYS[0]),
+        "antispoof:DfArena",
+        "gpu",
+        ("synthetic-speech-hint", "deepfake-detection"),
+        "A hint that a voice may be synthetic; detectors are often wrong, so it is never proof.",
+        20.0,
+    ),
+    ModelSpec(
+        ANTISPOOF_KEYS[1],
+        ModelTask.antispoof,
+        "Apache-2.0",
+        1.5,
+        _hub(ANTISPOOF_KEYS[1]),
+        "antispoof:Wav2Vec2Deepfake",
+        "gpu",
+        ("synthetic-speech-hint", "deepfake-detection"),
+        "Fallback synthetic-voice hint when DF Arena is missing or will not load.",
+        10.0,
+    ),
+    ModelSpec(
+        VOXTRAL_KEY,
+        ModelTask.captioning,
+        "Apache-2.0",
+        10.5,
+        _hub(VOXTRAL_KEY),
+        "voxtral:VoxtralListener",
+        "gpu",
+        ("audio-captioning", "audio-question-answering"),
+        "Hears up to 10 minutes of audio: captions it and answers questions about it.",
+        40.0,
+    ),
+    ModelSpec(
+        TEXT_LLM_KEY,
+        ModelTask.captioning,
+        "service",
+        0.0,
+        _text_llm,
+        "text_llm:TextLlm",
+        "remote",
+        ("question-answering-from-analysis",),
+        "Answers questions from the transcript, speakers, events and emotion (TEXT_LLM_URL).",
+        0.0,
+    ),
+    ModelSpec(
+        OLAF_KEY,
+        ModelTask.fingerprint,
+        "AGPL-3.0",
+        0.0,
+        _olaf,
+        "tools:OlafFingerprinter",
+        "cpu",
+        ("duplicate-detection", "clip-finding"),
+        "Finding duplicates, excerpts and a clip anywhere in the library (Shazam-like).",
+        0.0,
+    ),
+    ModelSpec(
+        VOICE_KEY,
+        ModelTask.voice,
+        "GPL-3.0",
+        0.0,
+        _module("parselmouth"),
+        "tools:PraatVoice",
+        "cpu",
+        ("pitch", "formants", "voice-quality"),
+        "Pitch, formants, HNR, jitter and shimmer per speaker and per selection (Praat).",
+        0.0,
+    ),
 )
 BY_KEY = {s.key: s for s in SPECS}
 
@@ -288,17 +444,22 @@ def read_states(settings: Settings) -> dict[str, dict[str, object]]:
 
 
 def _budget_gb(settings: Settings) -> float:
-    if settings.gpu_memory_limit_gb is not None:
-        return settings.gpu_memory_limit_gb
+    """The registry's VRAM budget. GPU_MEMORY_LIMIT_GB is also enforced on PyTorch's allocator
+    (`torch.cuda.set_per_process_memory_fraction`: a float of the card's total memory), so a model
+    that needs more than its declared share fails with out-of-memory instead of crowding others."""
     try:
         import torch
-
-        if torch.cuda.is_available():
-            _free, total = torch.cuda.mem_get_info()
-            return float(total) / 1024**3 * 0.9
     except ImportError:
-        pass
-    return 64.0
+        return settings.gpu_memory_limit_gb or 64.0
+    if not torch.cuda.is_available():
+        return settings.gpu_memory_limit_gb or 64.0
+    _free, total = torch.cuda.mem_get_info()
+    total_gb = float(total) / 1024**3
+    if settings.gpu_memory_limit_gb is not None:
+        fraction = min(1.0, max(0.05, settings.gpu_memory_limit_gb / total_gb))
+        torch.cuda.set_per_process_memory_fraction(float(fraction))
+        return settings.gpu_memory_limit_gb
+    return total_gb * 0.9
 
 
 @lru_cache

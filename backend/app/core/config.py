@@ -63,6 +63,17 @@ class Settings(BaseSettings):
     opentranscribe_api_token: str = ""
     opentranscribe_timeout_s: int = 4 * 3600
 
+    # The "read" ask engine: an OpenAI-compatible server (vLLM); off while the URL is empty.
+    text_llm_url: str = ""
+    text_llm_model: str = ""
+    text_llm_api_key: str = ""
+    text_llm_timeout_s: float = Field(default=120.0, gt=0)
+    text_llm_max_context_chars: int = Field(default=48000, ge=1000)
+    ask_max_audio_s: float = Field(default=600.0, gt=0)
+    search_timeout_s: float = Field(default=15.0, gt=0)
+    # Olaf's LMDB index on the media volume; only the CPU worker writes it.
+    fingerprint_dir: Path = Path("/data/media/fingerprints")
+
     max_upload_mb: int = 2048
     max_audio_seconds: int = 14400
     tool_max_wait_s: int = 120

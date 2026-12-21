@@ -21,6 +21,7 @@ from app.api.routes import (
     speakers,
     system,
     tool,
+    understanding,
     work,
 )
 from app.core.config import Settings
@@ -103,7 +104,7 @@ def create_app(
     )
     _install_error_handlers(app)
     app.include_router(system.health_router)
-    for module in (recordings, work, labels, speakers, collections, jobs, system):
+    for module in (recordings, work, understanding, labels, speakers, collections, jobs, system):
         app.include_router(module.router, prefix=API_PREFIX)
     app.include_router(tool.router)
     return app

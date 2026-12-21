@@ -1,0 +1,125 @@
+"""Questions about a recording, answered by one of two engines (understanding plan 3.5).
+
+"listen" is a small audio-language model on the GPU that hears the audio (at most ASK_MAX_AUDIO_S per
+question). "read" is a text model behind an OpenAI-compatible URL (TEXT_LLM_URL) that never hears
+the audio and answers from the analysis alone. Every answer carries a label saying which it was.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from app.analysis.ask_context import LISTEN_LABEL, READ_LABEL
+from app.core.config import Settings
+from app.core.errors import Conflict, Invalid
+from app.db.enums import AskEngine, JobKind, RequestedVia
+from app.db.models import Job, Recording, RecordingQuestion
+from app.jobs import flow
+from app.ml import catalog
+from app.repositories import questions as repo
+from app.repositories.paging import decode_cursor, encode_cursor, split_page
+from app.schemas.common import Page
+from app.schemas.understanding import AskAccepted, AskEngineInfo, AskParams, AskRequest, Question
+from app.services import views
+from app.services.recordings import get_row, require_ready
+
+LABELS = {AskEngine.listen: LISTEN_LABEL, AskEngine.read: READ_LABEL}
+JOB_KINDS = {AskEngine.listen: JobKind.ask_audio, AskEngine.read: JobKind.ask_text}
+
+
+def listen_key(settings: Settings) -> str | None:
+    """The first listen model in the store (Voxtral, then its fallback)."""
+    return next((k for k in catalog.LISTEN_KEYS if catalog.BY_KEY[k].present(settings)), None)
+
+
+def engines(settings: Settings) -> list[AskEngineInfo]:
+    listen = listen_key(settings)
+    read_ready = catalog.BY_KEY[catalog.TEXT_LLM_KEY].present(settings)
+    return [
+        AskEngineInfo(
+            engine=AskEngine.listen,
+            ready=listen is not None,
+            reason=None if listen else "no audio-language model in the store; run download-models",
+            model_key=listen,
+            max_audio_s=settings.ask_max_audio_s,
+        ),
+        AskEngineInfo(
+            engine=AskEngine.read,
+            ready=read_ready,
+            reason=None if read_ready else "TEXT_LLM_URL is not set (the read engine is off)",
+            model_key=(settings.text_llm_model or catalog.TEXT_LLM_KEY) if read_ready else None,
+        ),
+    ]
+
+
+def require_engine(settings: Settings, engine: AskEngine) -> None:
+    info = next(e for e in engines(settings) if e.engine == engine)
+    if not info.ready:
+        raise Conflict(f"the {engine.value} engine is not ready: {info.reason}", code="not_ready")
+
+
+def check_range(settings: Settings, rec: Recording, params: AskParams, engine: AskEngine) -> None:
+    duration = rec.duration_s or 0.0
+    start = params.start_s or 0.0
+    end = params.end_s if params.end_s is not None else duration
+    if end <= start or start >= duration or end > duration + 0.05:
+        raise Invalid(f"the range is outside the recording ({duration:.2f} s)")
+    if engine == AskEngine.listen and end - start > settings.ask_max_audio_s:
+        raise Invalid(
+            f"the listen engine hears at most {settings.ask_max_audio_s:.0f} s: select a shorter "
+            "range or use the read engine",
+            code="range_too_long",
+        )
+
+
+def to_wire(row: RecordingQuestion, job: Job | None, model_key: str | None) -> Question:
+    return Question(
+        id=row.public_id,
+        engine=row.engine,
+        question=row.question,
+        answer=row.answer,
+        label=LABELS[row.engine],
+        start_s=row.start_s,
+        end_s=row.end_s,
+        status=job.status if job is not None else None,
+        error=job.error if job is not None else None,
+        job_id=job.public_id if job is not None else None,
+        model_key=model_key,
+        created_at=row.created_at,
+    )
+
+
+def ask(
+    db: Session, settings: Settings, recording_id: UUID, body: AskRequest, *, via: RequestedVia
+) -> AskAccepted:
+    rec = require_ready(get_row(db, recording_id))
+    require_engine(settings, body.engine)
+    params = AskParams(question=body.question.strip(), start_s=body.start_s, end_s=body.end_s)
+    check_range(settings, rec, params, body.engine)
+    question = repo.create(
+        db,
+        recording_id=rec.id,
+        engine=body.engine,
+        question=params.question,
+        start_s=body.start_s,
+        end_s=body.end_s,
+    )
+    params.question_id = question.public_id
+    job = flow.create(db, JOB_KINDS[body.engine], params, via=via, recording_id=rec.id)
+    question.job_id = job.id
+    flow.enqueue(db, job)
+    db.commit()
+    return AskAccepted(question=to_wire(question, job, None), job=views.job(db, job))
+
+
+def questions(db: Session, recording_id: UUID, *, cursor: str | None, limit: int) -> Page[Question]:
+    rec = get_row(db, recording_id)
+    after = decode_cursor(cursor, (datetime, int))
+    rows, more = split_page(
+        repo.page(db, rec.id, after=(after[0], after[1]) if after else None, limit=limit), limit
+    )
+    nxt = encode_cursor(rows[-1][0].created_at, rows[-1][0].id) if more else None
+    return Page(items=[to_wire(q, j, k) for q, j, k in rows], next_cursor=nxt)

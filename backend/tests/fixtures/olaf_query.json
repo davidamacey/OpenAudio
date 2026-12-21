@@ -1,0 +1,22 @@
+{
+  "query_index": 1,
+  "total_queries": 1,
+  "query_path": "/tmp/clip.wav",
+  "query_offset": 0.000,
+  "query_fingerprints": 32,
+  "query_duration_seconds": 6.000,
+  "fingerprints_per_second": 5.333,
+  "search_time_seconds": 0.005,
+  "realtime_factor": 1245.072,
+  "matches": [
+    {
+      "match_count": 25,
+      "query_start": 1.208,
+      "query_stop": 5.416,
+      "path": "rec-a",
+      "match_identifier": 373517191,
+      "reference_start": 4.208,
+      "reference_stop": 8.416
+    }
+  ]
+}

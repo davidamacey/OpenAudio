@@ -46,6 +46,11 @@ def output_key(output_id: UUID, ext: str) -> str:
     return f"outputs/{output_id}.{ext}"
 
 
+def clip_key(clip_id: UUID, ext: str) -> str:
+    """An uploaded clip to find in the library; the find job deletes it when it is done."""
+    return f"clips/{clip_id}.{ext}"
+
+
 _EXT = re.compile(r"^[a-z0-9]{1,8}$")
 
 

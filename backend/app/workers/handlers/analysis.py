@@ -1,10 +1,10 @@
 """Analysis steps on the runtime interfaces (A6, A11): VAD, diarization, events, emotion,
-transcription, features. Each writes one analysis run and follows the re-run rule (BE C3); the
+features (transcription is in `language.py`, beside the language step that routes it). Each writes one analysis run and follows the re-run rule (BE C3); the
 database session is closed while a model runs (BE M6)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from importlib.metadata import version
 from typing import Any
@@ -19,17 +19,16 @@ from app.jobs.params import StepParams
 from app.ml import catalog
 from app.ml.runners._common import MissingModel
 from app.ml.runtime import (
-    AudioInput,
     Diarization,
     Diarizer,
     EmotionClassifier,
     EventTagger,
     ModelRunner,
-    Transcriber,
     Transcript,
     VoiceActivity,
 )
 from app.repositories import analysis as repo
+from app.schemas.recordings import AnalyzeOptions
 from app.sound import audio as media_audio
 from app.sound import ffmpeg
 from app.workers.context import JobContext, JobFailed
@@ -80,12 +79,24 @@ def _audio(ctx: JobContext, sr: int) -> np.ndarray:
     return media_audio.read_mono(ctx.canonical_path(), sr)
 
 
-def _opts(ctx: JobContext) -> Any:
+def step_options(ctx: JobContext) -> AnalyzeOptions:
     return StepParams.model_validate(ctx.params).options
 
 
+def try_models[T](keys: Sequence[str], attempt: Callable[[str], T]) -> tuple[str, T]:
+    """Run `attempt` with each model in turn until one works (a missing model or one that fails
+    to load or run moves on to the next); every failure is in the error when none works."""
+    errors: list[str] = []
+    for key in keys:
+        try:
+            return key, attempt(key)
+        except (JobFailed, ImportError, OSError, RuntimeError) as exc:
+            errors.append(f"{key}: {exc}")
+    raise JobFailed("no model could run: " + "; ".join(errors))
+
+
 def run_vad(ctx: JobContext) -> None:
-    opts = _opts(ctx)
+    opts = step_options(ctx)
     rec = ctx.require_recording()
     with model_run(ctx, ModelTask.vad, "silero-vad-6", {"threshold": opts.vad_threshold}) as (
         runner,
@@ -183,7 +194,7 @@ def _move_to_speakers(
 
 
 def run_diarization(ctx: JobContext) -> None:
-    opts = _opts(ctx)
+    opts = step_options(ctx)
     rec = ctx.require_recording()
     params = {
         "num_speakers": opts.num_speakers,
@@ -209,7 +220,7 @@ def run_diarization(ctx: JobContext) -> None:
 
 
 def run_events(ctx: JobContext) -> None:
-    opts = _opts(ctx)
+    opts = step_options(ctx)
     rec = ctx.require_recording()
     with model_run(
         ctx, ModelTask.events, "mispeech/ced-base", {"threshold": opts.event_threshold}
@@ -318,7 +329,10 @@ def write_transcript(db: Session, recording_id: int, run_id: int, transcript: Tr
             "end_s": seg.end_s,
             "label": seg.text,
             "speaker_id": spk,
-            "attrs": {"language": transcript.language, "model": transcript.model_key},
+            "attrs": {
+                "language": seg.language or transcript.language,
+                "model": transcript.model_key,
+            },
         }
         for seg, spk in zip(transcript.segments, seg_speakers, strict=True)
     ]
@@ -341,43 +355,6 @@ def write_transcript(db: Session, recording_id: int, run_id: int, transcript: Tr
             words += 1
     db.flush()
     return words
-
-
-def _transcribe_with(ctx: JobContext, key: str, language: str | None) -> tuple[Transcript, int]:
-    rec = ctx.require_recording()
-    with model_run(ctx, ModelTask.transcription, key, {"language": language}) as (runner, run_id):
-        assert isinstance(runner, Transcriber)
-        ctx.progress(0.05, force=True)
-        transcript = runner.transcribe(
-            AudioInput(_audio(ctx, runner.sample_rate), ctx.canonical_path(), language)
-        )
-        counts: list[int] = []
-        finish_run(
-            ctx, run_id, lambda db: counts.append(write_transcript(db, rec.id, run_id, transcript))
-        )
-    return transcript, counts[0]
-
-
-def run_transcription(ctx: JobContext) -> None:
-    """Parakeet (or OpenTranscribe when configured), Whisper turbo when the language or a load
-    failure rules Parakeet out; words get speakers from the diarization turns (A11)."""
-    language = _opts(ctx).language
-    errors: list[str] = []
-    for key in catalog.transcriber_order(ctx.settings, language):
-        try:
-            transcript, words = _transcribe_with(ctx, key, language)
-        except (JobFailed, ImportError, OSError, RuntimeError) as exc:
-            errors.append(f"{key}: {exc}")
-            continue
-        text = " ".join(s.text for s in transcript.segments)
-        preview = text[:200] + ("..." if len(text) > 200 else "")
-        ctx.summary = (
-            f"Transcribed {len(transcript.segments)} segments, {words} words with {key}"
-            + (f": {preview}" if preview else ".")
-        )
-        ctx.result = {"segments": len(transcript.segments), "words": words, "model": key}
-        return
-    raise JobFailed("transcription failed: " + "; ".join(errors))
 
 
 def run_features(ctx: JobContext) -> None:

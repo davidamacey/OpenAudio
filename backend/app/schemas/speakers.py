@@ -19,6 +19,8 @@ class Speaker(BaseModel):
     speech_s: float
     segment_count: int
     has_embedding: bool
+    voice_stats: dict[str, float | None] | None = None
+    synthetic_score: float | None = None
 
 
 class SpeakerUpdate(Wire):

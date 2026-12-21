@@ -68,6 +68,7 @@ class Recording(IdMixin, PublicIdMixin, TimestampMixin, Base):
         server_default=RecordingStatus.ingesting.value,
     )
     error: Mapped[str | None] = mapped_column(Text)
+    fingerprinted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         CheckConstraint(

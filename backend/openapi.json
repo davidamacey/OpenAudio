@@ -1,6 +1,57 @@
 {
   "components": {
     "schemas": {
+      "Aesthetics": {
+        "description": "Audiobox Aesthetics, about 1 to 10: production quality, production complexity, content\nenjoyment, content usefulness.",
+        "properties": {
+          "ce": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ce"
+          },
+          "cu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cu"
+          },
+          "pc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pc"
+          },
+          "pq": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pq"
+          }
+        },
+        "title": "Aesthetics",
+        "type": "object"
+      },
       "AlignRequest": {
         "additionalProperties": false,
         "properties": {
@@ -50,7 +101,14 @@
                 "events",
                 "emotion",
                 "transcription",
-                "features"
+                "features",
+                "language",
+                "quality",
+                "embed",
+                "voice",
+                "synthetic",
+                "caption",
+                "fingerprint"
               ],
               "type": "string"
             },
@@ -123,6 +181,13 @@
             ],
             "title": "Num Speakers"
           },
+          "synthetic_threshold": {
+            "default": 0.8,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Synthetic Threshold",
+            "type": "number"
+          },
           "vad_threshold": {
             "default": 0.5,
             "maximum": 0.95,
@@ -148,7 +213,14 @@
                 "events",
                 "emotion",
                 "transcription",
-                "features"
+                "features",
+                "language",
+                "quality",
+                "embed",
+                "voice",
+                "synthetic",
+                "caption",
+                "fingerprint"
               ],
               "type": "string"
             },
@@ -465,6 +537,125 @@
         "title": "Appearance",
         "type": "object"
       },
+      "AskAccepted": {
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          },
+          "question": {
+            "$ref": "#/components/schemas/Question"
+          }
+        },
+        "required": [
+          "question",
+          "job"
+        ],
+        "title": "AskAccepted",
+        "type": "object"
+      },
+      "AskEngine": {
+        "enum": [
+          "listen",
+          "read"
+        ],
+        "title": "AskEngine",
+        "type": "string"
+      },
+      "AskEngineInfo": {
+        "properties": {
+          "engine": {
+            "$ref": "#/components/schemas/AskEngine"
+          },
+          "max_audio_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Most audio the engine hears in one question (listen only)",
+            "title": "Max Audio S"
+          },
+          "model_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Key"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "engine",
+          "ready"
+        ],
+        "title": "AskEngineInfo",
+        "type": "object"
+      },
+      "AskRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "end_s": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End S"
+          },
+          "engine": {
+            "$ref": "#/components/schemas/AskEngine",
+            "default": "read"
+          },
+          "question": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "start_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start S"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "AskRequest",
+        "type": "object"
+      },
       "BatchRequest": {
         "additionalProperties": false,
         "properties": {
@@ -500,6 +691,22 @@
           "operation"
         ],
         "title": "BatchRequest",
+        "type": "object"
+      },
+      "Body_find_upload_api_v1_find_clip_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "An audio clip of at most 60 s",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_find_upload_api_v1_find_clip_post",
         "type": "object"
       },
       "Body_import_labels_api_v1_recordings__recording_id__labels_import_post": {
@@ -725,6 +932,12 @@
             ],
             "title": "Normalize Lufs"
           },
+          "score_quality": {
+            "default": true,
+            "description": "Score speech quality of the cleaned audio (and the original)",
+            "title": "Score Quality",
+            "type": "boolean"
+          },
           "strength": {
             "default": 1.0,
             "maximum": 1.0,
@@ -734,6 +947,27 @@
           }
         },
         "title": "CleanRequest",
+        "type": "object"
+      },
+      "ClipRange": {
+        "additionalProperties": false,
+        "properties": {
+          "end_s": {
+            "exclusiveMinimum": 0.0,
+            "title": "End S",
+            "type": "number"
+          },
+          "start_s": {
+            "minimum": 0.0,
+            "title": "Start S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_s",
+          "end_s"
+        ],
+        "title": "ClipRange",
         "type": "object"
       },
       "ClusterRequest": {
@@ -1218,6 +1452,59 @@
         "title": "FeedPool",
         "type": "object"
       },
+      "Formants": {
+        "properties": {
+          "f1": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "F1",
+            "type": "array"
+          },
+          "f2": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "F2",
+            "type": "array"
+          },
+          "f3": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "F3",
+            "type": "array"
+          }
+        },
+        "required": [
+          "f1",
+          "f2",
+          "f3"
+        ],
+        "title": "Formants",
+        "type": "object"
+      },
       "Gpu": {
         "properties": {
           "index": {
@@ -1673,7 +1960,17 @@
           "split",
           "redact",
           "batch",
-          "pipeline"
+          "pipeline",
+          "language",
+          "quality",
+          "embed",
+          "voice",
+          "synthetic",
+          "caption",
+          "fingerprint",
+          "find_clip",
+          "ask_audio",
+          "ask_text"
         ],
         "title": "JobKind",
         "type": "string"
@@ -1930,9 +2227,22 @@
           "event",
           "emotion",
           "transcript",
-          "label"
+          "label",
+          "language",
+          "caption",
+          "synthetic"
         ],
         "title": "Layer",
+        "type": "string"
+      },
+      "MatchKind": {
+        "enum": [
+          "duplicate",
+          "contains",
+          "contained_in",
+          "overlap"
+        ],
+        "title": "MatchKind",
         "type": "string"
       },
       "Matches": {
@@ -1957,6 +2267,53 @@
           "speakers"
         ],
         "title": "Matches",
+        "type": "object"
+      },
+      "Measure": {
+        "description": "Pitch and formant tracks every `step_s` from `start_s` (null where there is no voice).",
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "formants_hz": {
+            "$ref": "#/components/schemas/Formants"
+          },
+          "pitch_hz": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Pitch Hz",
+            "type": "array"
+          },
+          "start_s": {
+            "title": "Start S",
+            "type": "number"
+          },
+          "step_s": {
+            "title": "Step S",
+            "type": "number"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/VoiceSummary"
+          }
+        },
+        "required": [
+          "start_s",
+          "end_s",
+          "step_s",
+          "pitch_hz",
+          "formants_hz",
+          "summary"
+        ],
+        "title": "Measure",
         "type": "object"
       },
       "MergeIds": {
@@ -2038,7 +2395,14 @@
           "transcription",
           "enhance",
           "separation",
-          "features"
+          "features",
+          "quality",
+          "language",
+          "audio_embedding",
+          "captioning",
+          "antispoof",
+          "fingerprint",
+          "voice"
         ],
         "title": "ModelTask",
         "type": "string"
@@ -2057,7 +2421,14 @@
               "trim",
               "split",
               "redact",
-              "export"
+              "export",
+              "describe",
+              "ask",
+              "quality",
+              "languages",
+              "synthetic",
+              "voice",
+              "find"
             ],
             "title": "Id",
             "type": "string"
@@ -2322,6 +2693,33 @@
         "title": "Page[Job]",
         "type": "object"
       },
+      "Page_Question_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Page[Question]",
+        "type": "object"
+      },
       "Page_Recording_": {
         "properties": {
           "items": {
@@ -2433,6 +2831,273 @@
         "title": "Peaks",
         "type": "object"
       },
+      "QualityDelta": {
+        "properties": {
+          "aes_pq": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aes Pq"
+          },
+          "speech_mos": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Mos"
+          }
+        },
+        "title": "QualityDelta",
+        "type": "object"
+      },
+      "QualityScore": {
+        "properties": {
+          "aesthetics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Aesthetics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scored_at": {
+            "format": "date-time",
+            "title": "Scored At",
+            "type": "string"
+          },
+          "scorer": {
+            "title": "Scorer",
+            "type": "string"
+          },
+          "speech_mos": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Speech quality, 1 (bad) to 5",
+            "title": "Speech Mos"
+          },
+          "speech_s": {
+            "title": "Speech S",
+            "type": "number"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/QualityWindow"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "speech_s",
+          "scorer",
+          "scored_at",
+          "windows"
+        ],
+        "title": "QualityScore",
+        "type": "object"
+      },
+      "QualityWindow": {
+        "properties": {
+          "ce": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ce"
+          },
+          "cu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cu"
+          },
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "pc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pc"
+          },
+          "pq": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pq"
+          },
+          "speech_mos": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Mos"
+          },
+          "start_s": {
+            "title": "Start S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_s",
+          "end_s"
+        ],
+        "title": "QualityWindow",
+        "type": "object"
+      },
+      "Question": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "end_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End S"
+          },
+          "engine": {
+            "$ref": "#/components/schemas/AskEngine"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "label": {
+            "description": "How the answer was made; show it beside the answer",
+            "title": "Label",
+            "type": "string"
+          },
+          "model_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Key"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "start_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start S"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "engine",
+          "question",
+          "label",
+          "created_at"
+        ],
+        "title": "Question",
+        "type": "object"
+      },
       "Readiness": {
         "properties": {
           "checks": {
@@ -2516,6 +3181,11 @@
           "derivation": {
             "$ref": "#/components/schemas/Derivation"
           },
+          "duplicate_count": {
+            "default": 0,
+            "title": "Duplicate Count",
+            "type": "integer"
+          },
           "duration_s": {
             "anyOf": [
               {
@@ -2595,6 +3265,17 @@
             ],
             "title": "Size Bytes"
           },
+          "speech_mos": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Mos"
+          },
           "status": {
             "$ref": "#/components/schemas/RecordingStatus"
           },
@@ -2616,6 +3297,100 @@
           "updated_at"
         ],
         "title": "Recording",
+        "type": "object"
+      },
+      "RecordingMatch": {
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MatchKind"
+          },
+          "other": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "other_end_s": {
+            "title": "Other End S",
+            "type": "number"
+          },
+          "other_start_s": {
+            "title": "Other Start S",
+            "type": "number"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "start_s": {
+            "title": "Start S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "other",
+          "kind",
+          "start_s",
+          "end_s",
+          "other_start_s",
+          "other_end_s",
+          "score"
+        ],
+        "title": "RecordingMatch",
+        "type": "object"
+      },
+      "RecordingMatches": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecordingMatch"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RecordingMatches",
+        "type": "object"
+      },
+      "RecordingQuality": {
+        "description": "This recording's scores and, for a derived recording, its parent's with the change.",
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityScore"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityDelta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityScore"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "RecordingQuality",
         "type": "object"
       },
       "RecordingStatus": {
@@ -2723,6 +3498,100 @@
         "title": "ReviewItem",
         "type": "object"
       },
+      "SearchHit": {
+        "properties": {
+          "ranges": {
+            "items": {
+              "$ref": "#/components/schemas/SearchRange"
+            },
+            "title": "Ranges",
+            "type": "array"
+          },
+          "recording": {
+            "$ref": "#/components/schemas/SearchRecording"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "recording",
+          "score",
+          "ranges"
+        ],
+        "title": "SearchHit",
+        "type": "object"
+      },
+      "SearchRange": {
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "start_s": {
+            "title": "Start S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_s",
+          "end_s",
+          "score"
+        ],
+        "title": "SearchRange",
+        "type": "object"
+      },
+      "SearchRecording": {
+        "properties": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "SearchRecording",
+        "type": "object"
+      },
+      "SearchResults": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SearchHit"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SearchResults",
+        "type": "object"
+      },
       "SeparateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2775,6 +3644,40 @@
           "prompt"
         ],
         "title": "SeparateRequest",
+        "type": "object"
+      },
+      "SimilarRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "end_s": {
+            "exclusiveMinimum": 0.0,
+            "title": "End S",
+            "type": "number"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "recording_id": {
+            "format": "uuid",
+            "title": "Recording Id",
+            "type": "string"
+          },
+          "start_s": {
+            "minimum": 0.0,
+            "title": "Start S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "recording_id",
+          "start_s",
+          "end_s"
+        ],
+        "title": "SimilarRequest",
         "type": "object"
       },
       "Source": {
@@ -2834,6 +3737,38 @@
           "speech_s": {
             "title": "Speech S",
             "type": "number"
+          },
+          "synthetic_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synthetic Score"
+          },
+          "voice_stats": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Stats"
           }
         },
         "required": [
@@ -3094,7 +4029,14 @@
               "trim",
               "split",
               "redact",
-              "export"
+              "export",
+              "describe",
+              "ask",
+              "quality",
+              "languages",
+              "synthetic",
+              "voice",
+              "find"
             ],
             "title": "Operation",
             "type": "string"
@@ -3252,6 +4194,52 @@
         "title": "ToolRecording",
         "type": "object"
       },
+      "ToolSearchHit": {
+        "properties": {
+          "ranges": {
+            "items": {
+              "$ref": "#/components/schemas/SearchRange"
+            },
+            "title": "Ranges",
+            "type": "array"
+          },
+          "recording": {
+            "$ref": "#/components/schemas/SearchRecording"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recording",
+          "score",
+          "ranges",
+          "url"
+        ],
+        "title": "ToolSearchHit",
+        "type": "object"
+      },
+      "ToolSearchResults": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ToolSearchHit"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ToolSearchResults",
+        "type": "object"
+      },
       "TranscriptSegment": {
         "properties": {
           "annotation": {
@@ -3343,6 +4331,118 @@
           "url"
         ],
         "title": "UrlImport",
+        "type": "object"
+      },
+      "VoiceSummary": {
+        "properties": {
+          "f0_max_hz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F0 Max Hz"
+          },
+          "f0_median_hz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F0 Median Hz"
+          },
+          "f0_min_hz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F0 Min Hz"
+          },
+          "f1_hz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F1 Hz"
+          },
+          "f2_hz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F2 Hz"
+          },
+          "f3_hz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F3 Hz"
+          },
+          "hnr_db": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hnr Db"
+          },
+          "jitter_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jitter Pct"
+          },
+          "shimmer_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shimmer Pct"
+          },
+          "voiced_fraction": {
+            "title": "Voiced Fraction",
+            "type": "number"
+          }
+        },
+        "required": [
+          "voiced_fraction"
+        ],
+        "title": "VoiceSummary",
         "type": "object"
       },
       "Word": {
@@ -4042,6 +5142,91 @@
         "summary": "Split Annotation",
         "tags": [
           "labels"
+        ]
+      }
+    },
+    "/api/v1/ask/engines": {
+      "get": {
+        "operationId": "ask_engines_api_v1_ask_engines_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AskEngineInfo"
+                  },
+                  "title": "Response Ask Engines Api V1 Ask Engines Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Ask Engines",
+        "tags": [
+          "understanding"
         ]
       }
     },
@@ -5112,6 +6297,98 @@
         "summary": "Create Export",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/api/v1/find-clip": {
+      "post": {
+        "description": "Find where an uploaded clip occurs in the library.",
+        "operationId": "find_upload_api_v1_find_clip_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_find_upload_api_v1_find_clip_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Find Upload",
+        "tags": [
+          "understanding"
         ]
       }
     },
@@ -7784,6 +9061,109 @@
         ]
       }
     },
+    "/api/v1/recordings/{recording_id}/ask": {
+      "post": {
+        "operationId": "ask_question_api_v1_recordings__recording_id__ask_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recording Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Ask Question",
+        "tags": [
+          "understanding"
+        ]
+      }
+    },
     "/api/v1/recordings/{recording_id}/audio": {
       "get": {
         "operationId": "get_audio_api_v1_recordings__recording_id__audio_get",
@@ -7991,6 +9371,220 @@
         ]
       }
     },
+    "/api/v1/recordings/{recording_id}/excerpt": {
+      "get": {
+        "description": "A stretch of at most 120 s as 16-bit WAV at the recording's own rate (spectrogram view).",
+        "operationId": "excerpt_api_v1_recordings__recording_id__excerpt_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recording Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start_s",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "Start S",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end_s",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "End S",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/wav": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Excerpt",
+        "tags": [
+          "understanding"
+        ]
+      }
+    },
+    "/api/v1/recordings/{recording_id}/find-clip": {
+      "post": {
+        "description": "Find where else a stretch (at most 60 s) of this recording occurs.",
+        "operationId": "find_range_api_v1_recordings__recording_id__find_clip_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recording Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClipRange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Find Range",
+        "tags": [
+          "understanding"
+        ]
+      }
+    },
     "/api/v1/recordings/{recording_id}/labels/import": {
       "post": {
         "operationId": "import_labels_api_v1_recordings__recording_id__labels_import_post",
@@ -8094,6 +9688,214 @@
         ]
       }
     },
+    "/api/v1/recordings/{recording_id}/matches": {
+      "get": {
+        "description": "Other recordings that share audio with this one (duplicates, excerpts, overlaps).",
+        "operationId": "recording_matches_api_v1_recordings__recording_id__matches_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recording Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingMatches"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Recording Matches",
+        "tags": [
+          "understanding"
+        ]
+      }
+    },
+    "/api/v1/recordings/{recording_id}/measure": {
+      "get": {
+        "description": "Pitch, formants, HNR, jitter and shimmer of at most 30 s (Praat via Parselmouth).",
+        "operationId": "measure_voice_api_v1_recordings__recording_id__measure_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recording Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start_s",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "Start S",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end_s",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "End S",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Measure"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Measure Voice",
+        "tags": [
+          "understanding"
+        ]
+      }
+    },
     "/api/v1/recordings/{recording_id}/peaks": {
       "get": {
         "operationId": "get_peaks_api_v1_recordings__recording_id__peaks_get",
@@ -8184,6 +9986,220 @@
         "summary": "Get Peaks",
         "tags": [
           "recordings"
+        ]
+      }
+    },
+    "/api/v1/recordings/{recording_id}/quality": {
+      "get": {
+        "operationId": "recording_quality_api_v1_recordings__recording_id__quality_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recording Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingQuality"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Recording Quality",
+        "tags": [
+          "understanding"
+        ]
+      }
+    },
+    "/api/v1/recordings/{recording_id}/questions": {
+      "get": {
+        "operationId": "list_questions_api_v1_recordings__recording_id__questions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recording Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Question_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Questions",
+        "tags": [
+          "understanding"
         ]
       }
     },
@@ -9147,6 +11163,215 @@
         ]
       }
     },
+    "/api/v1/search": {
+      "get": {
+        "description": "Recordings and time ranges that sound like a description (\"a dog barks near traffic\").",
+        "operationId": "search_audio_api_v1_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 500,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "collection",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Collection"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "description": "The search model did not answer"
+          }
+        },
+        "summary": "Search Audio",
+        "tags": [
+          "understanding"
+        ]
+      }
+    },
+    "/api/v1/search/similar": {
+      "post": {
+        "description": "Audio that sounds like a range of a recording (its stored windows, no model call).",
+        "operationId": "search_similar_api_v1_search_similar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimilarRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Search Similar",
+        "tags": [
+          "understanding"
+        ]
+      }
+    },
     "/api/v1/settings": {
       "get": {
         "operationId": "get_settings_api_v1_settings_get",
@@ -9899,7 +12124,14 @@
                       "trim",
                       "split",
                       "redact",
-                      "export"
+                      "export",
+                      "describe",
+                      "ask",
+                      "quality",
+                      "languages",
+                      "synthetic",
+                      "voice",
+                      "find"
                     ],
                     "title": "Operation",
                     "type": "string"
@@ -10382,6 +12614,122 @@
           }
         },
         "summary": "Output",
+        "tags": [
+          "tool"
+        ]
+      }
+    },
+    "/v1/search": {
+      "get": {
+        "description": "Recordings and time ranges that sound like a description, with a link to each.",
+        "operationId": "search_audio_v1_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 500,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolSearchResults"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "description": "The search model did not answer"
+          }
+        },
+        "summary": "Search Audio",
         "tags": [
           "tool"
         ]
