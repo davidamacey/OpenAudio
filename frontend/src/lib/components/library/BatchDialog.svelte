@@ -16,7 +16,11 @@
     onclose,
   }: { operation: BatchOperation; recordingIds: string[]; onclose: () => void } = $props();
 
-  let cleanOptions = $state<CleanSettings>({ strength: 0.7, normalize_lufs: -16 });
+  let cleanOptions = $state<CleanSettings>({
+    strength: 0.7,
+    normalize_lufs: -16,
+    score_quality: true,
+  });
   let steps = $state<AnalysisStep[]>([...ALL_STEPS]);
   let job = $state<Job | null>(null);
   let busy = $state(false);

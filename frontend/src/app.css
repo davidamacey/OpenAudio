@@ -136,6 +136,9 @@
   --color-layer-emotion: rgb(191 90 242);
   --color-layer-transcript: rgb(176 176 186);
   --color-layer-label: rgb(48 209 88);
+  --color-layer-language: rgb(129 140 248);
+  --color-layer-caption: rgb(255 214 10);
+  --color-layer-synthetic: rgb(255 100 130);
 }
 
 /* Component classes are layered so that utilities can override them. */

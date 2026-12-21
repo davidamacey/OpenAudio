@@ -12,7 +12,21 @@ export type AlignRequest = {
 export type AnalysisSettings = {
   auto_analyze?: boolean;
   options?: AnalyzeOptions;
-  steps?: Array<'vad' | 'diarization' | 'events' | 'emotion' | 'transcription' | 'features'>;
+  steps?: Array<
+    | 'vad'
+    | 'diarization'
+    | 'events'
+    | 'emotion'
+    | 'transcription'
+    | 'features'
+    | 'language'
+    | 'quality'
+    | 'embed'
+    | 'voice'
+    | 'synthetic'
+    | 'caption'
+    | 'fingerprint'
+  >;
 };
 
 export type AnalyzeOptions = {
@@ -22,11 +36,26 @@ export type AnalyzeOptions = {
   min_speakers?: number | null;
   num_speakers?: number | null;
   vad_threshold?: number;
+  synthetic_threshold?: number;
 };
 
 export type AnalyzeRequest = {
   options?: AnalyzeOptions;
-  steps: Array<'vad' | 'diarization' | 'events' | 'emotion' | 'transcription' | 'features'>;
+  steps: Array<
+    | 'vad'
+    | 'diarization'
+    | 'events'
+    | 'emotion'
+    | 'transcription'
+    | 'features'
+    | 'language'
+    | 'quality'
+    | 'embed'
+    | 'voice'
+    | 'synthetic'
+    | 'caption'
+    | 'fingerprint'
+  >;
 };
 
 export type Annotation = {
@@ -124,6 +153,7 @@ export type Check = {
 export type CleanRequest = {
   normalize_lufs?: number | null;
   strength?: number;
+  score_quality?: boolean;
 };
 
 export type ClusterRequest = {
@@ -318,7 +348,17 @@ export type JobKind =
   | 'split'
   | 'redact'
   | 'batch'
-  | 'pipeline';
+  | 'pipeline'
+  | 'language'
+  | 'quality'
+  | 'embed'
+  | 'voice'
+  | 'synthetic'
+  | 'caption'
+  | 'fingerprint'
+  | 'find_clip'
+  | 'ask_audio'
+  | 'ask_text';
 
 export type JobStatus =
   'queued' | 'running' | 'cancelling' | 'succeeded' | 'failed' | 'cancelled' | 'skipped';
@@ -359,7 +399,17 @@ export type LabelImportResult = {
   imported: number;
 };
 
-export type Layer = 'speech' | 'speaker' | 'overlap' | 'event' | 'emotion' | 'transcript' | 'label';
+export type Layer =
+  | 'speech'
+  | 'speaker'
+  | 'overlap'
+  | 'event'
+  | 'emotion'
+  | 'transcript'
+  | 'label'
+  | 'language'
+  | 'caption'
+  | 'synthetic';
 
 export type Matches = {
   identities: Array<IdentityMatch>;
@@ -388,7 +438,14 @@ export type ModelTask =
   | 'transcription'
   | 'enhance'
   | 'separation'
-  | 'features';
+  | 'features'
+  | 'quality'
+  | 'language'
+  | 'audio_embedding'
+  | 'captioning'
+  | 'antispoof'
+  | 'fingerprint'
+  | 'voice';
 
 export type Operation = {
   id:
@@ -502,6 +559,8 @@ export type Recording = {
   size_bytes?: number | null;
   status: RecordingStatus;
   updated_at: string;
+  duplicate_count?: number;
+  speech_mos?: number | null;
 };
 
 export type RecordingStatus = 'ingesting' | 'ready' | 'failed';
@@ -547,6 +606,8 @@ export type Speaker = {
   recording_id: string;
   segment_count: number;
   speech_s: number;
+  voice_stats?: VoiceSummary | null;
+  synthetic_score?: number | null;
 };
 
 export type SpeakerMatch = {
@@ -668,4 +729,147 @@ export type Worker = {
   active: number;
   name: string;
   queues: Array<string>;
+};
+
+export type VoiceSummary = {
+  f0_median_hz: number | null;
+  f0_min_hz: number | null;
+  f0_max_hz: number | null;
+  f1_hz: number | null;
+  f2_hz: number | null;
+  f3_hz: number | null;
+  hnr_db: number | null;
+  jitter_pct: number | null;
+  shimmer_pct: number | null;
+  voiced_fraction: number | null;
+};
+
+export type Formants = {
+  f1: Array<number | null>;
+  f2: Array<number | null>;
+  f3: Array<number | null>;
+};
+
+export type Measurement = {
+  start_s: number;
+  end_s: number;
+  step_s: number;
+  pitch_hz: Array<number | null>;
+  formants_hz: Formants;
+  summary: VoiceSummary;
+};
+
+export type Aesthetics = {
+  pq: number | null;
+  pc: number | null;
+  ce: number | null;
+  cu: number | null;
+};
+
+export type QualityScore = {
+  speech_mos: number | null;
+  aesthetics: Aesthetics | null;
+  speech_s: number | null;
+  scorer: string;
+  scored_at: string;
+  windows: Array<{
+    [key: string]: unknown;
+  }>;
+};
+
+export type QualityDelta = {
+  speech_mos: number | null;
+  aes_pq: number | null;
+};
+
+export type QualityReport = {
+  current: QualityScore | null;
+  parent: QualityScore | null;
+  delta: QualityDelta | null;
+};
+
+export type SearchRecording = {
+  id: string;
+  name: string;
+  duration_s: number | null;
+};
+
+export type SearchRange = {
+  start_s: number;
+  end_s: number;
+  score: number;
+};
+
+export type SearchItem = {
+  recording: SearchRecording;
+  score: number;
+  ranges: Array<SearchRange>;
+};
+
+export type SearchResults = {
+  items: Array<SearchItem>;
+};
+
+export type SimilarRequest = {
+  recording_id: string;
+  start_s: number;
+  end_s: number;
+  limit?: number;
+};
+
+export type MatchKind = 'duplicate' | 'contains' | 'contained_in' | 'overlap';
+
+export type RecordingMatch = {
+  other: Ref;
+  kind: MatchKind;
+  start_s: number;
+  end_s: number;
+  other_start_s: number;
+  other_end_s: number;
+  score: number;
+};
+
+export type RecordingMatches = {
+  items: Array<RecordingMatch>;
+};
+
+export type AskEngine = 'listen' | 'read';
+
+export type AskRequest = {
+  question: string;
+  engine: AskEngine;
+  start_s?: number | null;
+  end_s?: number | null;
+};
+
+export type Question = {
+  id: string;
+  engine: AskEngine;
+  question: string;
+  answer: string | null;
+  start_s: number | null;
+  end_s: number | null;
+  job_id: string | null;
+  created_at: string;
+};
+
+export type AskAccepted = {
+  question: Question;
+  job: Job;
+};
+
+export type EngineInfo = {
+  engine: AskEngine;
+  ready: boolean;
+  reason: string | null;
+  model_key: string | null;
+};
+
+export type FindClipRequest = {
+  start_s: number;
+  end_s: number;
+};
+
+export type FindClipAccepted = {
+  job: Job;
 };

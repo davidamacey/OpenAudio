@@ -33,4 +33,22 @@ describe('buildLanes', () => {
     expect(lane.rows).toBe(2);
     expect(lane.items.map((i) => i.row)).toEqual([0, 1, 0]);
   });
+
+  it('names languages, and words a synthetic voice as a hint', () => {
+    const lanes = buildLanes(
+      [
+        annotation('1', { layer: 'synthetic', label: null, confidence: 0.91 }),
+        annotation('2', { layer: 'caption', label: 'A dog barks.' }),
+        annotation('3', { layer: 'language', label: 'de' }),
+      ],
+      [],
+      []
+    );
+    expect(lanes.map((l) => [l.title, l.items[0]?.text])).toEqual([
+      ['My labels', undefined],
+      ['Language', 'German'],
+      ['Captions', 'A dog barks.'],
+      ['Synthetic voice hint', 'Possibly synthetic (0.91)'],
+    ]);
+  });
 });

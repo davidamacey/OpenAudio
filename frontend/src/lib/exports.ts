@@ -50,10 +50,13 @@ export const LAYERS: { value: Layer; label: string }[] = [
   { value: 'label', label: 'My labels' },
   { value: 'speaker', label: 'Speakers' },
   { value: 'transcript', label: 'Transcript' },
+  { value: 'language', label: 'Language' },
+  { value: 'caption', label: 'Captions' },
   { value: 'speech', label: 'Speech' },
   { value: 'overlap', label: 'Overlap' },
   { value: 'event', label: 'Sound events' },
   { value: 'emotion', label: 'Emotion' },
+  { value: 'synthetic', label: 'Synthetic voice hint' },
 ];
 
 export const LAYER_LABEL = Object.fromEntries(LAYERS.map((l) => [l.value, l.label])) as Record<

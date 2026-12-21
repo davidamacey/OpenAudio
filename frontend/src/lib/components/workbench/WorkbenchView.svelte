@@ -94,13 +94,13 @@
     {
       id: 'all',
       label: 'Full analysis',
-      hint: 'Every step below',
+      hint: 'Every step below that is not optional',
       onselect: () => run(ALL_STEPS),
     },
     ...STEPS.map((s) => ({
       id: s.value,
       label: s.label,
-      hint: s.hint,
+      hint: s.optional ? `Optional. ${s.hint}` : s.hint,
       onselect: () => run([s.value]),
     })),
   ];
