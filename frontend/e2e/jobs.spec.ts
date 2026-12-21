@@ -13,21 +13,21 @@ test('cancel a waiting job from the jobs page and retry it', async ({ page, requ
   const status = async () => (await (await request.get(`/api/v1/jobs/${second}`)).json()).status;
 
   await page.goto('/jobs');
-  const newest = page
-    .getByRole('listitem')
-    .filter({ has: page.getByTestId('job') })
-    .first();
-  await newest.getByRole('button', { name: /^Cancel/ }).click();
+  // Only this test's recording: other people's jobs are left alone.
+  const own = page.getByRole('listitem').filter({ has: page.locator(`a[href="/r/${speech.id}"]`) });
+  await own
+    .first()
+    .getByRole('button', { name: /^Cancel/ })
+    .click();
   await expect.poll(status, { timeout: JOB_TIMEOUT }).toBe('cancelled');
 
   await page.getByLabel('Status').selectOption('cancelled');
-  const cancelled = page
-    .getByRole('listitem')
-    .filter({ has: page.getByTestId('job') })
-    .first();
-  await cancelled.getByRole('button', { name: /^Retry/ }).click();
+  await own
+    .first()
+    .getByRole('button', { name: /^Retry/ })
+    .click();
   await page.getByLabel('Status').selectOption('');
-  await expect(page.getByTestId('job').first()).toHaveAttribute('data-status', 'succeeded', {
+  await expect(own.first().getByTestId('job')).toHaveAttribute('data-status', 'succeeded', {
     timeout: JOB_TIMEOUT,
   });
 });

@@ -1,11 +1,13 @@
-import { expect, remove, succeeded, test, toneWav, uniqueName, upload } from './support';
+import { analyze, expect, remove, speechWav, succeeded, test, uniqueName, upload } from './support';
 
 test('collection: add recordings, align, play together and group speakers', async ({
   page,
   request,
 }) => {
-  const a = await upload(request, toneWav(9), 'collection');
-  const b = await upload(request, toneWav(10), 'collection');
+  const a = await upload(request, speechWav(), 'collection');
+  const b = await upload(request, speechWav(), 'collection');
+  // Grouping needs two voices to compare.
+  for (const made of [a, b]) await analyze(request, made.id, ['diarization']);
   const name = uniqueName('set');
 
   await page.goto('/collections');
@@ -34,8 +36,16 @@ test('collection: add recordings, align, play together and group speakers', asyn
   await group.getByRole('button', { name: 'Group' }).click();
   await succeeded(group);
 
+  // The people the grouping proposed for these two recordings.
+  const people = new Set<string>();
+  for (const made of [a, b]) {
+    const speakers = await (await request.get(`/api/v1/recordings/${made.id}/speakers`)).json();
+    for (const s of speakers) if (s.identity) people.add(s.identity.id);
+  }
+
   await page.getByRole('button', { name: 'Delete the collection' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(page).toHaveURL(/\/collections$/);
+  for (const id of people) await request.delete(`/api/v1/identities/${id}`);
   await remove(request, a.id, b.id);
 });
