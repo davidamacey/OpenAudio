@@ -1,50 +1,32 @@
-import { sveltekit } from "@sveltejs/kit/vite";
-import { defineConfig } from "vite";
+import { sveltekit } from '@sveltejs/kit/vite';
+import tailwindcss from '@tailwindcss/vite';
+import adapter from '@sveltejs/adapter-static';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+import { defineConfig } from 'vite';
+
+const api = { target: 'http://backend:8080', changeOrigin: true };
 
 export default defineConfig({
-  plugins: [sveltekit()],
+  // SvelteKit 3 takes its options here; svelte.config.js is gone.
+  // https://svelte.dev/docs/kit/migrating-to-sveltekit-3
+  plugins: [
+    tailwindcss(),
+    sveltekit({
+      preprocess: vitePreprocess(),
+      // Writes build/, which the production image serves.
+      adapter: adapter({ fallback: 'index.html' }),
+    }),
+  ],
   server: {
-    port: 3000,
-    host: true,
+    host: '0.0.0.0',
+    port: 5173,
     proxy: {
-      // API endpoints (with WebSocket support)
-      "/api": {
-        target: "http://backend:8080",
-        changeOrigin: true,
-        ws: true,
-        secure: false,
-        configure: (proxy) => {
-          proxy.on("proxyRes", (proxyRes, req) => {
-            // Fix redirect locations to use relative URLs instead of backend:8080
-            const location = proxyRes.headers["location"];
-            if (location && location.includes("backend:8080")) {
-              proxyRes.headers["location"] = location.replace(
-                /http:\/\/backend:8080/g,
-                "",
-              );
-            }
-          });
-        },
-      },
-      // WebSocket dedicated endpoint
-      "/api/ws": {
-        target: "ws://backend:8080",
-        ws: true,
-        changeOrigin: true,
-      },
-      // Health check endpoints
-      "/health": {
-        target: "http://backend:8080",
-        changeOrigin: true,
-      },
-      // Audio outputs from backend
-      "/outputs": {
-        target: "http://backend:8080",
-        changeOrigin: true,
-      },
+      '/api': api,
+      '/v1': api,
+      '/health': api,
+      '/docs': api,
+      '/redoc': api,
+      '/openapi.json': api,
     },
-  },
-  preview: {
-    port: 3000,
   },
 });
