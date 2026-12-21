@@ -32,15 +32,6 @@ export default defineConfig({
         ws: true,
         changeOrigin: true,
       },
-      // MinIO object storage (presigned URLs)
-      "/minio": {
-        target: "http://minio:9000",
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/minio/, ""),
-        headers: {
-          Host: "minio:9000",
-        },
-      },
       // Health check endpoints
       "/health": {
         target: "http://backend:8080",
@@ -55,11 +46,5 @@ export default defineConfig({
   },
   preview: {
     port: 3000,
-  },
-  optimizeDeps: {
-    exclude: ["wavesurfer.js", "@ffmpeg/ffmpeg", "@ffmpeg/util"],
-  },
-  worker: {
-    format: "es",
   },
 });
