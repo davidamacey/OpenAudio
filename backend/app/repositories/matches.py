@@ -87,19 +87,3 @@ def indexed_originals(db: Session, public_ids: Sequence[str]) -> dict[str, tuple
         )
     )
     return {str(p): (int(i), float(d or 0.0)) for p, i, d in rows}
-
-
-def originals_to_index(db: Session, after_id: int, limit: int) -> list[Recording]:
-    """Ready originals in id order (rebuild and backfill walk them in pages)."""
-    return list(
-        db.scalars(
-            select(Recording)
-            .where(
-                Recording.parent_id.is_(None),
-                Recording.status == RecordingStatus.ready,
-                Recording.id > after_id,
-            )
-            .order_by(Recording.id)
-            .limit(limit)
-        )
-    )
