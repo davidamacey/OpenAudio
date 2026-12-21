@@ -5,6 +5,7 @@ import type {
   CleanRequest,
   Derivation,
   IngestAccepted,
+  IntegrityReport,
   Job,
   Page,
   Peaks,
@@ -45,17 +46,28 @@ export const listVersions = async (id: string): Promise<Recording[]> =>
 export const getPeaks = async (id: string): Promise<Peaks> =>
   (await http.get(`/recordings/${id}/peaks`)).data;
 
+/** Re-hashes the stored original and compares it with the hash taken at upload. */
+export const verifyOriginal = async (id: string): Promise<IntegrityReport> =>
+  (await http.post(`/recordings/${id}/verify`)).data;
+
 export const audioUrl = (id: string): string =>
   `${API_BASE}/recordings/${id}/audio?variant=canonical`;
 
+export interface IngestOptions {
+  collectionId?: string;
+  /** Left out, the saved setting decides. */
+  analyze?: boolean;
+}
+
 export async function uploadRecording(
   file: File,
-  collectionId: string | undefined,
+  { collectionId, analyze }: IngestOptions = {},
   onProgress?: (fraction: number) => void
 ): Promise<IngestAccepted> {
   const form = new FormData();
   form.append('file', file);
   if (collectionId) form.append('collection_id', collectionId);
+  if (analyze !== undefined) form.append('analyze', String(analyze));
   const res = await http.post('/recordings', form, {
     // A large upload takes as long as it takes.
     timeout: 0,
@@ -64,8 +76,11 @@ export async function uploadRecording(
   return res.data;
 }
 
-export const importUrl = async (url: string, collectionId?: string): Promise<IngestAccepted> =>
-  (await http.post('/recordings/import-url', { url, collection_id: collectionId })).data;
+export const importUrl = async (
+  url: string,
+  { collectionId, analyze }: IngestOptions = {}
+): Promise<IngestAccepted> =>
+  (await http.post('/recordings/import-url', { url, collection_id: collectionId, analyze })).data;
 
 const work = async (path: string, body: object): Promise<Job> => (await http.post(path, body)).data;
 

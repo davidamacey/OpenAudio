@@ -1,9 +1,11 @@
 <!-- Upload files (audio or video; the server transcodes) or import from a URL. -->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { untrack } from 'svelte';
   import { errorText } from '#lib/api/client.js';
   import type { Collection, IngestAccepted, Recording } from '#lib/api/models.js';
   import { importUrl, uploadRecording } from '#lib/api/recordings.js';
+  import { getSettings } from '#lib/api/system.js';
   import { formatBytes, plural } from '#lib/format.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
@@ -35,10 +37,19 @@
   let target = $state(untrack(() => collectionId));
   let items = $state<Item[]>([]);
   let url = $state('');
+  /** Undefined until the saved default is known; the server then decides. */
+  let analyze = $state<boolean | undefined>();
   let importing = $state(false);
   let over = $state(false);
   let sending = false;
   let nextId = 0;
+
+  onMount(() => {
+    getSettings().then(
+      (s) => (analyze ??= s.auto_analyze),
+      () => {}
+    );
+  });
 
   const done = $derived(items.filter((i) => i.state === 'done').length);
 
@@ -69,9 +80,11 @@
       const current = item;
       current.state = 'uploading';
       try {
-        const res = await uploadRecording(current.file, target || undefined, (p) => {
-          current.progress = p;
-        });
+        const res = await uploadRecording(
+          current.file,
+          { collectionId: target || undefined, analyze },
+          (p) => (current.progress = p)
+        );
         current.state = 'done';
         current.recordingId = res.recording?.id ?? '';
         finished(res);
@@ -97,7 +110,7 @@
     if (!url.trim() || importing) return;
     importing = true;
     try {
-      finished(await importUrl(url.trim(), target || undefined));
+      finished(await importUrl(url.trim(), { collectionId: target || undefined, analyze }));
       toast.success('Import started; it appears in the library when the download ends.');
       url = '';
     } catch (err) {
@@ -121,6 +134,15 @@
         </select>
       </label>
     {/if}
+
+    <label class="flex items-center gap-2 text-body">
+      <input
+        type="checkbox"
+        checked={analyze ?? false}
+        onchange={(e) => (analyze = e.currentTarget.checked)}
+      />
+      Analyze after upload
+    </label>
 
     <!-- Dropping is a shortcut; the file button below does the same from the keyboard. -->
     <div

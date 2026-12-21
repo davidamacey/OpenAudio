@@ -19,6 +19,7 @@ export type {
   ExportRequest,
   Identity,
   IngestAccepted,
+  IntegrityReport,
   Job,
   JobKind,
   JobStatus,

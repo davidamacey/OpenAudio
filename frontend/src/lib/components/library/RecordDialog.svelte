@@ -96,7 +96,7 @@
       const file = new File([take.blob], `${name.trim()}.${take.extension}`, {
         type: take.blob.type,
       });
-      const res = await uploadRecording(file, collectionId);
+      const res = await uploadRecording(file, { collectionId });
       jobStore.track(res.job);
       if (res.recording) onuploaded(res.recording);
       toast.success('Recording added');

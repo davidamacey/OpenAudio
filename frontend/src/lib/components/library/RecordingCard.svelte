@@ -35,6 +35,8 @@
     {#if recording.derivation !== 'original'}
       <span class="chip chip-accent">{DERIVATION_LABEL[recording.derivation]}</span>
     {/if}
+    {#if recording.analyses.includes('diarization')}<span class="chip">Speakers</span>{/if}
+    {#if recording.analyses.includes('transcription')}<span class="chip">Transcript</span>{/if}
     {#if recording.duration_s != null}<span>{formatTime(recording.duration_s)}</span>{/if}
     <span>{formatLine(recording)}</span>
     {#if recording.size_bytes != null}<span>{formatBytes(recording.size_bytes)}</span>{/if}
