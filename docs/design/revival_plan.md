@@ -25,6 +25,16 @@ Appendix A maps every audit finding to a task.
 - GPU: never run anything on a GPU without a `relay` grant (section 6.3). Nothing in phase 0 or the lanes uses one.
 - Public repo: no LAN addresses, host paths, tokens or e-mails in committed files; host paths go behind env vars.
 
+## 0a. Owner changes, 2026-12-20 (these override anything below)
+
+- The old data was test data. The old Docker volumes, their backup and the `_legacy/` weights are **deleted**.
+  Drop A12 (legacy import), its wave step 6 import part, the "Legacy" acceptance row and open question 4.
+- Use the latest suitable model for every task, weights in the NAS audio folder, each with a model card.
+  Retired models' weights (AST once CED passes, pyannote segmentation-3.0, unused CLAP) are removed after the wave.
+- Done means fully built and working end to end, with tests: every feature has an automated test that runs in
+  the wave, including a committed Playwright suite for the UI flows. The UI is polished and the README shows it
+  with screenshots.
+
 ## 1. What is broken (short)
 
 - **Will not build or install** (IN 1-11): installer writes junk into `.env`; dev frontend image fails; enhance image
