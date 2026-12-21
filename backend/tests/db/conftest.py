@@ -62,3 +62,16 @@ def db(engine: Engine) -> Iterator[Session]:
         finally:
             session.close()
             outer.rollback()
+
+
+@pytest.fixture
+def sent(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[str, str, int]]]:
+    """Record the tasks the after-commit hook would send to Celery."""
+    from app.jobs import flow
+
+    calls: list[tuple[str, str, int]] = []
+    previous = flow.set_sender(
+        lambda name, queue, job_id, _tid: calls.append((name, queue, job_id))
+    )
+    yield calls
+    flow.set_sender(previous)

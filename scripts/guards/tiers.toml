@@ -14,3 +14,17 @@ runs = "docker compose exec backend pytest -m db --timeout=300"
 needs = ["postgres (openaudio_test database)"]
 paths = ["backend/tests/db/**"]
 markers = ["db"]
+
+[tier.gpu]
+description = "Model runners on real weights: diarization, events, emotion, transcription, separation"
+runs = "docker compose exec celery-gpu-worker pytest -m gpu --timeout=900"
+needs = ["gpu worker image", "model store at /models", "a GPU granted over relay"]
+paths = ["backend/tests/gpu/**"]
+markers = ["gpu"]
+
+[tier.e2e]
+description = "Acceptance rows of plan section 6 through the running stack"
+runs = "docker compose exec backend pytest -m e2e --timeout=900"
+needs = ["the full compose stack", "samples/ from scripts/download-samples.py"]
+paths = ["backend/tests/e2e/**"]
+markers = ["e2e"]

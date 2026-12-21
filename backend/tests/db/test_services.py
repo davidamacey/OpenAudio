@@ -1,0 +1,163 @@
+"""Services against the real schema: upload dedupe and delete, labels editing, speakers merge and
+match, identities, collections (plan 6: Ingest, Labels, Speaker match, URL import / delete)."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.errors import Conflict, Invalid
+from app.db.enums import Layer, ModelTask, RequestedVia, Source
+from app.schemas.annotations import AnnotationCreate, AnnotationUpdate, BulkRequest, BulkSet
+from app.schemas.collections import CollectionCreate
+from app.schemas.recordings import IngestAccepted
+from app.schemas.speakers import IdentityCreate, SpeakerMerge
+from app.services import collections, identities, ingest, labels, recordings, speakers
+from app.storage.local import LocalStorage
+from tests.db import factories
+
+pytestmark = pytest.mark.db
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> LocalStorage:
+    return LocalStorage(tmp_path / "media")
+
+
+def _upload(
+    db: Session, store: LocalStorage, data: bytes, collection: UUID | None = None
+) -> IngestAccepted:
+    settings = get_settings().model_copy(update={"scratch_dir": store.root.parent / "scratch"})
+    return ingest.accept_upload(
+        db,
+        store,
+        settings,
+        io.BytesIO(data),
+        "../../etc/My File.WAV",
+        collection_id=collection,
+        analyze=False,
+        via=RequestedVia.ui,
+    )
+
+
+def test_upload_stores_the_original_under_its_id_and_dedupes_into_the_collection(
+    db: Session, store: LocalStorage, sent: list
+) -> None:
+    first = _upload(db, store, b"RIFF-audio-bytes")
+    rec = first.recording
+    assert rec is not None
+    assert rec.name == "My File" and [k for k, *_ in sent] == ["openaudio.ingest"]
+    stored = list((store.root / "recordings" / str(rec.id)).iterdir())
+    assert [p.name for p in stored] == ["original.wav"]
+    coll = collections.create_collection(db, CollectionCreate(name="Case 7"))
+    again = _upload(db, store, b"RIFF-audio-bytes", coll.id)
+    assert again.recording is not None and again.recording.id == rec.id
+    assert again.recording.collection_ids == [coll.id]
+    report = recordings.verify_original(db, store, rec.id)
+    assert report.ok and report.computed_sha256 == report.stored_sha256
+
+
+def test_delete_removes_children_and_their_files(db: Session, store: LocalStorage) -> None:
+    from app.db.enums import Derivation
+
+    parent = factories.recording(db, original_key=None)
+    child = factories.recording(db, parent_id=parent.id, derivation=Derivation.cleaned)
+    for rec in (parent, child):
+        path = store.local_path(f"recordings/{rec.public_id}/canonical.flac")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+    db.commit()
+    recordings.delete_recording(db, store, parent.public_id)
+    assert not any((store.root / "recordings").iterdir())
+    assert recordings.repo.by_public_id(db, child.public_id) is None
+
+
+def test_label_editing_marks_model_rows_and_splits_and_merges(db: Session) -> None:
+    rec = factories.recording(db)
+    run = factories.run(db, rec, ModelTask.events)
+    model_row = factories.annotation(
+        db, rec, 1.0, 5.0, layer=Layer.event, source=Source.model, run_id=run.id, confidence=0.3
+    )
+    edited = labels.update_annotation(
+        db, model_row.public_id, AnnotationUpdate(label="door slam", end_s=4.0)
+    )
+    assert edited.source == Source.model_edited and edited.end_s == 4.0 and edited.edited_at
+    left, right = labels.split_annotation(db, model_row.public_id, 2.5)
+    assert (left.end_s, right.start_s, right.end_s) == (2.5, 2.5, 4.0)
+    merged = labels.merge_annotations(db, [left.id, right.id])
+    assert (merged.start_s, merged.end_s) == (1.0, 4.0)
+    with pytest.raises(Invalid):
+        labels.split_annotation(db, model_row.public_id, 9.0)
+    human = labels.create_annotation(
+        db, rec.public_id, AnnotationCreate(start_s=10, end_s=12, label="siren")
+    )
+    assert human.source == Source.human
+    result = labels.bulk(db, BulkRequest(ids=[human.id, merged.id], set=BulkSet(label="noise")))
+    assert result.count == 2
+    page = labels.list_annotations(db, rec.public_id, layer=None, cursor=None, limit=1)
+    assert len(page.items) == 1 and page.next_cursor
+    second = labels.list_annotations(
+        db, rec.public_id, layer=None, cursor=page.next_cursor, limit=1
+    )
+    assert second.items[0].id != page.items[0].id
+    hits = labels.search(db, "noi%se", layer=None, cursor=None, limit=10)
+    assert hits.items == []  # % is matched literally, not as a wildcard
+
+
+def test_review_queue_lists_low_confidence_model_rows_until_accepted(db: Session) -> None:
+    rec = factories.recording(db)
+    run = factories.run(db, rec, ModelTask.events)
+    low = factories.annotation(
+        db, rec, 0, 1, layer=Layer.event, source=Source.model, run_id=run.id, confidence=0.2
+    )
+    factories.annotation(
+        db, rec, 1, 2, layer=Layer.event, source=Source.model, run_id=run.id, confidence=0.9
+    )
+    queue = labels.review(db, layer=Layer.event, max_confidence=0.5, cursor=None, limit=10)
+    assert [i.annotation.id for i in queue.items] == [low.public_id]
+    labels.bulk(db, BulkRequest(ids=[low.public_id], accept=True))
+    assert (
+        labels.review(db, layer=Layer.event, max_confidence=0.5, cursor=None, limit=10).items == []
+    )
+
+
+def test_speaker_merge_rejects_self_and_recomputes(db: Session) -> None:
+    rec = factories.recording(db)
+    run = factories.run(db, rec, ModelTask.diarization)
+    a = factories.speaker(db, rec, run, "SPEAKER_00", factories.unit(0))
+    b = factories.speaker(db, rec, run, "SPEAKER_01", factories.unit(1))
+    factories.annotation(
+        db, rec, 0, 4, layer=Layer.speaker, source=Source.model, run_id=run.id, speaker_id=a.id
+    )
+    factories.annotation(
+        db, rec, 4, 6, layer=Layer.speaker, source=Source.model, run_id=run.id, speaker_id=b.id
+    )
+    with pytest.raises(Invalid):
+        speakers.merge_speakers(db, SpeakerMerge(source_ids=[a.public_id], target_id=a.public_id))
+    merged = speakers.merge_speakers(
+        db, SpeakerMerge(source_ids=[b.public_id], target_id=a.public_id)
+    )
+    assert merged.segment_count == 2 and merged.speech_s == pytest.approx(6.0)
+
+
+def test_the_same_voice_in_another_recording_ranks_its_identity_first(db: Session) -> None:
+    rec1, rec2 = factories.recording(db), factories.recording(db)
+    run1, run2 = (
+        factories.run(db, rec1, ModelTask.diarization),
+        factories.run(db, rec2, ModelTask.diarization),
+    )
+    alice1 = factories.speaker(db, rec1, run1, "SPEAKER_00", factories.unit(3, noise=0.05, seed=1))
+    bob = factories.speaker(db, rec1, run1, "SPEAKER_01", factories.unit(7))
+    alice2 = factories.speaker(db, rec2, run2, "SPEAKER_00", factories.unit(3, noise=0.05, seed=2))
+    identities.create_identity(db, IdentityCreate(name="Alice", speaker_ids=[alice1.public_id]))
+    identities.create_identity(db, IdentityCreate(name="Bob", speaker_ids=[bob.public_id]))
+    found = speakers.matches(db, alice2.public_id, limit=5)
+    assert found.identities[0].identity.name == "Alice"
+    assert found.identities[0].similarity > found.identities[1].similarity
+    with pytest.raises(Conflict):
+        identities.create_identity(db, IdentityCreate(name="alice"))

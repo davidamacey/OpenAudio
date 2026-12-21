@@ -1,0 +1,172 @@
+"""Every repository query uses its index (database.md: an index and a query-plan test per query).
+
+Each repository function runs once while a listener captures its SQL; the statement is then
+EXPLAINed with sequential scans disabled and the plan must name the expected index (for the two
+ILIKE searches on a small table the planner may prefer the order index with a filter over the
+trigram index, so any index of that table passes; no sequential scan ever does). Speaker match
+must go through the vchordrq index (plan 6: Speaker match).
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from sqlalchemy import event, text
+from sqlalchemy.orm import Session
+
+from app.db.enums import JobKind, JobStatus, Layer, ModelTask, Source
+from app.db.models import Job
+from app.repositories import jobs as jobs_repo
+from app.repositories import labels as labels_repo
+from app.repositories import recordings as rec_repo
+from app.repositories import speakers as speakers_repo
+from tests.db import factories
+
+pytestmark = pytest.mark.db
+
+
+@contextmanager
+def captured(db: Session) -> Iterator[list[tuple[str, Any]]]:
+    seen: list[tuple[str, Any]] = []
+    conn = db.connection()
+
+    def grab(_conn: Any, _cursor: Any, statement: str, params: Any, _ctx: Any, _many: bool) -> None:
+        if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+            seen.append((statement, params))
+
+    event.listen(conn, "before_cursor_execute", grab)
+    try:
+        yield seen
+    finally:
+        event.remove(conn, "before_cursor_execute", grab)
+
+
+def plan_of(db: Session, call: Callable[[], object]) -> str:
+    with captured(db) as seen:
+        call()
+    assert seen, "the repository function ran no SELECT"
+    statement, params = seen[-1]
+    raw = db.connection().connection.dbapi_connection
+    assert raw is not None
+    with raw.cursor() as cur:
+        cur.execute("SET LOCAL enable_seqscan = off")
+        cur.execute("EXPLAIN (FORMAT JSON) " + statement, params)
+        row = cur.fetchone()
+    assert row is not None
+    return json.dumps(row[0])
+
+
+@pytest.fixture
+def seeded(db: Session) -> dict[str, Any]:
+    recs = [factories.recording(db) for _ in range(30)]
+    run = factories.run(db, recs[0], ModelTask.diarization)
+    spk = factories.speaker(db, recs[0], run, "SPEAKER_00", factories.unit(1))
+    for i, r in enumerate(recs[:5]):
+        factories.annotation(
+            db,
+            r,
+            0.0,
+            1.0 + i,
+            layer=Layer.event,
+            source=Source.model,
+            confidence=0.2,
+            label="dog bark",
+        )
+    db.flush()
+    db.execute(text("ANALYZE"))
+    return {"recs": recs, "spk": spk}
+
+
+CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
+    "recordings page": (
+        "ix_recordings_created_at_id",
+        lambda db, _s: rec_repo.list_page(
+            db,
+            collection_id=None,
+            status=None,
+            derivation=None,
+            q=None,
+            after=(datetime.now(UTC), 10**9),
+            limit=50,
+        ),
+    ),
+    "recordings by hash": (
+        "uq_recordings_source_sha256_original",
+        lambda db, s: rec_repo.original_by_sha(db, s["recs"][3].source_sha256),
+    ),
+    "recordings name search": (
+        "ix_recordings_",
+        lambda db, _s: rec_repo.list_page(
+            db, collection_id=None, status=None, derivation=None, q="rec 1", after=None, limit=50
+        ),
+    ),
+    "annotations of a recording": (
+        "ix_annotations_recording_layer_start",
+        lambda db, s: labels_repo.list_page(
+            db, s["recs"][0].id, layer=Layer.event, after=None, limit=200
+        ),
+    ),
+    "review queue": (
+        "ix_annotations_review",
+        lambda db, _s: labels_repo.review_page(
+            db, layer=Layer.event, max_confidence=0.6, after=None, limit=50
+        ),
+    ),
+    "label search": (
+        "_annotations",
+        lambda db, _s: labels_repo.search_page(db, "bark", layer=None, after=None, limit=50),
+    ),
+    "jobs page": (
+        "ix_jobs_created_at_id",
+        lambda db, _s: jobs_repo.list_page(
+            db,
+            status=None,
+            recording_id=None,
+            kind=None,
+            after=(datetime.now(UTC), 10**9),
+            limit=50,
+        ),
+    ),
+    "jobs of a recording": (
+        "ix_jobs_recording_created_at",
+        lambda db, s: jobs_repo.latest_for_recording(db, s["recs"][0].id),
+    ),
+    "speaker match": (
+        "ix_speakers_embedding_vchordrq",
+        lambda db, _s: speakers_repo.nearest_speakers(
+            db, factories.unit(1), exclude_recording=-1, limit=5
+        ),
+    ),
+    "identity match": (
+        "ix_identities_centroid_vchordrq",
+        lambda db, _s: speakers_repo.nearest_identities(db, factories.unit(1), 5),
+    ),
+    "speakers of a recording": (
+        "uq_speakers_recording_id",
+        lambda db, s: speakers_repo.of_recording(db, s["recs"][0].id),
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_query_uses_its_index(db: Session, seeded: dict[str, Any], name: str) -> None:
+    index, call = CASES[name]
+    plan = plan_of(db, lambda: call(db, seeded))
+    assert "Seq Scan" not in plan, f"{name}: sequential scan in {plan}"
+    assert index in plan, f"{name}: expected {index} in the plan, got {plan}"
+
+
+def test_stale_job_reaper_uses_the_status_index(db: Session) -> None:
+    rec = factories.recording(db)
+    db.add(
+        Job(kind=JobKind.vad, status=JobStatus.queued, recording_id=rec.id, params={}, result={})
+    )
+    db.flush()
+    now = datetime.now(UTC)
+    plan = plan_of(db, lambda: jobs_repo.stale(db, queued_before=now, running_before=now))
+    assert "ix_jobs_status_created_at" in plan
