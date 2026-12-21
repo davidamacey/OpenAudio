@@ -23,6 +23,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
+      testIgnore: /safari\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -32,6 +33,12 @@ export default defineConfig({
           args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
         },
       },
+    },
+    {
+      // `npx playwright install webkit`
+      name: 'safari',
+      testMatch: /safari\.spec\.ts/,
+      use: { ...devices['Desktop Safari'], channel: undefined },
     },
   ],
 });
