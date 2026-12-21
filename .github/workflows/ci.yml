@@ -1,0 +1,150 @@
+# The same checks as a developer's machine (hooks, both stages), the unit tests of every part, the compose
+# files and the images. Actions are pinned by full commit SHA with the tag in a comment (resolved with
+# `gh api`), tools by release checksum. Tests that need a database or a GPU run on the development machine.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  hooks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Both run from the wrong folder in .pre-commit-config.yaml; the python and frontend jobs run them.
+      SKIP: mypy,ts-typecheck
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the history secret scan reads every commit
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Install the locked development environment
+        run: |
+          python -m pip install uv==0.14.0
+          uv venv .venv
+          uv pip install --python .venv/bin/python --no-deps -r backend/requirements/dev.lock
+      - name: Install hadolint
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/bin/hadolint" \
+            https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-linux-x86_64
+          echo "f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3  $RUNNER_TEMP/bin/hadolint" \
+            | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/hadolint"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Commit-stage hooks on all files
+        run: .venv/bin/pre-commit run --all-files --show-diff-on-failure
+      - name: Push-stage hooks on all files
+        run: .venv/bin/pre-commit run --all-files --hook-stage pre-push --show-diff-on-failure
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install the locked development environment
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python -m pip install uv==0.14.0
+          uv venv .venv
+          uv pip install --python .venv/bin/python --no-deps -r backend/requirements/dev.lock
+      - name: Type check
+        working-directory: backend
+        run: ../.venv/bin/mypy app
+      - name: Unit tests
+        run: >
+          .venv/bin/pytest -m "not (db or gpu or e2e)"
+          backend/tests tests/scripts integrations/openwebui/tests
+      - name: Shell tests
+        run: |
+          for test in tests/shell/test_*.sh; do
+            timeout 300 "$test"
+          done
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Placeholders for interpolation only; nothing is started.
+      POSTGRES_PASSWORD: ci-only
+      REDIS_PASSWORD: ci-only
+      OPENWEBUI_NETWORK: ci-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Every overlay combination parses
+        run: |
+          for files in docker-compose.yml \
+            docker-compose.yml:docker-compose.override.yml \
+            docker-compose.yml:docker-compose.prod.yml \
+            docker-compose.yml:docker-compose.override.yml:docker-compose.openwebui.yml \
+            docker-compose.yml:docker-compose.prod.yml:docker-compose.openwebui.yml; do
+            echo "$files"
+            COMPOSE_FILE="$files" docker compose --env-file /dev/null --profile tools config -q
+          done
+
+  images:
+    # The GPU image does not fit a hosted runner's disk; scripts/build-push.sh builds and scans it at release.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [backend, frontend, postgres]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Trivy
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/trivy.tar.gz" \
+            https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  $RUNNER_TEMP/trivy.tar.gz" \
+            | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/bin" trivy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build and scan
+        run: ./scripts/build-push.sh --no-push --only "${{ matrix.image }}"

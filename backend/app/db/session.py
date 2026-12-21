@@ -1,77 +1,60 @@
-"""
-Database Session Configuration
+"""Engine and sessions: a bounded pool, one session per request or unit of work."""
 
-SQLAlchemy session factory and engine setup.
-"""
+from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Iterator
+from contextlib import contextmanager
+from functools import lru_cache
 
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import settings
+from app.core.config import get_settings
 
-# Create database engine
-engine = create_engine(
-    settings.DATABASE_URL,
-    pool_size=settings.DATABASE_POOL_SIZE,
-    max_overflow=settings.DATABASE_MAX_OVERFLOW,
-    pool_timeout=settings.DATABASE_POOL_TIMEOUT,
-    echo=settings.DATABASE_ECHO,
-    pool_pre_ping=True,  # Enable connection health checks
-    pool_recycle=1800,  # Recycle connections after 30 minutes
-)
-
-# Create session factory
-SessionLocal = sessionmaker(
-    autocommit=False,
-    autoflush=False,
-    bind=engine,
-)
+# Bounded pool (database.md): a request waiting longer than POOL_TIMEOUT_S gets a 503.
+POOL_SIZE = 10
+POOL_TIMEOUT_S = 5.0
 
 
-def get_db() -> Generator[Session, None, None]:
-    """
-    Get a database session.
+@lru_cache
+def get_engine() -> Engine:
+    settings = get_settings()
+    return create_engine(
+        settings.database_url,
+        pool_size=POOL_SIZE,
+        max_overflow=0,
+        pool_timeout=POOL_TIMEOUT_S,
+        pool_pre_ping=True,
+        pool_recycle=1800,
+    )
 
-    Yields a session and ensures it's closed after use.
-    Use as a FastAPI dependency.
-    """
-    db = SessionLocal()
+
+@lru_cache
+def _session_factory() -> sessionmaker[Session]:
+    return sessionmaker(bind=get_engine(), autoflush=False, expire_on_commit=False)
+
+
+def get_db() -> Iterator[Session]:
+    """FastAPI dependency: one session per request, committed by the service that writes."""
+    session = _session_factory()()
     try:
-        yield db
+        yield session
+    except Exception:
+        session.rollback()
+        raise
     finally:
-        db.close()
+        session.close()
 
 
-class SessionManager:
-    """
-    Context manager for database sessions.
-
-    Usage:
-        with SessionManager() as db:
-            db.query(Model).all()
-    """
-
-    def __init__(self):
-        self.db: Session | None = None
-
-    def __enter__(self) -> Session:
-        self.db = SessionLocal()
-        return self.db
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        if self.db:
-            if exc_type is not None:
-                self.db.rollback()
-            self.db.close()
-
-
-def get_session() -> Session:
-    """
-    Get a new database session.
-
-    Remember to close the session when done!
-    Prefer using get_db() as a dependency or SessionManager for context management.
-    """
-    return SessionLocal()
+@contextmanager
+def session_scope() -> Iterator[Session]:
+    """One unit of work for workers: commit on success, roll back on error, always close."""
+    session = _session_factory()()
+    try:
+        yield session
+        session.commit()
+    except BaseException:
+        session.rollback()
+        raise
+    finally:
+        session.close()

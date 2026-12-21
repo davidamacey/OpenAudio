@@ -1,137 +1,57 @@
-# OpenAudio Development Overrides
-# This file is AUTOMATICALLY loaded in development (no -f flag needed!)
-#
-# Usage: Just run `docker compose up` - this file merges with docker-compose.yml
-#
-# This file contains ONLY development-specific settings:
-#   - Build from local Dockerfile
-#   - Mount source code for live reloading
-#   - Development-specific commands
-#
-# Volume strategy:
-#   ./backend:/app              - Bind mount for live-reload of source code
-#   openaudio_data:/app/data    - Named volume shadows the data/ subdirectory so
-#                                 runtime files (uploads, outputs, temp) are never
-#                                 written to the host source tree. This volume is
-#                                 defined in docker-compose.yml and persists across
-#                                 container restarts.
-#
-# GPU Runtime: To enable GPU acceleration, also load docker-compose.gpu.yml:
-#   docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.gpu.yml up
-#   OR use: ./openaudio.sh start gpu
+# Development overlay: local `dev` images (with the test tools), source mounts, API reload and the Vite
+# dev server. Samples (scripts/download-samples.py) are mounted at /samples.
+
+x-source: &source
+  - ./backend:/app
+  - ./samples:/samples:ro
+
+x-app: &app
+  image: openaudio-backend:dev
 
 services:
   backend:
-    image: openaudio-backend:latest
+    environment:
+      SAMPLES_DIR: /samples
+    <<: *app
     build:
-      context: ./backend
-      dockerfile: Dockerfile
-    volumes:
-      - ./backend:/app
-      - openaudio_data:/app/data
-      - ./samples:/app/samples:ro
+      target: dev
     command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
-    environment:
-      - LOG_LEVEL=DEBUG
-
-  celery-torch-worker:
-    image: openaudio-torch:latest
-    build:
-      context: ./backend
-      dockerfile: Dockerfile.torch
-    volumes:
-      - ./backend:/app
-      - openaudio_data:/app/data
-      - ./samples:/app/samples:ro
-      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
-      - ${MODEL_CACHE_DIR:-./models}/beats:/home/openaudio/.cache/beats
-      - ${MODEL_CACHE_DIR:-./models}/modelscope:/home/openaudio/.cache/modelscope
-    environment:
-      - LOG_LEVEL=DEBUG
-      - HF_HUB_OFFLINE=1
-      - TRANSFORMERS_OFFLINE=1
-      - SKIP_MODEL_PRELOAD=true
-
-  celery-sam-worker:
-    image: openaudio-sam:latest
-    build:
-      context: ./backend
-      dockerfile: Dockerfile.sam
-    volumes:
-      - ./backend:/app
-      - openaudio_data:/app/data
-      - ./samples:/app/samples:ro
-      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
-    environment:
-      - LOG_LEVEL=DEBUG
-
-  celery-enhance-worker:
-    image: openaudio-enhance:latest
-    build:
-      context: ./backend
-      dockerfile: Dockerfile.enhance
-    volumes:
-      - ./backend:/app
-      - openaudio_data:/app/data
-      - ./samples:/app/samples:ro
-      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
-      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
-    environment:
-      - LOG_LEVEL=DEBUG
+    volumes: *source
 
   celery-cpu-worker:
-    image: openaudio-backend:latest
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    volumes:
-      - ./backend:/app
-      - openaudio_data:/app/data
-      - ./samples:/app/samples:ro
-      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
-      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
-    environment:
-      - LOG_LEVEL=DEBUG
+    <<: *app
+    volumes: *source
 
   celery-beat:
-    image: openaudio-backend:latest
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    <<: *app
     volumes:
       - ./backend:/app
-      - openaudio_data:/app/data
+
+  flower:
+    <<: *app
+    volumes:
+      - ./backend:/app
+
+  celery-gpu-worker:
     environment:
-      - LOG_LEVEL=DEBUG
+      SAMPLES_DIR: /samples
+    image: openaudio-gpu:dev
+    build:
+      target: dev
+    volumes: *source
+
+  model-downloader:
+    image: openaudio-gpu:dev
 
   frontend:
     image: openaudio-frontend:dev
     build:
-      context: ./frontend
       dockerfile: Dockerfile.dev
     volumes:
       - ./frontend:/app
-    ports:
-      - "${FRONTEND_PORT:-5473}:3000"
-    environment:
-      - NODE_ENV=development
+      - /app/node_modules
+    ports: !override
+      - "${API_BIND_ADDRESS:-0.0.0.0}:${FRONTEND_PORT:-5473}:5173"
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:5173"]
       start_period: 30s
-
-  flower:
-    image: openaudio-backend:latest
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    volumes:
-      - ./backend:/app
-      - openaudio_data:/app/data
-      - flower_data:/app/flower-db
-    environment:
-      - LOG_LEVEL=DEBUG

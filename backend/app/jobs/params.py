@@ -1,0 +1,124 @@
+"""The parameters each job kind stores in `jobs.params` (public ids only; validated on write and read).
+
+Upload, `/analyze`, `/v1`, batches and retry all build jobs from these models, so a retry runs with
+exactly the parameters of the original (BE H4).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.db.enums import JobKind
+from app.schemas.collections import AlignRequest, ClusterRequest
+from app.schemas.exports import ExportRequest
+from app.schemas.recordings import (
+    AnalysisStep,
+    AnalyzeOptions,
+    BatchOperation,
+    CleanRequest,
+    RedactRequest,
+    SeparateRequest,
+    SplitRequest,
+    TrimRequest,
+)
+
+
+class _Params(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class IngestParams(_Params):
+    analyze: bool = False
+
+
+class UrlImportParams(_Params):
+    url: str
+    collection_id: UUID | None = None
+    analyze: bool = False
+
+
+class AnalyzeParams(_Params):
+    steps: list[AnalysisStep] = Field(min_length=1)
+    options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
+
+
+class StepParams(_Params):
+    options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
+
+
+class BatchParams(_Params):
+    operation: BatchOperation
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class PipelineParams(_Params):
+    """A tool submission: get the audio in (ingest or URL import), then run one operation."""
+
+    operation: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+JOB_PARAMS: dict[JobKind, type[BaseModel]] = {
+    JobKind.ingest: IngestParams,
+    JobKind.url_import: UrlImportParams,
+    JobKind.analyze: AnalyzeParams,
+    JobKind.vad: StepParams,
+    JobKind.diarization: StepParams,
+    JobKind.events: StepParams,
+    JobKind.emotion: StepParams,
+    JobKind.transcription: StepParams,
+    JobKind.features: StepParams,
+    JobKind.enhance: CleanRequest,
+    JobKind.separation: SeparateRequest,
+    JobKind.export: ExportRequest,
+    JobKind.cluster: ClusterRequest,
+    JobKind.align: AlignRequest,
+    JobKind.trim: TrimRequest,
+    JobKind.split_: SplitRequest,
+    JobKind.redact: RedactRequest,
+    JobKind.batch: BatchParams,
+    JobKind.pipeline: PipelineParams,
+}
+
+# Parents only coordinate their children; they have no Celery task.
+PARENT_KINDS = frozenset({JobKind.analyze, JobKind.batch, JobKind.pipeline})
+# Children of these run one after another; a batch runs its children side by side.
+SEQUENTIAL_KINDS = frozenset({JobKind.analyze, JobKind.pipeline})
+STEP_KINDS: dict[str, JobKind] = {
+    "vad": JobKind.vad,
+    "diarization": JobKind.diarization,
+    "events": JobKind.events,
+    "emotion": JobKind.emotion,
+    "transcription": JobKind.transcription,
+    "features": JobKind.features,
+}
+# Steps run in this order whatever order the request lists them in: emotion and transcription
+# read diarization's speaker turns (BE M3).
+STEP_ORDER: tuple[AnalysisStep, ...] = (
+    "vad",
+    "diarization",
+    "transcription",
+    "emotion",
+    "events",
+    "features",
+)
+
+
+def ordered_steps(steps: Iterable[AnalysisStep]) -> list[AnalysisStep]:
+    """The requested steps in the order they must run, with what they depend on added."""
+    wanted: set[AnalysisStep] = set(steps)
+    # Emotion is scored per stretch of speech, which only diarization or speech detection provides.
+    if "emotion" in wanted and not wanted & {"vad", "diarization"}:
+        wanted.add("vad")
+    return [s for s in STEP_ORDER if s in wanted]
+
+
+def validate(kind: JobKind, params: BaseModel | dict[str, Any]) -> dict[str, Any]:
+    """Validate params for a kind and return the JSON form stored in `jobs.params`."""
+    model = JOB_PARAMS[kind]
+    data = params.model_dump(mode="json") if isinstance(params, BaseModel) else params
+    return model.model_validate(data).model_dump(mode="json")

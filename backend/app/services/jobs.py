@@ -1,0 +1,120 @@
+"""Jobs: list, read, cancel (cooperative for running ones), retry with the same parameters."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from app.core.errors import Conflict, NotFound
+from app.db.enums import JobKind, JobStatus, RequestedVia
+from app.db.models import Job
+from app.jobs import flow
+from app.jobs.params import PARENT_KINDS, AnalyzeParams, BatchParams
+from app.repositories import jobs as repo
+from app.repositories import recordings as rec_repo
+from app.repositories.paging import decode_cursor, encode_cursor, split_page
+from app.schemas.common import Page
+from app.schemas.jobs import Job as JobOut
+from app.schemas.recordings import BatchRequest
+from app.services import views
+
+RETRYABLE = frozenset({JobStatus.failed, JobStatus.cancelled, JobStatus.skipped})
+
+
+def get_row(db: Session, job_id: UUID, *, for_update: bool = False) -> Job:
+    job = repo.by_public_id(db, job_id, for_update=for_update)
+    if job is None:
+        raise NotFound("job not found")
+    return job
+
+
+def list_jobs(
+    db: Session,
+    *,
+    status: JobStatus | None,
+    recording: UUID | None,
+    kind: JobKind | None,
+    cursor: str | None,
+    limit: int,
+) -> Page[JobOut]:
+    recording_id = None
+    if recording is not None:
+        rec = rec_repo.by_public_id(db, recording)
+        if rec is None:
+            raise NotFound("recording not found")
+        recording_id = rec.id
+    after = decode_cursor(cursor, (datetime, int))
+    rows, more = split_page(
+        repo.list_page(
+            db,
+            status=status,
+            recording_id=recording_id,
+            kind=kind,
+            after=(after[0], after[1]) if after else None,
+            limit=limit,
+        ),
+        limit,
+    )
+    nxt = encode_cursor(rows[-1].created_at, rows[-1].id) if more else None
+    return Page(items=views.jobs(db, rows), next_cursor=nxt)
+
+
+def get_job(db: Session, job_id: UUID) -> JobOut:
+    return views.job(db, get_row(db, job_id))
+
+
+def cancel_job(db: Session, job_id: UUID) -> JobOut:
+    job = get_row(db, job_id, for_update=True)
+    flow.cancel(db, job)
+    db.commit()
+    return views.job(db, job)
+
+
+def retry_job(db: Session, job_id: UUID) -> JobOut:
+    """A new job of the same kind, recording and parameters (BE H4). Ingest retries re-ingest."""
+    old = get_row(db, job_id)
+    if old.status not in RETRYABLE:
+        raise Conflict(
+            f"only failed, cancelled or skipped jobs can be retried (this one is {old.status.value})"
+        )
+    if old.kind == JobKind.batch:
+        from app.services import work
+
+        batch_params = BatchParams.model_validate(old.params)
+        kids = repo.children(db, old.id)
+        rec_ids = [k.recording_id for k in kids if k.recording_id]
+        publics = [r.public_id for r in rec_repo.by_ids(db, rec_ids)]
+        return work.batch(
+            db,
+            BatchRequest(
+                recording_ids=publics, operation=batch_params.operation, params=batch_params.params
+            ),
+            via=RequestedVia.retry,
+        )
+    if old.kind == JobKind.analyze:
+        from app.services.work import build_analyze_chain
+
+        if old.recording_id is None:
+            raise Conflict("the job's recording is gone")
+        chain_params = AnalyzeParams.model_validate(old.params)
+        chain = build_analyze_chain(
+            db, old.recording_id, chain_params.steps, chain_params.options, via=RequestedVia.retry
+        )
+        flow.start_children(db, chain)
+        db.commit()
+        return views.job(db, chain)
+    if old.kind in PARENT_KINDS:
+        raise Conflict(f"{old.kind.value} jobs cannot be retried")
+    job = flow.create(
+        db,
+        old.kind,
+        old.params,
+        via=RequestedVia.retry,
+        recording_id=old.recording_id,
+        collection_id=old.collection_id,
+    )
+    flow.enqueue(db, job)
+    db.commit()
+    return views.job(db, job)

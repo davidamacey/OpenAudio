@@ -1,0 +1,115 @@
+"""Pure post-processing shared by the analysis handlers (no I/O, unit tested)."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from app.ml.runtime import EventTag, Span, Turn, Word
+
+
+@dataclass(frozen=True)
+class Window:
+    start_s: float
+    end_s: float
+    probs: dict[str, float]
+
+
+def windows(duration_s: float, size_s: float, hop_s: float) -> list[Span]:
+    """Analysis windows covering [0, duration); the last one ends at the duration."""
+    if duration_s <= 0:
+        return []
+    out: list[Span] = []
+    start = 0.0
+    while start < duration_s:
+        end = min(duration_s, start + size_s)
+        out.append(Span(start, end))
+        if end >= duration_s:
+            break
+        start += hop_s
+    return out
+
+
+def merge_events(scored: Sequence[Window], threshold: float, top_k: int = 5) -> list[EventTag]:
+    """Per window keep the top_k classes at or above threshold, then join consecutive windows of
+    the same class into one event with the highest confidence seen."""
+    open_events: dict[str, EventTag] = {}
+    done: list[EventTag] = []
+    for win in scored:
+        ranked = sorted(win.probs.items(), key=lambda kv: kv[1], reverse=True)[:top_k]
+        active = {label: p for label, p in ranked if p >= threshold}
+        for label in list(open_events):
+            if label not in active:
+                done.append(open_events.pop(label))
+        for label, p in active.items():
+            ev = open_events.get(label)
+            if ev is not None and win.start_s <= ev.end_s + 1e-6:
+                open_events[label] = EventTag(
+                    ev.start_s, max(ev.end_s, win.end_s), label, max(ev.confidence, p)
+                )
+            else:
+                if ev is not None:
+                    done.append(ev)
+                open_events[label] = EventTag(win.start_s, win.end_s, label, p)
+    done.extend(open_events.values())
+    return sorted(done, key=lambda e: (e.start_s, -e.confidence, e.label))
+
+
+def overlap(a0: float, a1: float, b0: float, b1: float) -> float:
+    return max(0.0, min(a1, b1) - max(a0, b0))
+
+
+def assign_speakers(
+    items: Sequence[Span], turns: Sequence[tuple[float, float, int | None]]
+) -> list[int | None]:
+    """For each span, the speaker whose turn overlaps it most; the nearest turn when none does."""
+    if not turns:
+        return [None] * len(items)
+    ordered = sorted(turns)
+    out: list[int | None] = []
+    for item in items:
+        best: int | None = None
+        best_overlap = 0.0
+        nearest: tuple[float, int | None] = (float("inf"), None)
+        for t0, t1, spk in ordered:
+            if t0 > item.end_s + 30:
+                break
+            ov = overlap(item.start_s, item.end_s, t0, t1)
+            if ov > best_overlap:
+                best, best_overlap = spk, ov
+            gap = max(t0 - item.end_s, item.start_s - t1, 0.0)
+            if gap < nearest[0]:
+                nearest = (gap, spk)
+        out.append(best if best_overlap > 0 else nearest[1])
+    return out
+
+
+def emotion_spans(
+    turns: Sequence[tuple[float, float, int | None]], min_s: float, max_s: float
+) -> list[tuple[float, float, int | None]]:
+    """Turns cut into pieces of at most max_s; pieces shorter than min_s are dropped (no row)."""
+    out = []
+    for t0, t1, spk in turns:
+        start = t0
+        while t1 - start >= min_s:
+            end = min(t1, start + max_s)
+            if t1 - end < min_s:
+                end = t1
+            out.append((start, end, spk))
+            start = end
+    return out
+
+
+def speaker_stats(turns: Sequence[Turn]) -> dict[str, tuple[float, int]]:
+    """label -> (seconds of speech, number of turns)."""
+    seconds: dict[str, float] = defaultdict(float)
+    counts: dict[str, int] = defaultdict(int)
+    for t in turns:
+        seconds[t.speaker] += t.end_s - t.start_s
+        counts[t.speaker] += 1
+    return {k: (seconds[k], counts[k]) for k in seconds}
+
+
+def words_in(words: Sequence[Word], start_s: float, end_s: float) -> list[Word]:
+    return [w for w in words if w.start_s >= start_s - 1e-6 and w.end_s <= end_s + 1e-6]

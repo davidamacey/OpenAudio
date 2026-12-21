@@ -1,149 +1,16 @@
-# OpenAudio Production Overrides
-# Use with: docker compose -f docker-compose.yml -f docker-compose.prod.yml up
-#
-# This file contains ONLY production-specific settings:
-#   - Pull pre-built images from Docker Hub (no build contexts)
-#   - Production volume configurations
-#   - Resource limits for stability
-#
-# Version pinning: Set IMAGE_TAG in .env (e.g., IMAGE_TAG=1.0) to pin a release.
-#   Default: latest
-#
-# GPU Runtime: To enable GPU acceleration, also load docker-compose.gpu.yml:
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.gpu.yml up
+# Published images from Docker Hub instead of a local build. Pin a release with IMAGE_TAG in .env.
+
+x-pull: &pull
+  build: !reset null
+  pull_policy: missing
 
 services:
-  backend:
-    image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
-    pull_policy: always
-    environment:
-      - LOG_LEVEL=INFO
-    deploy:
-      resources:
-        limits:
-          memory: 4G
-        reservations:
-          memory: 1G
-
-  celery-torch-worker:
-    image: davidamacey/openaudio-torch:${IMAGE_TAG:-latest}
-    pull_policy: always
-    volumes:
-      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
-    environment:
-      - LOG_LEVEL=INFO
-    deploy:
-      resources:
-        limits:
-          memory: 16G
-        reservations:
-          memory: 4G
-
-  celery-sam-worker:
-    image: davidamacey/openaudio-sam:${IMAGE_TAG:-latest}
-    pull_policy: always
-    volumes:
-      - ${MODEL_CACHE_DIR:-./models}/huggingface:/home/openaudio/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./models}/torch:/home/openaudio/.cache/torch
-    environment:
-      - LOG_LEVEL=INFO
-    deploy:
-      resources:
-        limits:
-          memory: 16G
-        reservations:
-          memory: 4G
-
-  celery-enhance-worker:
-    image: davidamacey/openaudio-enhance:${IMAGE_TAG:-latest}
-    pull_policy: always
-    environment:
-      - LOG_LEVEL=INFO
-    deploy:
-      resources:
-        limits:
-          memory: 4G
-        reservations:
-          memory: 1G
-
-  celery-cpu-worker:
-    image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
-    pull_policy: always
-    environment:
-      - LOG_LEVEL=INFO
-    deploy:
-      resources:
-        limits:
-          memory: 4G
-        reservations:
-          memory: 1G
-
-  celery-beat:
-    image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
-    pull_policy: always
-    environment:
-      - LOG_LEVEL=INFO
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-        reservations:
-          memory: 128M
-
-  frontend:
-    image: davidamacey/openaudio-frontend:${IMAGE_TAG:-latest}
-    pull_policy: always
-    ports:
-      - "${FRONTEND_PORT:-5473}:8080"
-    environment:
-      - NODE_ENV=production
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-        reservations:
-          memory: 128M
-
-  flower:
-    image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
-    pull_policy: always
-    environment:
-      - LOG_LEVEL=INFO
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-        reservations:
-          memory: 128M
-
-  # Infrastructure services resource limits
-  postgres:
-    deploy:
-      resources:
-        limits:
-          memory: 2G
-        reservations:
-          memory: 512M
-
-  redis:
-    deploy:
-      resources:
-        limits:
-          memory: 1G
-        reservations:
-          memory: 256M
-
-  minio:
-    deploy:
-      resources:
-        limits:
-          memory: 2G
-        reservations:
-          memory: 512M
+  postgres: *pull
+  backend: *pull
+  celery-cpu-worker: *pull
+  celery-gpu-worker: *pull
+  celery-beat: *pull
+  flower: *pull
+  frontend: *pull
+  model-downloader:
+    pull_policy: missing

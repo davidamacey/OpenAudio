@@ -1,48 +1,60 @@
 <script lang="ts">
-  import "../app.css";
-  import { onMount } from "svelte";
-  import Header from "$components/layout/Header.svelte";
-  import Toast from "$components/common/Toast.svelte";
-  import AuthGuard from "$components/auth/AuthGuard.svelte";
-  import { authStore } from "$lib/stores/auth.svelte";
+  import '../app.css';
+  import { onMount, type Snippet } from 'svelte';
+  import { listJobs } from '#lib/api/jobs.js';
+  import Announcer from '#lib/components/Announcer.svelte';
+  import AppSidebar from '#lib/components/shell/AppSidebar.svelte';
+  import StatusChips from '#lib/components/shell/StatusChips.svelte';
+  import Toasts from '#lib/components/Toasts.svelte';
+  import { KIND_LABEL } from '#lib/jobs.js';
+  import { jobStore } from '#lib/stores/jobs.svelte.js';
+  import { systemStore } from '#lib/stores/system.svelte.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
 
-  let { children } = $props();
+  let { children }: { children: Snippet } = $props();
 
   onMount(() => {
-    authStore.init();
+    const stop = systemStore.watch();
+    // A long job ends while you are somewhere else: say so.
+    const unsubscribe = jobStore.onFinished((job) => {
+      const name = KIND_LABEL[job.kind];
+      if (job.status === 'failed') toast.error(`${name} failed: ${job.error ?? 'no reason given'}`);
+      else if (job.status === 'succeeded') toast.success(`${name} finished`);
+    });
+    // Jobs that were already running when the page opened.
+    for (const status of ['queued', 'running'] as const) {
+      // A failure shows in the status chips and on the Jobs page.
+      void listJobs({ status, limit: 50 })
+        .then((res) => res.items.forEach((job) => jobStore.track(job)))
+        .catch(() => {});
+    }
+    return () => {
+      stop();
+      unsubscribe();
+      jobStore.stop();
+    };
   });
 </script>
 
-{#snippet appShell()}
-  <div class="min-h-screen bg-gray-900 text-gray-100 flex flex-col">
-    <Header />
-
-    <main class="flex-1">
+<a
+  href="#main"
+  class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-surface-3 focus:px-3 focus:py-2"
+>
+  Skip to content
+</a>
+<div class="min-h-dvh md:flex">
+  <AppSidebar />
+  <div class="min-w-0 flex-1">
+    <header
+      class="flex flex-wrap items-center justify-end gap-2 border-b border-line px-4 py-2 md:px-6"
+    >
+      <StatusChips />
+    </header>
+    <main id="main" tabindex="-1">
       {@render children()}
     </main>
-
-    <footer class="flex-shrink-0 border-t border-gray-800 py-2">
-      <div class="container mx-auto px-4">
-        <div class="flex items-center justify-between text-xs text-gray-500">
-          <p>&copy; 2026 OpenAudio. All rights reserved.</p>
-          <p>Built with SvelteKit + FastAPI</p>
-        </div>
-      </div>
-    </footer>
-
-    <Toast />
   </div>
-{/snippet}
+</div>
 
-{#if authStore.authDisabled}
-  {@render appShell()}
-{:else if !authStore.ready}
-  <!-- Wait for auth status check before rendering -->
-  <div class="min-h-screen bg-gray-900 flex items-center justify-center">
-    <Toast />
-  </div>
-{:else}
-  <AuthGuard>
-    {@render appShell()}
-  </AuthGuard>
-{/if}
+<Toasts />
+<Announcer />

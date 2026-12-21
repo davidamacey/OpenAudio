@@ -1,0 +1,222 @@
+"""SQL for recordings and collection membership. Each query names the index it uses."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Sequence
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import Select, and_, delete, func, literal, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.db.enums import Derivation, ModelTask, RecordingStatus, RunStatus
+from app.db.models import AnalysisRun, Collection, CollectionRecording, Recording
+from app.repositories.paging import escape_like
+
+
+def by_public_id(db: Session, public_id: UUID, *, for_update: bool = False) -> Recording | None:
+    """uq_recordings_public_id."""
+    stmt = select(Recording).where(Recording.public_id == public_id)
+    if for_update:
+        stmt = stmt.with_for_update()
+    return db.scalars(stmt).one_or_none()
+
+
+def by_id(db: Session, recording_id: int) -> Recording | None:
+    return db.get(Recording, recording_id)
+
+
+def by_ids(db: Session, ids: Sequence[int]) -> list[Recording]:
+    if not ids:
+        return []
+    return list(db.scalars(select(Recording).where(Recording.id.in_(ids))))
+
+
+def ids_for_public(db: Session, public_ids: Sequence[UUID]) -> dict[UUID, int]:
+    """uq_recordings_public_id, one query for the whole list."""
+    if not public_ids:
+        return {}
+    rows = db.execute(
+        select(Recording.public_id, Recording.id).where(Recording.public_id.in_(public_ids))
+    )
+    return dict(rows.all())
+
+
+def original_by_sha(db: Session, sha256: str) -> Recording | None:
+    """uq_recordings_source_sha256_original (partial, parent_id IS NULL)."""
+    return db.scalars(
+        select(Recording).where(Recording.source_sha256 == sha256, Recording.parent_id.is_(None))
+    ).one_or_none()
+
+
+def list_page(
+    db: Session,
+    *,
+    collection_id: int | None,
+    status: RecordingStatus | None,
+    derivation: Derivation | None,
+    q: str | None,
+    after: tuple[datetime, int] | None,
+    limit: int,
+) -> list[Recording]:
+    """ix_recordings_created_at_id for the order; ix_recordings_status, ix_recordings_name_trgm and
+    ix_collection_recordings_recording_id (via the collection's primary key) for the filters."""
+    stmt: Select[tuple[Recording]] = select(Recording)
+    if collection_id is not None:
+        stmt = stmt.join(
+            CollectionRecording,
+            and_(
+                CollectionRecording.recording_id == Recording.id,
+                CollectionRecording.collection_id == collection_id,
+            ),
+        )
+    if status is not None:
+        stmt = stmt.where(Recording.status == status)
+    if derivation is not None:
+        stmt = stmt.where(Recording.derivation == derivation)
+    if q:
+        stmt = stmt.where(Recording.name.ilike(f"%{escape_like(q)}%", escape="\\"))
+    if after is not None:
+        created, rid = after
+        stmt = stmt.where(
+            or_(
+                Recording.created_at < created,
+                and_(Recording.created_at == created, Recording.id < rid),
+            )
+        )
+    stmt = stmt.order_by(Recording.created_at.desc(), Recording.id.desc()).limit(limit + 1)
+    return list(db.scalars(stmt))
+
+
+def collection_public_ids(db: Session, recording_ids: Sequence[int]) -> dict[int, list[UUID]]:
+    """ix_collection_recordings_recording_id; one query for a page."""
+    out: dict[int, list[UUID]] = defaultdict(list)
+    if not recording_ids:
+        return out
+    rows = db.execute(
+        select(CollectionRecording.recording_id, Collection.public_id)
+        .join(Collection, Collection.id == CollectionRecording.collection_id)
+        .where(CollectionRecording.recording_id.in_(recording_ids))
+        .order_by(CollectionRecording.added_at)
+    )
+    for rid, pub in rows:
+        out[rid].append(pub)
+    return out
+
+
+def current_analyses(db: Session, recording_ids: Sequence[int]) -> dict[int, list[ModelTask]]:
+    """uq_analysis_runs_current (partial on is_current); one query for a page."""
+    out: dict[int, list[ModelTask]] = defaultdict(list)
+    if not recording_ids:
+        return out
+    rows = db.execute(
+        select(AnalysisRun.recording_id, AnalysisRun.kind)
+        .where(
+            AnalysisRun.recording_id.in_(recording_ids),
+            AnalysisRun.is_current.is_(True),
+            AnalysisRun.status == RunStatus.succeeded,
+        )
+        .order_by(AnalysisRun.kind)
+    )
+    for rid, kind in rows:
+        out[rid].append(kind)
+    return out
+
+
+def parent_public_ids(db: Session, parent_ids: Sequence[int]) -> dict[int, UUID]:
+    if not parent_ids:
+        return {}
+    rows = db.execute(select(Recording.id, Recording.public_id).where(Recording.id.in_(parent_ids)))
+    return dict(rows.all())
+
+
+def tree(db: Session, root_id: int) -> list[Recording]:
+    """The root and every descendant (recursive CTE over ix_recordings_parent_id)."""
+    base = select(Recording.id).where(Recording.id == root_id).cte("tree", recursive=True)
+    base = base.union_all(select(Recording.id).where(Recording.parent_id == base.c.id))
+    return list(
+        db.scalars(
+            select(Recording).where(Recording.id.in_(select(base.c.id))).order_by(Recording.id)
+        )
+    )
+
+
+def root_of(db: Session, recording: Recording) -> Recording:
+    current = recording
+    while current.parent_id is not None:
+        parent = by_id(db, current.parent_id)
+        if parent is None:
+            break
+        current = parent
+    return current
+
+
+def link_collection(db: Session, collection_id: int, recording_ids: Sequence[int]) -> int:
+    """Primary key (collection_id, recording_id); existing links are kept."""
+    if not recording_ids:
+        return 0
+    result = db.execute(
+        insert(CollectionRecording)
+        .values([{"collection_id": collection_id, "recording_id": r} for r in recording_ids])
+        .on_conflict_do_nothing()
+        .returning(literal(1))
+    )
+    return len(result.all())
+
+
+def unlink_collection(db: Session, collection_id: int, recording_ids: Sequence[int]) -> int:
+    if not recording_ids:
+        return 0
+    result = db.execute(
+        delete(CollectionRecording)
+        .where(
+            CollectionRecording.collection_id == collection_id,
+            CollectionRecording.recording_id.in_(recording_ids),
+        )
+        .returning(literal(1))
+    )
+    return len(result.all())
+
+
+def set_status(
+    db: Session, recording_id: int, status: RecordingStatus, error: str | None = None
+) -> None:
+    db.execute(
+        update(Recording).where(Recording.id == recording_id).values(status=status, error=error)
+    )
+
+
+def count_in_collections(db: Session, collection_ids: Sequence[int]) -> dict[int, int]:
+    """Primary key prefix (collection_id)."""
+    if not collection_ids:
+        return {}
+    rows = db.execute(
+        select(CollectionRecording.collection_id, func.count())
+        .where(CollectionRecording.collection_id.in_(collection_ids))
+        .group_by(CollectionRecording.collection_id)
+    )
+    return dict(rows.all())
+
+
+def in_collection(db: Session, collection_id: int) -> list[Recording]:
+    return list(
+        db.scalars(
+            select(Recording)
+            .join(CollectionRecording, CollectionRecording.recording_id == Recording.id)
+            .where(CollectionRecording.collection_id == collection_id)
+            .order_by(CollectionRecording.added_at, Recording.id)
+        )
+    )
+
+
+def collection_ids_of(db: Session, recording_id: int) -> list[int]:
+    """ix_collection_recordings_recording_id."""
+    return list(
+        db.scalars(
+            select(CollectionRecording.collection_id).where(
+                CollectionRecording.recording_id == recording_id
+            )
+        )
+    )

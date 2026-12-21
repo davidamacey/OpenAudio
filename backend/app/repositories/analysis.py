@@ -1,0 +1,162 @@
+"""SQL for model versions, analysis runs and the re-run rule (plan 3.2, BE C3).
+
+A successful run becomes the current run of its (recording, kind); in the same transaction the
+previous current run's model-made annotations are deleted, while rows a person made or edited stay.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import delete, exists, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.db.enums import Layer, ModelTask, RunStatus, Source
+from app.db.models import (
+    AnalysisRun,
+    Annotation,
+    AudioFeatures,
+    ModelVersion,
+    Recording,
+    Speaker,
+    TranscriptWord,
+)
+
+
+def model_version_id(db: Session, key: str, revision: str, task: ModelTask, licence: str) -> int:
+    """uq_model_versions_model_key (model_key, revision)."""
+    db.execute(
+        insert(ModelVersion)
+        .values(model_key=key, revision=revision, task=task, licence=licence)
+        .on_conflict_do_nothing(index_elements=["model_key", "revision"])
+    )
+    found = db.scalars(
+        select(ModelVersion.id).where(
+            ModelVersion.model_key == key, ModelVersion.revision == revision
+        )
+    ).one()
+    return int(found)
+
+
+def start_run(
+    db: Session,
+    *,
+    recording_id: int,
+    job_id: int | None,
+    kind: ModelTask,
+    model_version_id: int,
+    params: dict[str, Any],
+) -> AnalysisRun:
+    run = AnalysisRun(
+        recording_id=recording_id,
+        job_id=job_id,
+        kind=kind,
+        model_version_id=model_version_id,
+        params=params,
+        status=RunStatus.running,
+        is_current=False,
+    )
+    db.add(run)
+    db.flush()
+    return run
+
+
+def current_run(db: Session, recording_id: int, kind: ModelTask) -> AnalysisRun | None:
+    """uq_analysis_runs_current."""
+    return db.scalars(
+        select(AnalysisRun).where(
+            AnalysisRun.recording_id == recording_id,
+            AnalysisRun.kind == kind,
+            AnalysisRun.is_current.is_(True),
+        )
+    ).one_or_none()
+
+
+def make_current(db: Session, run_id: int) -> None:
+    """Retire the previous current run of the same (recording, kind) and promote this one."""
+    run = db.scalars(select(AnalysisRun).where(AnalysisRun.id == run_id).with_for_update()).one()
+    # Two runs of one recording finishing together take turns: without this both see no current run and
+    # the second breaks uq_analysis_runs_current.
+    db.execute(
+        select(Recording.id).where(Recording.id == run.recording_id).with_for_update(key_share=True)
+    )
+    previous = db.scalars(
+        select(AnalysisRun)
+        .where(
+            AnalysisRun.recording_id == run.recording_id,
+            AnalysisRun.kind == run.kind,
+            AnalysisRun.is_current.is_(True),
+        )
+        .with_for_update()
+    ).one_or_none()
+    if previous is not None and previous.id != run.id:
+        previous.is_current = False
+        db.flush()
+        # ix_annotations_run_id
+        db.execute(
+            delete(Annotation).where(
+                Annotation.run_id == previous.id, Annotation.source == Source.model
+            )
+        )
+        # Speakers of the old run that no kept annotation or word still points at.
+        db.execute(
+            delete(Speaker).where(
+                Speaker.run_id == previous.id,
+                ~exists().where(Annotation.speaker_id == Speaker.id),
+                ~exists().where(TranscriptWord.speaker_id == Speaker.id),
+            )
+        )
+    run.is_current = True
+    run.status = RunStatus.succeeded
+    run.finished_at = datetime.now(UTC)
+    db.flush()
+
+
+def fail_run(db: Session, run_id: int) -> None:
+    db.execute(
+        update(AnalysisRun)
+        .where(AnalysisRun.id == run_id)
+        .values(status=RunStatus.failed, finished_at=datetime.now(UTC))
+    )
+
+
+def add_annotations(db: Session, rows: Sequence[dict[str, Any]]) -> list[int]:
+    """Bulk insert; returns the new ids in input order."""
+    if not rows:
+        return []
+    # ORM bulk insert: rows may name different columns (some speech has no speaker), and the ids come
+    # back in input order. https://docs.sqlalchemy.org/en/21/orm/queryguide/dml.html
+    result = db.scalars(
+        insert(Annotation).returning(Annotation.id, sort_by_parameter_order=True), list(rows)
+    )
+    return [int(r) for r in result]
+
+
+def turns_of_current(
+    db: Session, recording_id: int, layer: Layer = Layer.speaker
+) -> list[tuple[float, float, int | None]]:
+    """Speaker turns (start, end, speaker id) of the recording, model or edited, in time order.
+    ix_annotations_recording_layer_start."""
+    rows = db.execute(
+        select(Annotation.start_s, Annotation.end_s, Annotation.speaker_id)
+        .where(Annotation.recording_id == recording_id, Annotation.layer == layer)
+        .order_by(Annotation.start_s, Annotation.id)
+    )
+    return [(float(a), float(b), s) for a, b, s in rows]
+
+
+def upsert_features(db: Session, recording_id: int, run_id: int, values: dict[str, Any]) -> None:
+    db.execute(
+        insert(AudioFeatures)
+        .values(recording_id=recording_id, run_id=run_id, **values)
+        .on_conflict_do_update(
+            index_elements=[AudioFeatures.recording_id], set_={"run_id": run_id, **values}
+        )
+    )
+
+
+def speakers_of_run(db: Session, run_id: int) -> list[Speaker]:
+    return list(db.scalars(select(Speaker).where(Speaker.run_id == run_id)))

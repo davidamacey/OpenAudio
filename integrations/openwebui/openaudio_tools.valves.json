@@ -1,0 +1,1 @@
+{"base_url": "http://openaudio-api:8080", "api_key": "${OPENAUDIO_API_TOKEN}", "timeout_s": 60, "max_wait_s": 600}

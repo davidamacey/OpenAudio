@@ -1,0 +1,62 @@
+# Test tiers. Every test file and every pytest marker belongs to one. A tier says what runs it and
+# what it needs, so a test with no tier is a failure and not a silent omission. Globs: ** crosses directories.
+
+[tier.unit]
+description = "Pure backend tests: no database, Redis, Docker or GPU (lane checks and CI)"
+runs = "cd backend && ../.venv/bin/pytest -m 'not (db or gpu or e2e)'"
+needs = []
+paths = ["backend/tests/*.py"]
+markers = []
+
+[tier.db]
+description = "Schema, migrations, repositories and query plans against PostgreSQL 18 + VectorChord"
+runs = "docker compose exec backend pytest -m db --timeout=300"
+needs = ["postgres (openaudio_test database)"]
+paths = ["backend/tests/db/**"]
+markers = ["db"]
+
+[tier.gpu]
+description = "Model runners on real weights: diarization, events, emotion, transcription, separation"
+runs = "docker compose exec celery-gpu-worker pytest -m gpu --timeout=900"
+needs = ["gpu worker image", "model store at /models", "a GPU granted over relay"]
+paths = ["backend/tests/gpu/**"]
+markers = ["gpu"]
+
+[tier.e2e]
+description = "Acceptance rows of plan section 6 through the running stack"
+runs = "docker compose exec backend pytest -m e2e --timeout=900"
+needs = ["the full compose stack", "samples/ from scripts/download-samples.py"]
+paths = ["backend/tests/e2e/**"]
+markers = ["e2e"]
+
+[tier.scripts]
+description = "Model and sample downloaders (scripts/*.py); no network, Docker or GPU."
+runs = "pytest tests/scripts"
+needs = []
+paths = ["tests/scripts/**"]
+markers = []
+
+[tier.openwebui]
+description = "The Open WebUI tool against a fake OpenAudio server; no Open WebUI install."
+runs = "pytest integrations/openwebui/tests"
+needs = []
+paths = ["integrations/openwebui/tests/**"]
+markers = []
+
+[tier.frontend-unit]
+description = "Frontend unit and component tests, without a browser or a backend."
+runs = "npm test (in frontend/)"
+needs = []
+paths = ["frontend/src/**/*.test.ts"]
+
+[tier.frontend-helpers]
+description = "Shared helpers the frontend tests import."
+runs = "npm test (in frontend/)"
+needs = []
+paths = ["frontend/src/lib/test/**"]
+
+[tier.frontend-e2e]
+description = "Playwright flows and screenshots against the running stack."
+runs = "BASE_URL=<app url> npm run test:e2e (in frontend/)"
+needs = ["running stack", "GPU worker", "browser", "samples/"]
+paths = ["frontend/e2e/**"]
