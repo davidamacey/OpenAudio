@@ -190,7 +190,11 @@
         </span>
       {/if}
       <div class="flex gap-1.5">
-        <button type="button" class="btn-sm btn-primary" onclick={() => accept(item)}>
+        <button
+          type="button"
+          class="btn-sm {active ? 'btn-primary' : ''}"
+          onclick={() => accept(item)}
+        >
           <Icon name="check" size={14} /> Accept
         </button>
         <button
