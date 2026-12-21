@@ -1,0 +1,311 @@
+"""The models OpenAudio runs (plan 3.4): where each lives in the read-only store, its licence and
+VRAM, and the runner that loads it. Loading is offline: a missing file is reported, never fetched."""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+from redis.exceptions import RedisError
+
+from app.core.config import Settings, get_settings
+from app.db.enums import ModelTask
+from app.ml.runtime import ModelRegistry, ModelRunner
+
+log = logging.getLogger(__name__)
+
+STATE_KEY = "openaudio:model-state"
+GPU_KEY = "openaudio:gpu"
+
+
+def hf_snapshot(settings: Settings, repo_id: str) -> Path | None:
+    """The snapshot folder of a Hugging Face repo in HF_HUB_CACHE (`<store>/hub`), or None."""
+    repo_dir = settings.model_store_dir / "hub" / f"models--{repo_id.replace('/', '--')}"
+    ref = repo_dir / "refs" / "main"
+    if ref.is_file():
+        snap = repo_dir / "snapshots" / ref.read_text(encoding="utf-8").strip()
+        if snap.is_dir():
+            return snap
+    snaps = sorted((repo_dir / "snapshots").glob("*")) if (repo_dir / "snapshots").is_dir() else []
+    return snaps[-1] if snaps else None
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    key: str
+    task: ModelTask
+    licence: str
+    vram_gb: float
+    present: Callable[[Settings], bool]
+    factory: str  # "module:Class" under app.ml.runners
+    device: str  # "cpu", "gpu" or "remote"
+    capabilities: tuple[str, ...]
+    best_for: str
+    load_s: float
+
+    def runner(self, settings: Settings) -> ModelRunner:
+        import importlib
+
+        module, cls = self.factory.split(":")
+        runner: ModelRunner = getattr(importlib.import_module(f"app.ml.runners.{module}"), cls)(
+            settings
+        )
+        return runner
+
+
+def _file(attr: str) -> Callable[[Settings], bool]:
+    def check(settings: Settings) -> bool:
+        path: Path = getattr(settings, attr)
+        return path.exists()
+
+    return check
+
+
+def _hub(repo_id: str) -> Callable[[Settings], bool]:
+    return lambda settings: hf_snapshot(settings, repo_id) is not None
+
+
+def _dpdfnet(settings: Settings) -> bool:
+    return (settings.dpdfnet_dir / "dpdfnet8_48khz_hr.onnx").is_file()
+
+
+def _opentranscribe(settings: Settings) -> bool:
+    return settings.transcription_provider == "opentranscribe"
+
+
+SPECS: tuple[ModelSpec, ...] = (
+    ModelSpec(
+        "silero-vad-6",
+        ModelTask.vad,
+        "MIT",
+        0.0,
+        _file("silero_vad_path"),
+        "silero:SileroVad",
+        "cpu",
+        ("speech-detection", "silence-trim", "split-at-pauses"),
+        "Finding where people speak; trimming silence and cutting clips at pauses.",
+        0.2,
+    ),
+    ModelSpec(
+        "Ceva-IP/DPDFNet:dpdfnet8_48khz_hr",
+        ModelTask.enhance,
+        "Apache-2.0",
+        0.0,
+        _dpdfnet,
+        "dpdfnet:DpdfnetEnhancer",
+        "cpu",
+        ("denoise", "speech-enhancement"),
+        "Washing background noise out of speech at full 48 kHz quality, on the CPU.",
+        0.5,
+    ),
+    ModelSpec(
+        "pyannote/speaker-diarization-community-1",
+        ModelTask.diarization,
+        "CC-BY-4.0",
+        2.0,
+        _hub("pyannote/speaker-diarization-community-1"),
+        "pyannote:PyannoteDiarizer",
+        "gpu",
+        ("diarization", "speaker-embeddings", "overlap-detection"),
+        "Who spoke when, with a voice print per speaker for matching across recordings.",
+        15.0,
+    ),
+    ModelSpec(
+        "mispeech/ced-base",
+        ModelTask.events,
+        "Apache-2.0",
+        1.0,
+        _hub("mispeech/ced-base"),
+        "ced:CedTagger",
+        "gpu",
+        ("sound-event-tagging", "labelling"),
+        "Tagging non-speech sounds with the 527 AudioSet classes (dog, siren, music, ...).",
+        8.0,
+    ),
+    ModelSpec(
+        "emotion2vec/emotion2vec_plus_large",
+        ModelTask.emotion,
+        "emotion2vec model licence (see the model card)",
+        2.0,
+        _file("emotion2vec_dir"),
+        "emotion:Emotion2Vec",
+        "gpu",
+        ("speech-emotion", "labelling"),
+        "Labelling each speaker turn as angry, happy, neutral, sad and so on.",
+        15.0,
+    ),
+    ModelSpec(
+        "nvidia/parakeet-tdt-0.6b-v3",
+        ModelTask.transcription,
+        "CC-BY-4.0",
+        3.0,
+        _hub("nvidia/parakeet-tdt-0.6b-v3"),
+        "parakeet:ParakeetTranscriber",
+        "gpu",
+        ("transcription", "word-timestamps"),
+        "Fast transcription with word times in 25 European languages.",
+        20.0,
+    ),
+    ModelSpec(
+        "openai/whisper-large-v3-turbo",
+        ModelTask.transcription,
+        "MIT",
+        5.0,
+        _hub("openai/whisper-large-v3-turbo"),
+        "whisper:WhisperTranscriber",
+        "gpu",
+        ("transcription", "word-timestamps", "multilingual"),
+        "Transcription in about 100 languages when Parakeet does not cover the language.",
+        20.0,
+    ),
+    ModelSpec(
+        "opentranscribe",
+        ModelTask.transcription,
+        "service",
+        0.0,
+        _opentranscribe,
+        "opentranscribe:OpenTranscribeClient",
+        "remote",
+        ("transcription", "word-timestamps"),
+        "Transcription by the stack's OpenTranscribe service (TRANSCRIPTION_PROVIDER).",
+        0.0,
+    ),
+    ModelSpec(
+        "facebook/sam-audio-small",
+        ModelTask.separation,
+        "SAM License",
+        3.5,
+        _hub("facebook/sam-audio-small"),
+        "sam:SamSmall",
+        "gpu",
+        ("separation", "text-prompted-isolation"),
+        'Pulling one sound out of a mix by describing it ("car horn", "man speaking").',
+        40.0,
+    ),
+    ModelSpec(
+        "facebook/sam-audio-base",
+        ModelTask.separation,
+        "SAM License",
+        5.0,
+        _hub("facebook/sam-audio-base"),
+        "sam:SamBase",
+        "gpu",
+        ("separation", "text-prompted-isolation"),
+        "Higher-quality prompted separation when the GPU has room for it.",
+        60.0,
+    ),
+)
+BY_KEY = {s.key: s for s in SPECS}
+
+
+def spec_for(task: ModelTask) -> list[ModelSpec]:
+    return [s for s in SPECS if s.task == task]
+
+
+def transcriber_order(settings: Settings, language: str | None) -> list[str]:
+    """Which transcribers to try, in order: OpenTranscribe when it is the configured provider;
+    otherwise Parakeet for its 25 European languages, then Whisper turbo (other languages and a
+    Parakeet that fails to load)."""
+    if settings.transcription_provider == "opentranscribe":
+        return ["opentranscribe"]
+    from app.ml.runners.parakeet import LANGUAGES
+
+    whisper = "openai/whisper-large-v3-turbo"
+    if language is None or language.lower()[:2] in LANGUAGES:
+        return ["nvidia/parakeet-tdt-0.6b-v3", whisper]
+    return [whisper]
+
+
+def _publish_state(key: str, state: str, busy: bool) -> None:
+    """Tell the API what this worker has loaded (GET /models and /v1/status read it)."""
+    try:
+        import redis
+
+        client = redis.Redis.from_url(get_settings().redis_url, socket_timeout=2)
+        client.hset(
+            STATE_KEY, key, json.dumps({"state": state, "busy": busy, "since": int(time.time())})
+        )
+        memory = _gpu_memory()
+        if memory is not None:
+            client.set(GPU_KEY, json.dumps(memory))
+        client.close()
+    except (RedisError, OSError):
+        log.warning("could not publish model state %s=%s", key, state)
+
+
+def _gpu_memory() -> dict[str, int] | None:
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return None
+        free, total = torch.cuda.mem_get_info()
+        return {"limit_mb": int(total // 2**20), "used_mb": int((total - free) // 2**20)}
+    except ImportError:
+        return None
+
+
+def read_gpu(settings: Settings) -> dict[str, int]:
+    """GPU memory last reported by the GPU worker; empty when unknown."""
+    try:
+        import redis
+
+        client = redis.Redis.from_url(
+            settings.redis_url, socket_timeout=2, socket_connect_timeout=2
+        )
+        raw = client.get(GPU_KEY)
+        client.close()
+        return dict(json.loads(raw)) if raw else {}
+    except (RedisError, OSError, ValueError):
+        return {}
+
+
+def read_states(settings: Settings) -> dict[str, dict[str, object]]:
+    """Model states published by the workers; empty when Redis cannot be read in 2 s."""
+    try:
+        import redis
+
+        client = redis.Redis.from_url(
+            settings.redis_url, socket_timeout=2, socket_connect_timeout=2
+        )
+        raw = client.hgetall(STATE_KEY)
+        client.close()
+    except (RedisError, OSError):
+        log.warning("could not read model states from Redis")
+        return {}
+    out: dict[str, dict[str, object]] = {}
+    for k, v in raw.items():
+        try:
+            out[k.decode() if isinstance(k, bytes) else str(k)] = json.loads(v)
+        except ValueError:
+            continue
+    return out
+
+
+def _budget_gb(settings: Settings) -> float:
+    if settings.gpu_memory_limit_gb is not None:
+        return settings.gpu_memory_limit_gb
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            _free, total = torch.cuda.mem_get_info()
+            return float(total) / 1024**3 * 0.9
+    except ImportError:
+        pass
+    return 64.0
+
+
+@lru_cache
+def registry() -> ModelRegistry:
+    settings = get_settings()
+    reg = ModelRegistry(_budget_gb(settings), settings.model_idle_timeout, _publish_state)
+    for spec in SPECS:
+        reg.register(spec.runner(settings))
+    reg.start_idle_reaper()
+    return reg

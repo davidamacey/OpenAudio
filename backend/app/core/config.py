@@ -8,10 +8,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # Values that setup scripts and old examples used. A deployment that still carries one was never set up.
@@ -50,15 +50,20 @@ class Settings(BaseSettings):
 
     model_store_dir: Path = Path("/models")
     emotion2vec_dir: Path = Path("/models/emotion2vec_plus_large")
-    imagebind_ckpt: Path = Path("/models/imagebind/imagebind_huge.pth")
     dpdfnet_dir: Path = Path("/models/dpdfnet")
     silero_vad_path: Path = Path("/models/silero/silero_vad.onnx")
 
     media_dir: Path = Path("/data/media")
     scratch_dir: Path = Path("/data/scratch")
 
+    gpu_device_id: int = 0
     gpu_memory_limit_gb: float | None = None
     model_idle_timeout: int = 300
+
+    transcription_provider: Literal["local", "opentranscribe"] = "local"
+    opentranscribe_url: str = ""
+    opentranscribe_api_token: str = ""
+    opentranscribe_timeout_s: int = 4 * 3600
 
     max_upload_mb: int = 2048
     max_audio_seconds: int = 14400
@@ -81,6 +86,17 @@ class Settings(BaseSettings):
         if _is_placeholder(value):
             raise ValueError("is empty or a placeholder; run setup-openaudio.sh to generate one")
         return value
+
+    @model_validator(mode="after")
+    def _opentranscribe_configured(self) -> Settings:
+        if self.transcription_provider == "opentranscribe" and not (
+            self.opentranscribe_url and self.opentranscribe_api_token
+        ):
+            raise ValueError(
+                "TRANSCRIPTION_PROVIDER=opentranscribe needs OPENTRANSCRIBE_URL and "
+                "OPENTRANSCRIBE_API_TOKEN (a service token with media:submit, media:read, media:delete)"
+            )
+        return self
 
     @field_validator("gpu_memory_limit_gb", mode="before")
     @classmethod
