@@ -36,7 +36,9 @@ test('matches: a second copy is a duplicate, and a selection is found in it', as
 
     await page.goto('/library');
     await page.getByRole('searchbox', { name: 'Search recordings' }).fill(copy.name);
-    await expect(page.getByRole('link', { name: /duplicate/ })).toBeVisible();
+    // This card only: the library may hold other duplicates.
+    const card = page.getByRole('article').filter({ hasText: copy.name });
+    await expect(card.getByRole('link', { name: /duplicate/ })).toBeVisible();
   } finally {
     await remove(request, copy.id);
   }
