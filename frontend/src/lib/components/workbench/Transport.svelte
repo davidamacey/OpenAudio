@@ -1,5 +1,6 @@
 <!-- Play, move and zoom. Every waveform action here has a key. -->
 <script lang="ts">
+  import { rangeFill } from '#lib/actions/rangeFill.js';
   import { formatTimestamp } from '#lib/format.js';
   import type { Player } from '#lib/workbench/player.svelte.js';
   import Icon from '../ui/Icon.svelte';
@@ -51,6 +52,7 @@
       max="400"
       step="5"
       bind:value={zoom}
+      {@attach rangeFill(zoom)}
       disabled={!player.ready}
       oninput={() => player.zoom(zoom)}
     />

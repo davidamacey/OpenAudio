@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rangeFill } from '#lib/actions/rangeFill.js';
   import { onMount } from 'svelte';
   import { announce } from '#lib/announce.svelte.js';
   import { listReview, searchLabels } from '#lib/api/annotations.js';
@@ -95,6 +96,7 @@
           max="1"
           step="0.05"
           bind:value={threshold}
+          {@attach rangeFill(threshold)}
           onchange={() => load()}
         />
       </label>
