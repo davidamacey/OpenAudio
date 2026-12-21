@@ -11,12 +11,14 @@
     onextract,
     onredact,
     onexport,
+    onsimilar,
   }: {
     player: Player;
     onlabel: () => void;
     onextract: () => void;
     onredact: () => void;
     onexport: () => void;
+    onsimilar: () => void;
   } = $props();
 </script>
 
@@ -28,10 +30,19 @@
   aria-label="Selected range"
 >
   {#if player.region}
-    <span class="px-1 text-control tabular-nums" data-testid="range">
-      {formatTimestamp(player.region.start)} to {formatTimestamp(player.region.end)}
-    </span>
-    <span class="grow"></span>
+    <div class="flex w-full items-center justify-between gap-2">
+      <span class="px-1 text-control tabular-nums" data-testid="range">
+        {formatTimestamp(player.region.start)} to {formatTimestamp(player.region.end)}
+      </span>
+      <button
+        type="button"
+        class="btn-sm btn-ghost btn-icon"
+        aria-label="Clear the range"
+        onclick={() => (player.region = null)}
+      >
+        <Icon name="x" size={14} />
+      </button>
+    </div>
     <button
       type="button"
       class="btn-sm"
@@ -48,16 +59,11 @@
     <button type="button" class="btn-sm" onclick={onredact}>
       <Icon name="volume-x" size={14} /> Mute or bleep
     </button>
+    <button type="button" class="btn-sm" onclick={onsimilar}>
+      <Icon name="search" size={14} /> Find similar
+    </button>
     <button type="button" class="btn-sm" onclick={onexport}>
       <Icon name="download" size={14} /> Export
-    </button>
-    <button
-      type="button"
-      class="btn-sm btn-ghost btn-icon"
-      aria-label="Clear the range"
-      onclick={() => (player.region = null)}
-    >
-      <Icon name="x" size={14} />
     </button>
   {:else}
     <p class="px-1 text-meta text-fg-3">

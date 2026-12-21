@@ -7,8 +7,10 @@ import type {
   IngestAccepted,
   IntegrityReport,
   Job,
+  Measure,
   Page,
   Peaks,
+  RecordingQuality,
   Recording,
   RecordingStatus,
   RedactRequest,
@@ -16,6 +18,7 @@ import type {
   SplitRequest,
   TrimRequest,
 } from './models';
+import { toMs, type Region } from '../workbench/region';
 
 export interface RecordingFilters {
   collection?: string;
@@ -52,6 +55,22 @@ export const verifyOriginal = async (id: string): Promise<IntegrityReport> =>
 
 export const audioUrl = (id: string): string =>
   `${API_BASE}/recordings/${id}/audio?variant=canonical`;
+
+const bounds = (range: Region) => ({ start_s: toMs(range.start), end_s: toMs(range.end) });
+
+/** A stretch of the recording as WAV, two minutes at most. */
+export const excerptUrl = (id: string, range: Region): string => {
+  const { start_s, end_s } = bounds(range);
+  return `${API_BASE}/recordings/${id}/excerpt?start_s=${start_s}&end_s=${end_s}`;
+};
+
+/** Pitch, formants and voice figures of up to 30 seconds. */
+export const getMeasure = async (id: string, range: Region): Promise<Measure> =>
+  (await http.get(`/recordings/${id}/measure`, { params: bounds(range) })).data;
+
+/** The scores of a recording, and of the one it was made from. */
+export const getQuality = async (id: string): Promise<RecordingQuality> =>
+  (await http.get(`/recordings/${id}/quality`)).data;
 
 export interface IngestOptions {
   collectionId?: string;

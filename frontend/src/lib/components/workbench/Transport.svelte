@@ -1,11 +1,15 @@
-<!-- Play, move and zoom. Every waveform action here has a key. -->
+<!-- Play, move, zoom and the spectrogram toggle. Every waveform action here has a key. -->
 <script lang="ts">
   import { rangeFill } from '#lib/actions/rangeFill.js';
   import { formatTimestamp } from '#lib/format.js';
   import type { Player } from '#lib/workbench/player.svelte.js';
   import Icon from '../ui/Icon.svelte';
 
-  let { player }: { player: Player } = $props();
+  let {
+    player,
+    spectrogram,
+    onspectrogram,
+  }: { player: Player; spectrogram: boolean; onspectrogram: () => void } = $props();
   let zoom = $state(0);
 </script>
 
@@ -42,6 +46,15 @@
     <span class="text-fg-3">/ {formatTimestamp(player.duration)}</span>
   </span>
   <span class="grow"></span>
+  <button
+    type="button"
+    class="btn"
+    aria-pressed={spectrogram}
+    disabled={!player.ready}
+    onclick={onspectrogram}
+  >
+    <Icon name="audio-waveform" /> Spectrogram
+  </button>
   <label class="flex items-center gap-2 text-meta text-fg-2">
     <Icon name="zoom-in" size={14} />
     <span class="sr-only">Zoom</span>

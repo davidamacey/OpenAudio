@@ -9,11 +9,16 @@
   import Icon from '../ui/Icon.svelte';
   import ABCompare from './ABCompare.svelte';
   import OperationJob from './OperationJob.svelte';
+  import QualityCard from './QualityCard.svelte';
   import ResultItem from './ResultItem.svelte';
 
   let { workbench }: { workbench: Workbench } = $props();
 
-  let options = $state<CleanSettings>({ strength: 0.7, normalize_lufs: -16 });
+  let options = $state<CleanSettings>({
+    strength: 0.7,
+    normalize_lufs: -16,
+    score_quality: true,
+  });
   let chosen = $state('');
   let starting = $state(false);
 
@@ -73,6 +78,7 @@
       {/if}
       {#key result.id}
         <ABCompare original={workbench.recording} {result} resultLabel="Cleaned" />
+        <QualityCard recording={result} />
         <ResultItem recording={result} {workbench} player={false} />
       {/key}
     {:else}

@@ -1,8 +1,10 @@
 /** Lucide icons (ISC), one deep import each so the bundle holds only these. */
 import type { LucideIcon } from '@lucide/svelte';
+import Activity from '@lucide/svelte/icons/activity';
 import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 import AudioLines from '@lucide/svelte/icons/audio-lines';
 import AudioWaveform from '@lucide/svelte/icons/audio-waveform';
+import Bot from '@lucide/svelte/icons/bot';
 import Check from '@lucide/svelte/icons/check';
 import ChevronDown from '@lucide/svelte/icons/chevron-down';
 import ChevronLeft from '@lucide/svelte/icons/chevron-left';
@@ -17,12 +19,16 @@ import Crosshair from '@lucide/svelte/icons/crosshair';
 import Download from '@lucide/svelte/icons/download';
 import EarOff from '@lucide/svelte/icons/ear-off';
 import ExternalLink from '@lucide/svelte/icons/external-link';
+import Fingerprint from '@lucide/svelte/icons/fingerprint-pattern';
 import FolderOpen from '@lucide/svelte/icons/folder-open';
+import Gauge from '@lucide/svelte/icons/gauge';
 import Keyboard from '@lucide/svelte/icons/keyboard';
+import Languages from '@lucide/svelte/icons/languages';
 import Library from '@lucide/svelte/icons/library';
 import Link2 from '@lucide/svelte/icons/link-2';
 import ListChecks from '@lucide/svelte/icons/list-checks';
 import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+import MessageSquareText from '@lucide/svelte/icons/message-square-text';
 import Mic from '@lucide/svelte/icons/mic';
 import Pause from '@lucide/svelte/icons/pause';
 import Pencil from '@lucide/svelte/icons/pencil';
@@ -56,9 +62,11 @@ import ZoomIn from '@lucide/svelte/icons/zoom-in';
 import ZoomOut from '@lucide/svelte/icons/zoom-out';
 
 export const ICONS = {
+  activity: Activity,
   'arrow-left': ArrowLeft,
   'audio-lines': AudioLines,
   'audio-waveform': AudioWaveform,
+  bot: Bot,
   check: Check,
   'chevron-down': ChevronDown,
   'chevron-left': ChevronLeft,
@@ -73,12 +81,16 @@ export const ICONS = {
   download: Download,
   'ear-off': EarOff,
   'external-link': ExternalLink,
+  'fingerprint-pattern': Fingerprint,
   'folder-open': FolderOpen,
+  gauge: Gauge,
   keyboard: Keyboard,
+  languages: Languages,
   library: Library,
   'link-2': Link2,
   'list-checks': ListChecks,
   'loader-circle': LoaderCircle,
+  'message-square-text': MessageSquareText,
   mic: Mic,
   pause: Pause,
   pencil: Pencil,

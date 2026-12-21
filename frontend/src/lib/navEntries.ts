@@ -12,6 +12,7 @@ export const NAV: NavGroup[] = [
       { href: '/library', label: 'Library', icon: 'library' },
       { href: '/collections', label: 'Collections', icon: 'folder-open' },
       { href: '/speakers', label: 'Speakers', icon: 'users' },
+      { href: '/search', label: 'Search', icon: 'search' },
     ],
   },
   {

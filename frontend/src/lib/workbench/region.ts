@@ -6,6 +6,9 @@ export interface Region {
 
 export const MIN_REGION_S = 0.05;
 
+/** The API takes times to the millisecond. */
+export const toMs = (t: number): number => Math.round(t * 1000) / 1000;
+
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** Put one edge of a range at `t`, making a short range when there is none yet. */
