@@ -13,6 +13,10 @@ export default ts.config(
   {
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: {
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
+      ],
       // TypeScript itself reports undefined names.
       'no-undef': 'off',
       // The app is served from the root, so links are plain paths.

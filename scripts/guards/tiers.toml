@@ -14,3 +14,9 @@ description = "Frontend unit and component tests, without a browser or a backend
 runs = "npm test (in frontend/)"
 needs = []
 paths = ["frontend/src/**/*.test.ts"]
+
+[tier.frontend-helpers]
+description = "Shared helpers the frontend tests import."
+runs = "npm test (in frontend/)"
+needs = []
+paths = ["frontend/src/lib/test/**"]
