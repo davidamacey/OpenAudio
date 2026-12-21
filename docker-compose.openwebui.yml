@@ -1,0 +1,16 @@
+# Puts the API on an existing Docker network so another container (Open WebUI) reaches it by name:
+# http://openaudio-api:8080 (the tool in integrations/openwebui/). Add this file to COMPOSE_FILE and set
+# OPENWEBUI_NETWORK. Set API_TOKEN too: every container on that network can call the API.
+
+services:
+  backend:
+    networks:
+      default:
+      openwebui:
+        aliases:
+          - openaudio-api
+
+networks:
+  openwebui:
+    external: true
+    name: ${OPENWEBUI_NETWORK:?set OPENWEBUI_NETWORK to an existing Docker network}
