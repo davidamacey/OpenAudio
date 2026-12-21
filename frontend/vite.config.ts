@@ -2,7 +2,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 const api = { target: 'http://backend:8080', changeOrigin: true };
 
@@ -17,6 +17,10 @@ export default defineConfig({
       adapter: adapter({ fallback: 'index.html' }),
     }),
   ],
+  // Component tests mount in jsdom and need Svelte's browser build.
+  // https://svelte.dev/docs/svelte/testing
+  resolve: process.env.VITEST ? { conditions: ['browser'] } : {},
+  test: { environment: 'node', include: ['src/**/*.test.ts'] },
   server: {
     host: '0.0.0.0',
     port: 5173,

@@ -8,3 +8,9 @@ runs = "<the command that runs these tests>"
 needs = []
 paths = ["backend/tests/**", "tests/db/**"]
 markers = ["cpu", "enhance", "gpu", "integration", "sam", "slow", "tf", "torch", "unit"]
+
+[tier.frontend-unit]
+description = "Frontend unit and component tests, without a browser or a backend."
+runs = "npm test (in frontend/)"
+needs = []
+paths = ["frontend/src/**/*.test.ts"]
