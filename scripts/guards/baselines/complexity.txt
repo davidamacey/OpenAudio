@@ -7,5 +7,3 @@ backend/app/ml/models/beats_module.py::forward	35	adopted: existed when the guar
 backend/app/ml/models/yamnet.py::detect_events	16	adopted: existed when the guard landed; fix and run --tighten
 backend/workers/cpu_tasks.py::align_audio	16	adopted: existed when the guard landed; fix and run --tighten
 backend/workers/export_tasks.py::export_multi_region	18	adopted: existed when the guard landed; fix and run --tighten
-scripts/download-samples.py::download_full_dataset	18	adopted: existed when the guard landed; fix and run --tighten
-scripts/download-samples.py::main	26	adopted: existed when the guard landed; fix and run --tighten
