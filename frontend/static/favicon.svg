@@ -1,10 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="6" fill="#1f2937"/>
-  <!-- Waveform bars -->
-  <rect x="5" y="13" width="2.5" height="6" rx="1" fill="#3b82f6"/>
-  <rect x="9" y="10" width="2.5" height="12" rx="1" fill="#3b82f6"/>
-  <rect x="13" y="7" width="2.5" height="18" rx="1" fill="#60a5fa"/>
-  <rect x="17" y="9" width="2.5" height="14" rx="1" fill="#3b82f6"/>
-  <rect x="21" y="11" width="2.5" height="10" rx="1" fill="#60a5fa"/>
-  <rect x="25" y="13" width="2.5" height="6" rx="1" fill="#3b82f6"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7" fill="#14141a"/>
+  <g stroke="#0a84ff" stroke-width="2.5" stroke-linecap="round">
+    <path d="M6 14v4M11 10v12M21 9v14M26 13v6"/>
+    <path d="M16 6v20" stroke="#64d2ff"/>
+  </g>
 </svg>
