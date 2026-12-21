@@ -884,7 +884,3 @@ export type ClipRange = {
   start_s: number;
   end_s: number;
 };
-
-export type FindClipAccepted = {
-  job: Job;
-};

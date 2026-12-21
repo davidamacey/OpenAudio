@@ -100,7 +100,7 @@
       type="search"
       aria-label="Describe the sound"
       placeholder="A dog barks near traffic."
-      maxlength="300"
+      maxlength="500"
       bind:value={text}
     />
     <select class="select max-w-48" aria-label="Collection" bind:value={chosen}>

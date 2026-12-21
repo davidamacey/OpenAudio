@@ -40,7 +40,7 @@ test('search: by description, by a picked range and by an uploaded clip', async 
     .setInputFiles({ name: 'clip.wav', mimeType: 'audio/wav', buffer: await clip.body() });
   const started = page.waitForResponse((r) => r.url().endsWith('/api/v1/find-clip'));
   await page.getByRole('button', { name: 'Find this clip' }).click();
-  await finishJob(request, (await (await started).json()).job.id);
+  await finishJob(request, (await (await started).json()).id);
   await expect(page.getByTestId('clip-match').filter({ hasText: speech.name })).toBeVisible();
 
   await request.delete(`/api/v1/collections/${collection.id}`);
