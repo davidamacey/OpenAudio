@@ -6,13 +6,21 @@
   import AppSidebar from '#lib/components/shell/AppSidebar.svelte';
   import StatusChips from '#lib/components/shell/StatusChips.svelte';
   import Toasts from '#lib/components/Toasts.svelte';
+  import { KIND_LABEL } from '#lib/jobs.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
   import { systemStore } from '#lib/stores/system.svelte.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
 
   let { children }: { children: Snippet } = $props();
 
   onMount(() => {
     const stop = systemStore.watch();
+    // A long job ends while you are somewhere else: say so.
+    const unsubscribe = jobStore.onFinished((job) => {
+      const name = KIND_LABEL[job.kind];
+      if (job.status === 'failed') toast.error(`${name} failed: ${job.error ?? 'no reason given'}`);
+      else if (job.status === 'succeeded') toast.success(`${name} finished`);
+    });
     // Jobs that were already running when the page opened.
     for (const status of ['queued', 'running'] as const) {
       // A failure shows in the status chips and on the Jobs page.
@@ -22,6 +30,7 @@
     }
     return () => {
       stop();
+      unsubscribe();
       jobStore.stop();
     };
   });
