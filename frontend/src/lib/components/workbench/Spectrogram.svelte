@@ -13,6 +13,8 @@
   import { formatTimestamp } from '#lib/format.js';
   import { TRACKS } from '#lib/voice.js';
   import {
+    FREQUENCY_TICKS,
+    hzToY,
     MAX_EXCERPT_S,
     MAX_HZ,
     MAX_MEASURE_S,
@@ -83,7 +85,6 @@
       untrack(() => {
         drawn = false;
         failed = '';
-        const color = (name: string) => getComputedStyle(node).getPropertyValue(name);
         const plugin = SpectrogramPlugin.create({
           height: HEIGHT,
           scale: frequencyScale,
@@ -91,10 +92,6 @@
           frequencyMax: MAX_HZ,
           fftSamples: 1024,
           colorMap: 'roseus',
-          labels: true,
-          labelsColor: color('--color-fg-1'),
-          labelsHzColor: color('--color-fg-2'),
-          labelsBackground: 'rgba(9, 9, 11, 0.7)',
           useWebWorker: true,
         });
         const ws = WaveSurfer.create({
@@ -115,6 +112,10 @@
         return () => ws.destroy();
       });
   }
+
+  const tickLabel = (hz: number) => (hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`);
+  /** Centred on its frequency, but never cut off at an edge. */
+  const tickTop = (hz: number) => Math.min(HEIGHT - 16, Math.max(0, hzToY(hz, scale, HEIGHT) - 8));
 
   function seek(e: MouseEvent) {
     if (!shown) return;
@@ -143,37 +144,49 @@
   {#if failed}
     <ErrorState message="The spectrogram could not be drawn: {failed}" onretry={() => attempt++} />
   {/if}
-  <div
-    class="relative isolate overflow-hidden rounded-control bg-surface-2 {failed ? 'hidden' : ''}"
-    style="height: {HEIGHT}px"
-    data-testid="spectrogram"
-    data-drawn={drawn}
-  >
-    {#if shown}
-      {#key `${shown.start}-${shown.end}-${scale}-${attempt}`}
-        <div {@attach picture(excerptUrl(recordingId, shown), scale)}></div>
-      {/key}
-    {/if}
-    {#if !drawn}
-      <div
-        class="absolute inset-0 animate-pulse bg-surface-2"
-        role="status"
-        aria-label="Loading spectrogram"
-      ></div>
-    {:else if shown}
-      <!-- A click seeks, as on the lanes; the keys and the waveform do the same. -->
-      <div role="presentation" class="absolute inset-0 z-20 cursor-pointer" onclick={seek}>
-        {#if measurement}
-          <PitchOverlay {measurement} range={shown} {scale} height={HEIGHT} />
-        {/if}
-        {#if head >= 0 && head <= 1}
-          <div
-            class="pointer-events-none absolute inset-y-0 w-px bg-fg-1"
-            style="left: {head * 100}%"
-          ></div>
-        {/if}
-      </div>
-    {/if}
+  <div class="flex gap-1 {failed ? 'hidden' : ''}">
+    <div class="relative w-10 shrink-0" style="height: {HEIGHT}px" data-testid="frequency-axis">
+      {#each FREQUENCY_TICKS[scale] as hz (hz)}
+        <span
+          class="absolute right-0 text-caption whitespace-nowrap text-fg-3 tabular-nums"
+          style="top: {tickTop(hz)}px"
+        >
+          {tickLabel(hz)}
+        </span>
+      {/each}
+    </div>
+    <div
+      class="relative isolate min-w-0 flex-1 overflow-hidden rounded-control bg-surface-2"
+      style="height: {HEIGHT}px"
+      data-testid="spectrogram"
+      data-drawn={drawn}
+    >
+      {#if shown}
+        {#key `${shown.start}-${shown.end}-${scale}-${attempt}`}
+          <div {@attach picture(excerptUrl(recordingId, shown), scale)}></div>
+        {/key}
+      {/if}
+      {#if !drawn}
+        <div
+          class="absolute inset-0 animate-pulse bg-surface-2"
+          role="status"
+          aria-label="Loading spectrogram"
+        ></div>
+      {:else if shown}
+        <!-- A click seeks, as on the lanes; the keys and the waveform do the same. -->
+        <div role="presentation" class="absolute inset-0 z-20 cursor-pointer" onclick={seek}>
+          {#if measurement}
+            <PitchOverlay {measurement} range={shown} {scale} height={HEIGHT} />
+          {/if}
+          {#if head >= 0 && head <= 1}
+            <div
+              class="pointer-events-none absolute inset-y-0 w-px bg-fg-1"
+              style="left: {head * 100}%"
+            ></div>
+          {/if}
+        </div>
+      {/if}
+    </div>
   </div>
 
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-fg-3">

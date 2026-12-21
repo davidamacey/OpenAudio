@@ -147,7 +147,8 @@
     {:else}
       <p class="text-meta text-fg-3">No voice measurements yet.</p>
     {/each}
-    {#if tables.length}
+    <!-- The selection list above already explains each figure. -->
+    {#if tables.length && !measured}
       <ul class="space-y-0.5 text-caption text-fg-3" aria-label="What the figures mean">
         {#each MEASURES as measure (measure.key)}
           <li><span class="text-fg-2">{measure.label}:</span> {measure.meaning}.</li>

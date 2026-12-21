@@ -9,6 +9,12 @@ export const MAX_HZ = 8000;
 
 export type Scale = 'mel' | 'linear';
 
+/** The frequencies the axis names on each scale. */
+export const FREQUENCY_TICKS: Record<Scale, number[]> = {
+  mel: [0, 500, 1000, 2000, 4000, MAX_HZ],
+  linear: [0, 2000, 4000, 6000, MAX_HZ],
+};
+
 // The mel formula of the wavesurfer spectrogram, so that drawn tracks sit on its harmonics.
 const scaled: Record<Scale, (hz: number) => number> = {
   mel: (hz) => 2595 * Math.log10(1 + hz / 700),

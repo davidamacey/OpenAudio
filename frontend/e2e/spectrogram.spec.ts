@@ -8,6 +8,7 @@ test('spectrogram: draw the picked range with pitch and formants, on both scales
   await page.getByRole('button', { name: 'Spectrogram' }).click();
   await dragRange(page, 0.1, 0.4);
 
+  await expect(page.getByTestId('frequency-axis')).toContainText('8 kHz');
   const picture = page.getByTestId('spectrogram');
   await expect(picture).toHaveAttribute('data-drawn', 'true');
   // Not blank: the biggest canvas holds many colours.

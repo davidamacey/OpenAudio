@@ -12,7 +12,7 @@
     listen: { name: 'Listen', text: 'A small model on this server hears the audio.' },
     read: {
       name: 'Read',
-      text: 'A language model reads the analysis; it does not hear the audio. Set TEXT_LLM_URL to turn it on.',
+      text: 'A language model reads the analysis; it does not hear the audio.',
     },
   };
 
