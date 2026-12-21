@@ -1,0 +1,79 @@
+"""Speakers of a recording and identities across recordings."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.schemas.common import Ref, Wire
+
+
+class Speaker(BaseModel):
+    id: UUID
+    recording_id: UUID
+    local_label: str
+    display_name: str | None = None
+    identity: Ref | None = None
+    speech_s: float
+    segment_count: int
+    has_embedding: bool
+
+
+class SpeakerUpdate(Wire):
+    """Fields left out are unchanged; `identity_id: null` unlinks the identity."""
+
+    display_name: str | None = Field(default=None, max_length=200)
+    identity_id: UUID | None = None
+
+
+class SpeakerMerge(Wire):
+    source_ids: list[UUID] = Field(min_length=1, max_length=50)
+    target_id: UUID
+
+
+class IdentityMatch(BaseModel):
+    identity: Ref
+    similarity: float
+
+
+class SpeakerMatch(BaseModel):
+    speaker: Speaker
+    recording: Ref
+    similarity: float
+
+
+class Matches(BaseModel):
+    identities: list[IdentityMatch]
+    speakers: list[SpeakerMatch]
+
+
+class Identity(BaseModel):
+    id: UUID
+    name: str
+    notes: str | None = None
+    verified: bool
+    appearance_count: int
+    created_at: datetime
+
+
+class IdentityCreate(Wire):
+    name: str = Field(min_length=1, max_length=200)
+    notes: str | None = Field(default=None, max_length=2000)
+    speaker_ids: list[UUID] = Field(default_factory=list, max_length=500)
+
+
+class IdentityUpdate(Wire):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    notes: str | None = Field(default=None, max_length=2000)
+    verified: bool | None = None
+
+
+class IdentityMerge(Wire):
+    source_ids: list[UUID] = Field(min_length=1, max_length=50)
+
+
+class Appearance(BaseModel):
+    speaker: Speaker
+    recording: Ref

@@ -1,0 +1,126 @@
+"""Recordings: upload, URL import, list, get, rename, delete, audio, peaks, versions."""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi.responses import FileResponse
+
+from app.api.deps import Config, Db, Store, bounded_upload
+from app.db.enums import Derivation, RecordingStatus, RequestedVia
+from app.schemas.common import Limit, Page
+from app.schemas.recordings import (
+    IngestAccepted,
+    IntegrityReport,
+    Peaks,
+    Recording,
+    RecordingUpdate,
+    UrlImport,
+)
+from app.services import ingest, recordings
+
+router = APIRouter(prefix="/recordings", tags=["recordings"])
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(bounded_upload)],
+)
+def upload_recording(
+    db: Db,
+    store: Store,
+    settings: Config,
+    file: Annotated[UploadFile, File(description="Any audio or video file")],
+    collection_id: Annotated[UUID | None, Form()] = None,
+    analyze: Annotated[bool | None, Form()] = None,
+) -> IngestAccepted:
+    return ingest.accept_upload(
+        db,
+        store,
+        settings,
+        file.file,
+        file.filename or "upload",
+        collection_id=collection_id,
+        analyze=analyze,
+        via=RequestedVia.upload,
+    )
+
+
+@router.post("/import-url", status_code=status.HTTP_202_ACCEPTED)
+def import_url(db: Db, settings: Config, body: UrlImport) -> IngestAccepted:
+    return ingest.accept_url(db, settings, body, via=RequestedVia.ui)
+
+
+@router.get("")
+def list_recordings(
+    db: Db,
+    collection: UUID | None = None,
+    status: RecordingStatus | None = None,
+    derivation: Derivation | None = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    cursor: str | None = None,
+    limit: Limit = 50,
+) -> Page[Recording]:
+    return recordings.list_recordings(
+        db,
+        collection=collection,
+        status=status,
+        derivation=derivation,
+        q=q,
+        cursor=cursor,
+        limit=limit,
+    )
+
+
+@router.get("/{recording_id}")
+def get_recording(db: Db, recording_id: UUID) -> Recording:
+    return recordings.get_recording(db, recording_id)
+
+
+@router.patch("/{recording_id}")
+def update_recording(db: Db, recording_id: UUID, body: RecordingUpdate) -> Recording:
+    return recordings.update_recording(db, recording_id, body)
+
+
+@router.delete("/{recording_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_recording(db: Db, store: Store, recording_id: UUID) -> None:
+    recordings.delete_recording(db, store, recording_id)
+
+
+@router.get(
+    "/{recording_id}/audio",
+    response_class=FileResponse,
+    responses={200: {"content": {"audio/flac": {}, "application/octet-stream": {}}}},
+)
+def get_audio(
+    db: Db,
+    store: Store,
+    recording_id: UUID,
+    variant: Literal["canonical", "original"] = "canonical",
+) -> FileResponse:
+    served = recordings.audio_file(db, store, recording_id, variant)
+    return FileResponse(served.path, media_type=served.media_type, filename=served.filename)
+
+
+@router.get(
+    "/{recording_id}/peaks",
+    response_class=FileResponse,
+    responses={200: {"model": Peaks}},
+)
+def get_peaks(db: Db, store: Store, recording_id: UUID) -> FileResponse:
+    served = recordings.peaks_file(db, store, recording_id)
+    return FileResponse(served.path, media_type=served.media_type)
+
+
+@router.get("/{recording_id}/versions")
+def get_versions(db: Db, recording_id: UUID) -> list[Recording]:
+    return recordings.versions(db, recording_id)
+
+
+@router.post("/{recording_id}/verify")
+def verify_original(db: Db, store: Store, recording_id: UUID) -> IntegrityReport:
+    """Hash the untouched original again and compare it with the sha256 stored at ingest."""
+    return recordings.verify_original(db, store, recording_id)
