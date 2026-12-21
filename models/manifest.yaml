@@ -583,22 +583,6 @@ models:
           - path: model.safetensors
             size: 415472992
             sha256: a5a3c2412649cc2384ec525ffd5180ce6c4778f43bed6108e0a1303de04d014e
-  - id: dnsmos-p835
-    task: quality
-    status: fallback
-    licence: CC-BY-4.0
-    gated: false
-    layout: folder
-    target: dnsmos
-    homepage: https://github.com/microsoft/DNS-Challenge/tree/e14b010991d9d85c27070b79e34028bc60d789d6/DNSMOS
-    snapshots:
-      - revision: e14b010991d9d85c27070b79e34028bc60d789d6
-        files:
-          - path: DNSMOS/DNSMOS/sig_bak_ovr.onnx
-            size: 1157965
-            sha256: 269fbebdb513aa23cddfbb593542ecc540284a91849ac50516870e1ac78f6edd
-            dest: sig_bak_ovr.onnx
-            url: https://raw.githubusercontent.com/microsoft/DNS-Challenge/e14b010991d9d85c27070b79e34028bc60d789d6/DNSMOS/DNSMOS/sig_bak_ovr.onnx
   - id: df-arena-1b
     task: antispoof
     status: required

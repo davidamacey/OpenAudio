@@ -4,6 +4,13 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type Aesthetics = {
+  ce?: number | null;
+  cu?: number | null;
+  pc?: number | null;
+  pq?: number | null;
+};
+
 export type AlignRequest = {
   method?: 'correlation' | 'transient' | 'timestamp';
   reference_id?: string | null;
@@ -35,8 +42,8 @@ export type AnalyzeOptions = {
   max_speakers?: number | null;
   min_speakers?: number | null;
   num_speakers?: number | null;
-  vad_threshold?: number;
   synthetic_threshold?: number;
+  vad_threshold?: number;
 };
 
 export type AnalyzeRequest = {
@@ -107,12 +114,38 @@ export type Appearance = {
   speaker: Speaker;
 };
 
+export type AskAccepted = {
+  job: Job;
+  question: Question;
+};
+
+export type AskEngine = 'listen' | 'read';
+
+export type AskEngineInfo = {
+  engine: AskEngine;
+  max_audio_s?: number | null;
+  model_key?: string | null;
+  ready: boolean;
+  reason?: string | null;
+};
+
+export type AskRequest = {
+  end_s?: number | null;
+  engine?: AskEngine;
+  question: string;
+  start_s?: number | null;
+};
+
 export type BatchRequest = {
   operation: 'analyze' | 'clean' | 'separate' | 'trim' | 'split';
   params?: {
     [key: string]: unknown;
   };
   recording_ids: Array<string>;
+};
+
+export type BodyFindUploadApiV1FindClipPost = {
+  file: Blob | File;
 };
 
 export type BodyImportLabelsApiV1RecordingsRecordingIdLabelsImportPost = {
@@ -152,8 +185,13 @@ export type Check = {
 
 export type CleanRequest = {
   normalize_lufs?: number | null;
-  strength?: number;
   score_quality?: boolean;
+  strength?: number;
+};
+
+export type ClipRange = {
+  end_s: number;
+  start_s: number;
 };
 
 export type ClusterRequest = {
@@ -245,6 +283,12 @@ export type FeedPool = {
   limit_mb?: number | null;
   name: string;
   used_mb?: number | null;
+};
+
+export type Formants = {
+  f1: Array<number | null>;
+  f2: Array<number | null>;
+  f3: Array<number | null>;
 };
 
 export type Gpu = {
@@ -411,9 +455,20 @@ export type Layer =
   | 'caption'
   | 'synthetic';
 
+export type MatchKind = 'duplicate' | 'contains' | 'contained_in' | 'overlap';
+
 export type Matches = {
   identities: Array<IdentityMatch>;
   speakers: Array<SpeakerMatch>;
+};
+
+export type Measure = {
+  end_s: number;
+  formants_hz: Formants;
+  pitch_hz: Array<number | null>;
+  start_s: number;
+  step_s: number;
+  summary: VoiceSummary;
 };
 
 export type MergeIds = {
@@ -459,7 +514,14 @@ export type Operation = {
     | 'trim'
     | 'split'
     | 'redact'
-    | 'export';
+    | 'export'
+    | 'describe'
+    | 'ask'
+    | 'quality'
+    | 'languages'
+    | 'synthetic'
+    | 'voice'
+    | 'find';
   params: {
     [key: string]: unknown;
   };
@@ -512,6 +574,11 @@ export type PageJob = {
   next_cursor?: string | null;
 };
 
+export type PageQuestion = {
+  items: Array<Question>;
+  next_cursor?: string | null;
+};
+
 export type PageRecording = {
   items: Array<Recording>;
   next_cursor?: string | null;
@@ -533,6 +600,45 @@ export type Peaks = {
   peaks_per_second: number;
 };
 
+export type QualityDelta = {
+  aes_pq?: number | null;
+  speech_mos?: number | null;
+};
+
+export type QualityScore = {
+  aesthetics?: Aesthetics | null;
+  scored_at: string;
+  scorer: string;
+  speech_mos?: number | null;
+  speech_s: number;
+  windows: Array<QualityWindow>;
+};
+
+export type QualityWindow = {
+  ce?: number | null;
+  cu?: number | null;
+  end_s: number;
+  pc?: number | null;
+  pq?: number | null;
+  speech_mos?: number | null;
+  start_s: number;
+};
+
+export type Question = {
+  answer?: string | null;
+  created_at: string;
+  end_s?: number | null;
+  engine: AskEngine;
+  error?: string | null;
+  id: string;
+  job_id?: string | null;
+  label: string;
+  model_key?: string | null;
+  question: string;
+  start_s?: number | null;
+  status?: JobStatus | null;
+};
+
 export type Readiness = {
   checks: {
     [key: string]: Check;
@@ -548,6 +654,7 @@ export type Recording = {
   container?: string | null;
   created_at: string;
   derivation: Derivation;
+  duplicate_count?: number;
   duration_s?: number | null;
   error?: string | null;
   id: string;
@@ -557,10 +664,29 @@ export type Recording = {
   parent_id?: string | null;
   sample_rate?: number | null;
   size_bytes?: number | null;
+  speech_mos?: number | null;
   status: RecordingStatus;
   updated_at: string;
-  duplicate_count?: number;
-  speech_mos?: number | null;
+};
+
+export type RecordingMatch = {
+  end_s: number;
+  kind: MatchKind;
+  other: Ref;
+  other_end_s: number;
+  other_start_s: number;
+  score: number;
+  start_s: number;
+};
+
+export type RecordingMatches = {
+  items: Array<RecordingMatch>;
+};
+
+export type RecordingQuality = {
+  current?: QualityScore | null;
+  delta?: QualityDelta | null;
+  parent?: QualityScore | null;
 };
 
 export type RecordingStatus = 'ingesting' | 'ready' | 'failed';
@@ -587,12 +713,41 @@ export type ReviewItem = {
   recording: Ref;
 };
 
+export type SearchHit = {
+  ranges: Array<SearchRange>;
+  recording: SearchRecording;
+  score: number;
+};
+
+export type SearchRange = {
+  end_s: number;
+  score: number;
+  start_s: number;
+};
+
+export type SearchRecording = {
+  duration_s?: number | null;
+  id: string;
+  name: string;
+};
+
+export type SearchResults = {
+  items: Array<SearchHit>;
+};
+
 export type SeparateRequest = {
   end_s?: number | null;
   keep_residual?: boolean;
   prompt: string;
   size?: 'small' | 'base';
   start_s?: number | null;
+};
+
+export type SimilarRequest = {
+  end_s: number;
+  limit?: number;
+  recording_id: string;
+  start_s: number;
 };
 
 export type Source = 'model' | 'model_edited' | 'human';
@@ -606,10 +761,10 @@ export type Speaker = {
   recording_id: string;
   segment_count: number;
   speech_s: number;
+  synthetic_score?: number | null;
   voice_stats?: {
     [key: string]: number | null;
   } | null;
-  synthetic_score?: number | null;
 };
 
 export type SpeakerMatch = {
@@ -671,7 +826,14 @@ export type ToolJob = {
     | 'trim'
     | 'split'
     | 'redact'
-    | 'export';
+    | 'export'
+    | 'describe'
+    | 'ask'
+    | 'quality'
+    | 'languages'
+    | 'synthetic'
+    | 'voice'
+    | 'find';
   outputs: Array<ToolOutput>;
   progress: number;
   recording?: ToolRecording | null;
@@ -701,6 +863,17 @@ export type ToolRecording = {
   url: string;
 };
 
+export type ToolSearchHit = {
+  ranges: Array<SearchRange>;
+  recording: SearchRecording;
+  score: number;
+  url: string;
+};
+
+export type ToolSearchResults = {
+  items: Array<ToolSearchHit>;
+};
+
 export type TranscriptSegment = {
   annotation: Annotation;
   words: Array<Word>;
@@ -718,6 +891,19 @@ export type UrlImport = {
   url: string;
 };
 
+export type VoiceSummary = {
+  f0_max_hz?: number | null;
+  f0_median_hz?: number | null;
+  f0_min_hz?: number | null;
+  f1_hz?: number | null;
+  f2_hz?: number | null;
+  f3_hz?: number | null;
+  hnr_db?: number | null;
+  jitter_pct?: number | null;
+  shimmer_pct?: number | null;
+  voiced_fraction: number;
+};
+
 export type Word = {
   confidence?: number | null;
   end_s: number;
@@ -731,156 +917,4 @@ export type Worker = {
   active: number;
   name: string;
   queues: Array<string>;
-};
-
-export type VoiceSummary = {
-  f0_median_hz?: number | null;
-  f0_min_hz?: number | null;
-  f0_max_hz?: number | null;
-  f1_hz?: number | null;
-  f2_hz?: number | null;
-  f3_hz?: number | null;
-  hnr_db?: number | null;
-  jitter_pct?: number | null;
-  shimmer_pct?: number | null;
-  voiced_fraction: number;
-};
-
-export type Formants = {
-  f1: Array<number | null>;
-  f2: Array<number | null>;
-  f3: Array<number | null>;
-};
-
-export type Measure = {
-  start_s: number;
-  end_s: number;
-  step_s: number;
-  pitch_hz: Array<number | null>;
-  formants_hz: Formants;
-  summary: VoiceSummary;
-};
-
-export type Aesthetics = {
-  pq?: number | null;
-  pc?: number | null;
-  ce?: number | null;
-  cu?: number | null;
-};
-
-export type QualityWindow = {
-  start_s: number;
-  end_s: number;
-  speech_mos?: number | null;
-  pq?: number | null;
-  pc?: number | null;
-  ce?: number | null;
-  cu?: number | null;
-};
-
-export type QualityScore = {
-  speech_mos?: number | null;
-  aesthetics?: Aesthetics | null;
-  speech_s: number;
-  scorer: string;
-  scored_at: string;
-  windows: Array<QualityWindow>;
-};
-
-export type QualityDelta = {
-  speech_mos?: number | null;
-  aes_pq?: number | null;
-};
-
-export type RecordingQuality = {
-  current?: QualityScore | null;
-  parent?: QualityScore | null;
-  delta?: QualityDelta | null;
-};
-
-export type SearchRecording = {
-  id: string;
-  name: string;
-  duration_s?: number | null;
-};
-
-export type SearchRange = {
-  start_s: number;
-  end_s: number;
-  score: number;
-};
-
-export type SearchHit = {
-  recording: SearchRecording;
-  score: number;
-  ranges: Array<SearchRange>;
-};
-
-export type SearchResults = {
-  items: Array<SearchHit>;
-};
-
-export type SimilarRequest = {
-  recording_id: string;
-  start_s: number;
-  end_s: number;
-  limit?: number;
-};
-
-export type MatchKind = 'duplicate' | 'contains' | 'contained_in' | 'overlap';
-
-export type RecordingMatch = {
-  other: Ref;
-  kind: MatchKind;
-  start_s: number;
-  end_s: number;
-  other_start_s: number;
-  other_end_s: number;
-  score: number;
-};
-
-export type RecordingMatches = {
-  items: Array<RecordingMatch>;
-};
-
-export type AskEngine = 'listen' | 'read';
-
-export type AskRequest = {
-  question: string;
-  engine?: AskEngine;
-  start_s?: number | null;
-  end_s?: number | null;
-};
-
-export type Question = {
-  id: string;
-  engine: AskEngine;
-  question: string;
-  answer?: string | null;
-  label: string;
-  start_s?: number | null;
-  end_s?: number | null;
-  status?: JobStatus | null;
-  error?: string | null;
-  job_id?: string | null;
-  model_key?: string | null;
-  created_at: string;
-};
-
-export type AskAccepted = {
-  question: Question;
-  job: Job;
-};
-
-export type AskEngineInfo = {
-  engine: AskEngine;
-  ready: boolean;
-  reason?: string | null;
-  model_key?: string | null;
-  max_audio_s?: number | null;
-};
-
-export type ClipRange = {
-  start_s: number;
-  end_s: number;
 };

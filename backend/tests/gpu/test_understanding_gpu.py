@@ -3,7 +3,7 @@ section 6): each loads from the store, gives output of the right shape and range
 its declared VRAM. Run: `docker compose exec celery-gpu-worker pytest -m gpu --timeout=900`.
 
 Samples come from scripts/download-samples.py; the synthetic-speech and Thai clips are lane B's
-additions (`synthetic/tts_speech.wav`, `language/udhr_th.wav`).
+additions (`synthetic/vits_speech.wav`, `language/udhr_th.wav`).
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ def test_spoof_scores_rank_the_synthetic_clip_above_real_speech(key: str) -> Non
                 "diarization/two_speakers.wav",
             )
         ]
-        fake = score("synthetic/tts_speech.wav")
+        fake = score("synthetic/vits_speech.wav")
         assert all(0.0 <= s <= 1.0 for s in [*real, fake])
         assert fake > max(real)
         assert sum(s < 0.8 for s in real) >= 2
