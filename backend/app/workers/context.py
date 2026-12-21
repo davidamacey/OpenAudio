@@ -1,0 +1,286 @@
+"""What a job handler gets: its parameters, its recording, a private scratch folder, and short
+database sessions for progress, outputs and child recordings. No session stays open while a model
+runs (BE M6); every task has its own temporary directory (BE M5)."""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import tempfile
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings, get_settings
+from app.db.enums import (
+    TERMINAL_STATUSES,
+    Derivation,
+    JobKind,
+    JobStatus,
+    Origin,
+    OutputKind,
+    RecordingStatus,
+)
+from app.db.models import Job, JobOutput, Recording
+from app.db.session import session_scope
+from app.jobs import flow
+from app.repositories import jobs as jobs_repo
+from app.sound import audio as media_audio
+from app.sound.peaks import write_peaks
+from app.storage import base as keys
+from app.storage.local import LocalStorage, get_storage
+
+log = logging.getLogger(__name__)
+PROGRESS_EVERY_S = 1.0
+
+
+class JobCancelled(Exception):
+    """Raised inside a handler when the job was cancelled; the job ends `cancelled`."""
+
+
+class JobFailed(Exception):
+    """A handled failure whose message is shown to the user as the job error."""
+
+
+@dataclass(frozen=True)
+class RecordingRef:
+    id: int
+    public_id: UUID
+    name: str
+    parent_id: int | None
+    derivation: Derivation
+    canonical_key: str | None
+    original_key: str | None
+    duration_s: float | None
+    sample_rate: int | None
+    channels: int | None
+    status: RecordingStatus
+
+    @classmethod
+    def of(cls, rec: Recording) -> RecordingRef:
+        return cls(
+            id=rec.id,
+            public_id=rec.public_id,
+            name=rec.name,
+            parent_id=rec.parent_id,
+            derivation=rec.derivation,
+            canonical_key=rec.canonical_key,
+            original_key=rec.original_key,
+            duration_s=rec.duration_s,
+            sample_rate=rec.sample_rate,
+            channels=rec.channels,
+            status=rec.status,
+        )
+
+
+@dataclass
+class JobContext:
+    job_id: int
+    public_id: UUID
+    kind: JobKind
+    params: dict[str, Any]
+    recording: RecordingRef | None
+    collection_id: int | None
+    scratch: Path
+    settings: Settings
+    store: LocalStorage
+    summary: str | None = None
+    result: dict[str, Any] = field(default_factory=dict)
+    _last_progress: float = 0.0
+
+    @contextmanager
+    def session(self) -> Iterator[Session]:
+        with session_scope() as db:
+            yield db
+
+    def require_recording(self) -> RecordingRef:
+        if self.recording is None:
+            raise JobFailed("this job has no recording")
+        return self.recording
+
+    def canonical_path(self, recording: RecordingRef | None = None) -> Path:
+        rec = recording or self.require_recording()
+        if rec.canonical_key is None or rec.status != RecordingStatus.ready:
+            raise JobFailed(f"recording {rec.name!r} is not ready (still ingesting or failed)")
+        return self.store.local_path(rec.canonical_key)
+
+    def progress(self, fraction: float, *, force: bool = False) -> None:
+        """Record progress at most once a second; raises JobCancelled when cancel was asked."""
+        now = time.monotonic()
+        if not force and now - self._last_progress < PROGRESS_EVERY_S:
+            return
+        self._last_progress = now
+        with self.session() as db:
+            job = jobs_repo.lock(db, self.job_id)
+            if job is None:
+                raise JobCancelled("the job was deleted")
+            if job.status == JobStatus.cancelling:
+                raise JobCancelled("cancelled")
+            job.progress = max(0.0, min(0.99, fraction))
+
+    def add_output(
+        self,
+        path: Path,
+        *,
+        name: str,
+        kind: OutputKind,
+        fmt: str,
+        media_type: str,
+    ) -> UUID:
+        """Store a file as an output of this job (`outputs/<output id>.<ext>`)."""
+        with self.session() as db:
+            out = JobOutput(
+                job_id=self.job_id, kind=kind, name=name, format=fmt, media_type=media_type
+            )
+            db.add(out)
+            db.flush()
+            key = keys.output_key(out.public_id, fmt)
+            out.size_bytes = self.store.put(key, path)
+            out.storage_key = key
+            return out.public_id
+
+    def add_child_recording(
+        self,
+        flac: Path,
+        *,
+        name: str,
+        derivation: Derivation,
+        derived_by_run_id: int | None = None,
+        parent: RecordingRef | None = None,
+        collection_ids: list[int] | None = None,
+    ) -> RecordingRef:
+        """Register produced audio as a new recording under its parent (BE H1), ready to analyse,
+        and list it as an audio output of this job."""
+        source = parent or self.require_recording()
+        sha = sha256_file(flac)
+        sr, channels, frames = media_audio.info(flac)
+        peaks_tmp = self.scratch / f"peaks-{sha[:12]}.json"
+        write_peaks(flac, peaks_tmp)
+        with self.session() as db:
+            child = Recording(
+                parent_id=source.id,
+                derivation=derivation,
+                derived_by_run_id=derived_by_run_id,
+                name=name,
+                origin=Origin.derived,
+                source_sha256=sha,
+                container="flac",
+                codec="flac",
+                duration_s=frames / sr,
+                sample_rate=sr,
+                channels=channels,
+                status=RecordingStatus.ready,
+            )
+            db.add(child)
+            db.flush()
+            child.canonical_key = keys.canonical_key(child.public_id)
+            child.peaks_key = keys.peaks_key(child.public_id)
+            child.size_bytes = self.store.put(child.canonical_key, flac)
+            self.store.put(child.peaks_key, peaks_tmp)
+            if collection_ids:
+                from app.repositories import recordings as rec_repo
+
+                for cid in collection_ids:
+                    rec_repo.link_collection(db, cid, [child.id])
+            db.add(
+                JobOutput(
+                    job_id=self.job_id,
+                    kind=OutputKind.audio,
+                    name=f"{name}.flac",
+                    format="flac",
+                    media_type="audio/flac",
+                    storage_key=child.canonical_key,
+                    size_bytes=child.size_bytes,
+                    recording_id=child.id,
+                )
+            )
+            db.flush()
+            return RecordingRef.of(child)
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+Handler = Callable[[JobContext], None]
+
+
+def _claim(job_id: int, settings: Settings) -> tuple[Job, RecordingRef | None] | None:
+    """Mark the job running, counting deliveries (poison files fail after JOB_MAX_DELIVERIES)."""
+    with session_scope() as db:
+        job = jobs_repo.lock(db, job_id)
+        if job is None or job.status in TERMINAL_STATUSES:
+            return None
+        if job.status == JobStatus.cancelling:
+            flow.finish(db, job, JobStatus.cancelled)
+            return None
+        job.deliveries += 1
+        if job.deliveries > settings.job_max_deliveries:
+            flow.finish(
+                db,
+                job,
+                JobStatus.failed,
+                error=(
+                    f"the worker stopped {job.deliveries - 1} times on this job (out of memory or "
+                    "a crash on this file); not retrying"
+                ),
+            )
+            return None
+        job.status = JobStatus.running
+        job.started_at = flow.now()
+        rec = db.get(Recording, job.recording_id) if job.recording_id else None
+        db.flush()
+        db.expunge(job)
+        return job, (RecordingRef.of(rec) if rec else None)
+
+
+def _end(job_id: int, status: JobStatus, **fields: Any) -> None:
+    with session_scope() as db:
+        job = jobs_repo.lock(db, job_id)
+        if job is None or job.status in TERMINAL_STATUSES:
+            return
+        flow.finish(db, job, status, **fields)
+
+
+def execute(job_id: int, handler: Handler) -> None:
+    settings = get_settings()
+    claimed = _claim(job_id, settings)
+    if claimed is None:
+        return
+    job, recording = claimed
+    settings.scratch_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        dir=settings.scratch_dir, prefix=f"job-{job.public_id}-"
+    ) as tmp:
+        ctx = JobContext(
+            job_id=job.id,
+            public_id=job.public_id,
+            kind=job.kind,
+            params=job.params,
+            recording=recording,
+            collection_id=job.collection_id,
+            scratch=Path(tmp),
+            settings=settings,
+            store=get_storage(),
+        )
+        try:
+            handler(ctx)
+        except JobCancelled:
+            _end(job_id, JobStatus.cancelled, summary=ctx.summary)
+        except JobFailed as exc:
+            _end(job_id, JobStatus.failed, error=str(exc), summary=ctx.summary)
+        except Exception as exc:  # any failure must end the job, with its message
+            log.exception("job %s (%s) failed", job.public_id, job.kind.value)
+            _end(job_id, JobStatus.failed, error=f"{type(exc).__name__}: {exc}")
+        else:
+            _end(job_id, JobStatus.succeeded, summary=ctx.summary, result=ctx.result)

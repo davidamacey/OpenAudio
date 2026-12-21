@@ -1,0 +1,167 @@
+"""Recordings and the work requests that act on one (analyze, clean, separate, trim, split, redact)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import AnyHttpUrl, BaseModel, Field, model_validator
+
+from app.db.enums import Derivation, ModelTask, Origin, RecordingStatus
+from app.schemas.common import Wire
+from app.schemas.jobs import Job
+
+AnalysisStep = Literal["vad", "diarization", "events", "emotion", "transcription", "features"]
+ANALYSIS_STEPS: tuple[AnalysisStep, ...] = (
+    "vad",
+    "diarization",
+    "events",
+    "emotion",
+    "transcription",
+    "features",
+)
+
+
+class Recording(BaseModel):
+    id: UUID
+    parent_id: UUID | None = None
+    derivation: Derivation
+    name: str
+    original_filename: str | None = None
+    origin: Origin
+    status: RecordingStatus
+    error: str | None = None
+    duration_s: float | None = None
+    sample_rate: int | None = None
+    channels: int | None = None
+    size_bytes: int | None = None
+    container: str | None = None
+    codec: str | None = None
+    collection_ids: list[UUID]
+    analyses: list[ModelTask]
+    created_at: datetime
+    updated_at: datetime
+
+
+class IntegrityReport(BaseModel):
+    """The original file hashed again and compared with the sha256 stored at ingest."""
+
+    recording_id: UUID
+    stored_sha256: str
+    computed_sha256: str | None = None
+    ok: bool
+    detail: str
+
+
+class RecordingUpdate(Wire):
+    name: str = Field(min_length=1, max_length=500)
+
+
+class IngestAccepted(BaseModel):
+    recording: Recording | None = None
+    job: Job
+
+
+class UrlImport(Wire):
+    url: AnyHttpUrl
+    collection_id: UUID | None = None
+    analyze: bool | None = None
+
+
+class Peaks(BaseModel):
+    """Waveform peaks for wavesurfer: one array per channel (mono here), values in 0..1."""
+
+    duration_s: float
+    peaks_per_second: float
+    peaks: list[list[float]]
+
+
+class AnalyzeOptions(Wire):
+    num_speakers: int | None = Field(default=None, ge=1, le=50)
+    min_speakers: int | None = Field(default=None, ge=1, le=50)
+    max_speakers: int | None = Field(default=None, ge=1, le=50)
+    language: str | None = Field(default=None, min_length=2, max_length=8)
+    event_threshold: float = Field(default=0.3, ge=0.0, le=1.0)
+    vad_threshold: float = Field(default=0.5, ge=0.05, le=0.95)
+
+
+class AnalyzeRequest(Wire):
+    steps: list[AnalysisStep] = Field(min_length=1)
+    options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
+
+
+class CleanRequest(Wire):
+    strength: float = Field(default=1.0, ge=0.0, le=1.0)
+    normalize_lufs: float | None = Field(default=None, ge=-40.0, le=-5.0)
+
+
+class SeparateRequest(Wire):
+    prompt: str = Field(min_length=1, max_length=200)
+    start_s: float | None = Field(default=None, ge=0)
+    end_s: float | None = Field(default=None, gt=0)
+    size: Literal["small", "base"] = "small"
+    keep_residual: bool = True
+
+    @model_validator(mode="after")
+    def _range(self) -> SeparateRequest:
+        if self.start_s is not None and self.end_s is not None and self.end_s <= self.start_s:
+            raise ValueError("end_s must be after start_s")
+        return self
+
+
+class TrimRequest(Wire):
+    """Remove leading and trailing silence and shorten long pauses, using speech regions (VAD)."""
+
+    edges: bool = True
+    max_pause_s: float | None = Field(default=1.0, ge=0.1, le=60.0)
+    pad_s: float = Field(default=0.15, ge=0.0, le=2.0)
+
+
+class SplitRequest(Wire):
+    """Cut a recording into clips at pauses; each clip becomes an `excerpt` child."""
+
+    min_pause_s: float = Field(default=0.6, ge=0.1, le=10.0)
+    min_clip_s: float = Field(default=1.0, ge=0.2, le=600.0)
+    max_clip_s: float = Field(default=30.0, ge=1.0, le=3600.0)
+    pad_s: float = Field(default=0.1, ge=0.0, le=2.0)
+
+    @model_validator(mode="after")
+    def _bounds(self) -> SplitRequest:
+        if self.max_clip_s < self.min_clip_s:
+            raise ValueError("max_clip_s must be at least min_clip_s")
+        return self
+
+
+class TimeRange(Wire):
+    start_s: float = Field(ge=0)
+    end_s: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> TimeRange:
+        if self.end_s <= self.start_s:
+            raise ValueError("end_s must be after start_s")
+        return self
+
+
+class RedactRequest(Wire):
+    """Mute or bleep annotations and time ranges into a new `redacted` child recording."""
+
+    annotation_ids: list[UUID] = Field(default_factory=list, max_length=5000)
+    ranges: list[TimeRange] = Field(default_factory=list, max_length=5000)
+    mode: Literal["mute", "bleep"] = "bleep"
+
+    @model_validator(mode="after")
+    def _something(self) -> RedactRequest:
+        if not self.annotation_ids and not self.ranges:
+            raise ValueError("give annotation_ids or ranges")
+        return self
+
+
+BatchOperation = Literal["analyze", "clean", "separate", "trim", "split"]
+
+
+class BatchRequest(Wire):
+    recording_ids: list[UUID] = Field(min_length=1, max_length=500)
+    operation: BatchOperation
+    params: dict[str, object] = Field(default_factory=dict)

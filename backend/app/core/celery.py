@@ -1,181 +1,62 @@
-"""
-OpenAudio Celery Configuration
+"""The Celery app (`celery -A app.core.celery`). Two queues: `cpu` and `gpu` (plan 3.5).
 
-Celery application setup with queue routing for different task types.
+The database is the source of truth for job state, so no result backend is used.
+https://docs.celeryq.dev/en/v5.5.0/userguide/configuration.html
 """
 
-import os
+from __future__ import annotations
 
 from celery import Celery
 
-from app.core.config import settings
+from app.core.config import get_settings
+from app.db.enums import JobKind
 
-# Create Celery application
-celery_app = Celery(
-    "openaudio",
-    broker=settings.CELERY_BROKER_URL,
-    backend=settings.CELERY_RESULT_BACKEND,
-    include=[
-        "workers.gpu_tasks",
-        "workers.cpu_tasks",
-        "workers.sam_tasks",
-        "workers.enhance_tasks",
-        "workers.export_tasks",
-        "workers.download_tasks",
-        "workers.nlp_tasks",
-        "workers.utility_tasks",
-    ],
+GPU_KINDS = frozenset(
+    {
+        JobKind.diarization,
+        JobKind.events,
+        JobKind.emotion,
+        JobKind.transcription,
+        JobKind.separation,
+    }
 )
+# Longest single job: a 4 h recording through transcription or separation on a small GPU.
+TASK_TIME_LIMIT_S = 6 * 3600
 
-# Celery configuration
-celery_app.conf.update(
-    # Serialization
-    task_serializer=settings.CELERY_TASK_SERIALIZER,
-    result_serializer=settings.CELERY_RESULT_SERIALIZER,
-    accept_content=settings.CELERY_ACCEPT_CONTENT,
-    # Timezone
-    timezone="UTC",
-    enable_utc=True,
-    # Task execution
-    task_time_limit=settings.CELERY_TASK_TIME_LIMIT,
-    task_soft_time_limit=settings.CELERY_TASK_SOFT_TIME_LIMIT,
-    task_acks_late=True,
-    task_reject_on_worker_lost=True,
-    # Worker settings
-    worker_prefetch_multiplier=settings.CELERY_WORKER_PREFETCH_MULTIPLIER,
-    worker_concurrency=int(os.environ.get("CELERY_WORKER_CONCURRENCY", "1")),
-    # Result backend
-    result_expires=settings.TASK_RESULT_EXPIRES,
-    result_extended=True,
-    # Task routing
-    task_routes={
-        # GPU-intensive tasks (PyTorch)
-        "workers.gpu_tasks.diarize_audio": {"queue": "gpu"},
-        # SAM Audio tasks (dedicated container)
-        "workers.sam_tasks.separate_with_sam": {"queue": "sam"},
-        # Enhancement tasks (dedicated container)
-        "workers.enhance_tasks.enhance_audio": {"queue": "enhance"},
-        "workers.gpu_tasks.extract_speaker_embedding": {"queue": "gpu"},
-        # GPU tasks: BEATs, AST, Emotion2Vec+
-        "workers.gpu_tasks.detect_events_beats": {"queue": "gpu"},
-        "workers.gpu_tasks.detect_events_ast": {"queue": "gpu"},
-        "workers.gpu_tasks.detect_emotions": {"queue": "gpu"},
-        # CPU-intensive tasks
-        "workers.gpu_tasks.detect_sound_events": {"queue": "cpu"},
-        "workers.cpu_tasks.detect_voice_activity": {"queue": "cpu"},
-        "workers.cpu_tasks.align_audio": {"queue": "cpu"},
-        "workers.cpu_tasks.extract_audio_features": {"queue": "cpu"},
-        "workers.cpu_tasks.cluster_speakers": {"queue": "cpu"},
-        "workers.cpu_tasks.analyze_audio_metrics": {"queue": "cpu"},
-        # Export tasks (I/O bound)
-        "workers.export_tasks.export_region": {"queue": "export"},
-        "workers.export_tasks.export_speaker": {"queue": "export"},
-        "workers.export_tasks.export_event": {"queue": "export"},
-        "workers.export_tasks.export_collection": {"queue": "export"},
-        # Download tasks
-        "workers.download_tasks.download_file": {"queue": "download"},
-        # NLP tasks
-        "workers.nlp_tasks.process_text": {"queue": "nlp"},
-        # Utility tasks
-        "workers.utility_tasks.cleanup_temp_files": {"queue": "utility"},
-        "workers.utility_tasks.update_task_status": {"queue": "utility"},
-    },
-    # Queue definitions
-    task_queues={
-        "gpu": {
-            "exchange": "gpu",
-            "routing_key": "gpu",
+
+def task_name(kind: JobKind) -> str:
+    return f"openaudio.{kind.value}"
+
+
+def queue_for(kind: JobKind) -> str:
+    return "gpu" if kind in GPU_KINDS else "cpu"
+
+
+def _make_app() -> Celery:
+    settings = get_settings()
+    app = Celery("openaudio", broker=settings.redis_url, include=["app.workers.tasks"])
+    app.conf.update(
+        task_serializer="json",
+        accept_content=["json"],
+        task_ignore_result=True,
+        timezone="UTC",
+        enable_utc=True,
+        task_acks_late=True,
+        task_reject_on_worker_lost=True,
+        worker_prefetch_multiplier=1,
+        task_time_limit=TASK_TIME_LIMIT_S,
+        task_soft_time_limit=TASK_TIME_LIMIT_S - 600,
+        # With acks_late, Redis redelivers a task not acked within the visibility timeout; it must
+        # outlast the longest task or a running job is delivered twice.
+        broker_transport_options={"visibility_timeout": TASK_TIME_LIMIT_S + 600},
+        broker_connection_retry_on_startup=True,
+        task_default_queue="cpu",
+        task_routes={task_name(kind): {"queue": queue_for(kind)} for kind in JobKind},
+        beat_schedule={
+            "reap-stale-jobs": {"task": "openaudio.reap_stale_jobs", "schedule": 300.0},
         },
-        "cpu": {
-            "exchange": "cpu",
-            "routing_key": "cpu",
-        },
-        "export": {
-            "exchange": "export",
-            "routing_key": "export",
-        },
-        "download": {
-            "exchange": "download",
-            "routing_key": "download",
-        },
-        "nlp": {
-            "exchange": "nlp",
-            "routing_key": "nlp",
-        },
-        "sam": {
-            "exchange": "sam",
-            "routing_key": "sam",
-        },
-        "enhance": {
-            "exchange": "enhance",
-            "routing_key": "enhance",
-        },
-        "utility": {
-            "exchange": "utility",
-            "routing_key": "utility",
-        },
-    },
-    # Default queue
-    task_default_queue="cpu",
-    task_default_exchange="cpu",
-    task_default_routing_key="cpu",
-    # Task retry settings
-    task_annotations={
-        "*": {
-            "max_retries": settings.TASK_MAX_RETRIES,
-            "default_retry_delay": settings.TASK_RETRY_DELAY,
-            "retry_backoff": True,
-            "retry_backoff_max": 600,
-            "retry_jitter": True,
-        }
-    },
-    # Beat scheduler (if needed for periodic tasks)
-    beat_schedule_filename=os.path.join(settings.TEMP_DIR, "celerybeat-schedule"),
-    beat_scheduler="celery.beat:PersistentScheduler",
-    beat_schedule={
-        # Clean up temporary files every hour
-        "cleanup-temp-files": {
-            "task": "workers.utility_tasks.cleanup_temp_files",
-            "schedule": 900.0,  # Every 15 minutes
-        },
-    },
-)
-
-# Task modules are explicitly listed in the include parameter above.
-# autodiscover_tasks is not needed since worker modules don't follow
-# the default 'tasks.py' naming convention.
+    )
+    return app
 
 
-def get_celery_app() -> Celery:
-    """Get the Celery application instance."""
-    return celery_app
-
-
-# ---------------------------------------------------------------------------
-# Automatic model download on worker startup
-# ---------------------------------------------------------------------------
-try:
-    from celery.signals import worker_ready
-
-    @worker_ready.connect
-    def _preload_models(sender=None, **kwargs):
-        """Download ML models required by this worker's queues on first start."""
-        try:
-            from app.ml.ensure_models import (
-                _parse_queues_from_argv,
-                ensure_models_for_queues,
-            )
-
-            queues = _parse_queues_from_argv()
-            if queues:
-                ensure_models_for_queues(queues)
-        except Exception:
-            import logging
-
-            logging.getLogger(__name__).exception(
-                "Model pre-download failed (worker will continue)"
-            )
-
-except Exception:  # noqa: S110  # nosec B110
-    # celery.signals may not be available in all environments
-    pass
+celery_app = _make_app()
