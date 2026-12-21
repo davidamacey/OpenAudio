@@ -1,0 +1,26 @@
+# GPU worker: everything the API has (api.in) plus the model stack (docs/design/revival_plan.md 3.6).
+# Installed with `uv pip install --no-deps` from gpu.lock. Regenerate with scripts/lock-requirements.sh.
+-r api.in
+
+# torch 2.14.1 is the newest build on the cu130 index; torchaudio there stops at 2.11.0.
+torch==2.14.1
+torchaudio==2.11.0
+torchvision>=0.29,<0.30
+torchcodec==1.0.0
+transformers==5.27.1
+huggingface-hub==2.8.0
+pyannote.audio==4.2.0
+funasr==1.4.30
+modelscope==1.40.3
+nemo-toolkit[asr]==3.1.0
+
+# SAM Audio and its git-only dependencies, pinned by commit. These lines also override the unpinned git URLs
+# that sam-audio declares (https://github.com/facebookresearch/sam-audio/blob/main/pyproject.toml).
+# If SAM Audio does not run on transformers 5, the fallback is a second image openaudio-sam on the same base
+# and torch pin with transformers 4 and its own sam.in, consuming the `sam` queue (plan 3.6).
+sam-audio @ git+https://github.com/facebookresearch/sam-audio@bb4c6999d2677c7402360e426afc01ddfad6dce0
+dacvae @ git+https://github.com/facebookresearch/dacvae@414c20785fc3a28373073ea8ef7a1316eeeaca6e
+imagebind @ git+https://github.com/facebookresearch/ImageBind@53680b02d7e37b19b124fa37bae4b6c98c38f5be
+laion-clap @ git+https://github.com/lematt1991/CLAP@b85cb7ecac0af7d064cbf03ebd990e709e959fe7
+perception-models @ git+https://github.com/facebookresearch/perception_models@e72b6810b1133e1c879f2cc965d276eb73803f1f
+pytorchvideo @ git+https://github.com/facebookresearch/pytorchvideo@6cdc929315aab1b5674b6dcf73b16ec99147735f

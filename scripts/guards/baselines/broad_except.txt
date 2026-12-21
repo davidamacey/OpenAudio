@@ -23,4 +23,3 @@ backend/workers/download_tasks.py	1	adopted: existed when the guard landed; fix 
 backend/workers/gpu_tasks.py	4	adopted: existed when the guard landed; fix and run --tighten
 backend/workers/sam_tasks.py	2	adopted: existed when the guard landed; fix and run --tighten
 backend/workers/utility_tasks.py	1	adopted: existed when the guard landed; fix and run --tighten
-scripts/download-samples.py	2	adopted: existed when the guard landed; fix and run --tighten

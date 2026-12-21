@@ -159,9 +159,9 @@ test_videos/
 *.orig
 *.rej
 
-# AI model downloads (runtime only)
+# AI model downloads (runtime only). models/ itself holds the manifest and cards and is tracked.
 /backend/models/
-/models/
+/model_store/
 *.bin
 *.safetensors
 *.gguf

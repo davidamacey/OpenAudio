@@ -8,3 +8,17 @@ runs = "<the command that runs these tests>"
 needs = []
 paths = ["backend/tests/**", "tests/db/**"]
 markers = ["cpu", "enhance", "gpu", "integration", "sam", "slow", "tf", "torch", "unit"]
+
+[tier.scripts]
+description = "Model and sample downloaders (scripts/*.py); no network, Docker or GPU."
+runs = "pytest tests/scripts"
+needs = []
+paths = ["tests/scripts/**"]
+markers = []
+
+[tier.openwebui]
+description = "The Open WebUI tool against a fake OpenAudio server; no Open WebUI install."
+runs = "pytest integrations/openwebui/tests"
+needs = []
+paths = ["integrations/openwebui/tests/**"]
+markers = []

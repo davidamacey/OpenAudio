@@ -1,0 +1,475 @@
+# The model store (scripts/model_store.py, ./scripts/download-models.sh). One entry per model, pinned by
+# commit, every file with its size and a checksum: sha256, or git_sha1 (git's blob id) for the small files
+# Hugging Face does not keep in LFS. layout `hub` is a Hugging Face cache under hub/ (ref: the name the
+# loading library asks for), `folder` is a plain folder `target`. status: required, fallback (used when the
+# required one cannot be) or support (loaded by another model). Notes for each entry: cards/<id>.md.
+version: 1
+models:
+  - id: dpdfnet
+    task: enhance
+    status: required
+    licence: Apache-2.0
+    gated: false
+    layout: folder
+    target: dpdfnet
+    homepage: https://huggingface.co/Ceva-IP/DPDFNet
+    snapshots:
+      - revision: dd6818d00f50c836fed43a6243ebe49116de5964
+        files:
+          - path: onnx/dpdfnet2_48khz_hr.onnx
+            size: 10493337
+            sha256: 7f0575a5cec0ba4ffd8f8bd657e06d007e4ccdd955d76faab922b9d3291dc14b
+            dest: dpdfnet2_48khz_hr.onnx
+            url: https://huggingface.co/Ceva-IP/DPDFNet/resolve/dd6818d00f50c836fed43a6243ebe49116de5964/onnx/dpdfnet2_48khz_hr.onnx
+          - path: onnx/dpdfnet8_48khz_hr.onnx
+            size: 14857107
+            sha256: 7b3afbb260a08fe9af3d16e3bda992971be1e7e951d1dee7c2d235f5c43f5631
+            dest: dpdfnet8_48khz_hr.onnx
+            url: https://huggingface.co/Ceva-IP/DPDFNet/resolve/dd6818d00f50c836fed43a6243ebe49116de5964/onnx/dpdfnet8_48khz_hr.onnx
+  - id: silero-vad
+    task: vad
+    status: required
+    licence: MIT
+    gated: false
+    layout: folder
+    target: silero
+    homepage: https://github.com/snakers4/silero-vad
+    snapshots:
+      - revision: 63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01
+        files:
+          - path: silero_vad.onnx
+            size: 2204103
+            sha256: f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31
+            url: https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/src/silero_vad/data/silero_vad.onnx
+  - id: ced-base
+    task: events
+    status: required
+    licence: Apache-2.0
+    gated: false
+    layout: hub
+    repo: mispeech/ced-base
+    homepage: https://huggingface.co/mispeech/ced-base
+    snapshots:
+      - revision: db3e14a8db4c21b56b165261c39649741a900e7f
+        ref: main
+        files:
+          - path: config.json
+            size: 25059
+            git_sha1: 7560480e21be0dbeef06f42ed96883140577c4bf
+          - path: configuration_ced.py
+            size: 6746
+            git_sha1: 79884089fdf6926d2770e9f869eaa1146719ca77
+          - path: feature_extraction_ced.py
+            size: 6482
+            git_sha1: 435ef25fb74acce32d931358ce679363be2037e8
+          - path: modeling_ced.py
+            size: 20163
+            git_sha1: 1d11216292503ebb088353089d1b0e87b33970f6
+          - path: preprocessor_config.json
+            size: 384
+            git_sha1: ad240a26a5fce2f861b26382f9b36b5a3b970fdf
+          - path: model.safetensors
+            size: 342863548
+            sha256: 314935693ed1dcef07576ca0c41277c51c642f3847bc5eb03918c5277eb79af9
+  - id: ast-audioset
+    task: events
+    status: fallback
+    licence: BSD-3-Clause
+    gated: false
+    layout: hub
+    repo: MIT/ast-finetuned-audioset-10-10-0.4593
+    homepage: https://huggingface.co/MIT/ast-finetuned-audioset-10-10-0.4593
+    snapshots:
+      - revision: f826b80d28226b62986cc218e5cec390b1096902
+        ref: main
+        files:
+          - path: config.json
+            size: 26763
+            git_sha1: 9b822c630bc1a61312ac702cca4d8fb5a524e729
+          - path: preprocessor_config.json
+            size: 297
+            git_sha1: d93e9e561c374604096fd5868c97e08130638f72
+          - path: model.safetensors
+            size: 346404948
+            sha256: ae0c1e2ad4e1381d851fa9bf298ba13ebc9c5a914cdee2dbe427a6583869924d
+  - id: pyannote-community-1
+    task: diarization
+    status: required
+    licence: CC-BY-4.0
+    gated: true
+    layout: hub
+    repo: pyannote/speaker-diarization-community-1
+    homepage: https://huggingface.co/pyannote/speaker-diarization-community-1
+    snapshots:
+      - revision: 3533c8cf8e369892e6b79ff1bf80f7b0286a54ee
+        ref: main
+        files:
+          - path: config.yaml
+            size: 444
+            git_sha1: 4022db43960736338378fdb6b5a85cfdae198910
+          - path: embedding/pytorch_model.bin
+            size: 26646242
+            sha256: 6f10ff60898a1d185fa22e1d11e0bfa8a92efec811f11bca48cb8cafebefd929
+          - path: plda/plda.npz
+            size: 133852
+            sha256: 9b77bcd840692710dd3496f62ecfeed8d8e5f002fd991b785079b244eab7d255
+          - path: plda/xvec_transform.npz
+            size: 134376
+            sha256: 325f1ce8e48f7e55e9c8aa47e05d2766b7c48c4b25b8de8dd751e7a4cc5fbe8f
+          - path: segmentation/pytorch_model.bin
+            size: 5906507
+            sha256: 7ad24338d844fb95985486eb1a464e32d229f6d7a03c9abe60f978bacf3f816e
+  - id: wespeaker-resnet34-LM
+    task: embedding
+    status: support
+    licence: CC-BY-4.0
+    gated: false
+    layout: hub
+    repo: pyannote/wespeaker-voxceleb-resnet34-LM
+    homepage: https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM
+    snapshots:
+      - revision: 837717ddb9ff5507820346191109dc79c958d614
+        ref: main
+        files:
+          - path: config.yaml
+            size: 221
+            git_sha1: f6508f3ba9be494115516d34cab74943714b9460
+          - path: pytorch_model.bin
+            size: 26645418
+            sha256: 366edf44f4c80889a3eb7a9d7bdf02c4aede3127f7dd15e274dcdb826b143c56
+  - id: emotion2vec-plus-large
+    task: emotion
+    status: required
+    licence: FunASR model licence (Apache-2.0 in the ModelScope card)
+    gated: false
+    layout: folder
+    target: emotion2vec_plus_large
+    homepage: https://huggingface.co/emotion2vec/emotion2vec_plus_large
+    snapshots:
+      - revision: 6c303ba987b86b93193de93e34bb2b077a6bedc4
+        files:
+          - path: configuration.json
+            size: 343
+            git_sha1: f165bb611a674faee647fe64a9a7a00ad36f0a8f
+            url: https://huggingface.co/emotion2vec/emotion2vec_plus_large/resolve/6c303ba987b86b93193de93e34bb2b077a6bedc4/configuration.json
+          - path: config.yaml
+            size: 5552
+            git_sha1: 62bb0fb683077d4c01818a8a24785d3dcef8282e
+            url: https://huggingface.co/emotion2vec/emotion2vec_plus_large/resolve/6c303ba987b86b93193de93e34bb2b077a6bedc4/config.yaml
+          - path: model.pt
+            size: 1945790254
+            sha256: be501a01f26fcdc7663a062dff86af839afbaef7c4de32f5e42d7e1ad2784da4
+            url: https://huggingface.co/emotion2vec/emotion2vec_plus_large/resolve/6c303ba987b86b93193de93e34bb2b077a6bedc4/model.pt
+          - path: tokens.txt
+            size: 119
+            git_sha1: e5a8dfffb0836ed38f37915905d1c05bdb18f1af
+            url: https://huggingface.co/emotion2vec/emotion2vec_plus_large/resolve/6c303ba987b86b93193de93e34bb2b077a6bedc4/tokens.txt
+  - id: parakeet-tdt-0.6b-v3
+    task: transcription
+    status: required
+    licence: CC-BY-4.0
+    gated: false
+    layout: hub
+    repo: nvidia/parakeet-tdt-0.6b-v3
+    homepage: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+    snapshots:
+      - revision: 541d1f99c6b0c3cd0b11a95167540bb8edefd82b
+        ref: main
+        files:
+          - path: parakeet-tdt-0.6b-v3.nemo
+            size: 2509332480
+            sha256: 3cbdc85877e668ca7b82d0d56770eb1fac76691f55d6b97545e8d61ca588d10d
+  - id: whisper-large-v3-turbo
+    task: transcription
+    status: fallback
+    licence: MIT
+    gated: false
+    layout: hub
+    repo: openai/whisper-large-v3-turbo
+    homepage: https://huggingface.co/openai/whisper-large-v3-turbo
+    snapshots:
+      - revision: 41f01f3fe87f28c78e2fbf8b568835947dd65ed9
+        ref: main
+        files:
+          - path: added_tokens.json
+            size: 34648
+            git_sha1: 1b33526d33aaa60d79f78ae8651dae50b730185a
+          - path: config.json
+            size: 1256
+            git_sha1: ad2f44ff1ed66e12765b2392dc041469db91a462
+          - path: generation_config.json
+            size: 3772
+            git_sha1: cbe752958dc3e4671b0e0220aa1c545423a6d5f5
+          - path: merges.txt
+            size: 493869
+            git_sha1: 6038932a2a1f09a66991b1c2adae0d14066fa29e
+          - path: model.safetensors
+            size: 1617824864
+            sha256: 542566a422ae4f3fd23f1ba11add198fca01bbf82e66e6a2857b3f608b1eb9d1
+          - path: normalizer.json
+            size: 52666
+            git_sha1: dd6ae819ad738ac1a546e9f9282ef325c33b9ea0
+          - path: preprocessor_config.json
+            size: 340
+            git_sha1: 931c77a740890c46365c7ae0c9d350ba3cca908f
+          - path: special_tokens_map.json
+            size: 2186
+            git_sha1: 312bc106291bb51bf2cc1648df070bef963a0639
+          - path: tokenizer.json
+            size: 2710337
+            git_sha1: 17456db595adc78a973f97d69d8cb50bc87c0b1c
+          - path: tokenizer_config.json
+            size: 282843
+            git_sha1: 06ffdc8308eae6bb7bd1fdd81e94b0a881a539ab
+          - path: vocab.json
+            size: 1036558
+            git_sha1: 0f3456460629e21d559c6daa23ab6ce3644e8271
+  - id: sam-audio-small
+    task: separation
+    status: required
+    licence: SAM License
+    gated: true
+    layout: hub
+    repo: facebook/sam-audio-small
+    homepage: https://huggingface.co/facebook/sam-audio-small
+    snapshots:
+      - revision: 20b65f56888142eebe7c37448c6f6b3b32600e9b
+        ref: main
+        files:
+          - path: LICENSE
+            size: 7353
+            git_sha1: 00030caa37d1d1714b2eb0d7f55c50c5805ed4ce
+          - path: checkpoint.pt
+            size: 5100547943
+            sha256: 8c44fda9821fd9f2ec8977304e3c0f55290d9eacb6bbf25b4b8fb1f69c2a8c06
+          - path: config.json
+            size: 2251
+            git_sha1: 98468f2f3fd1ded5a9c44c74a3cd61f3bf79f48b
+  - id: sam-audio-base
+    task: separation
+    status: required
+    licence: SAM License
+    gated: true
+    layout: hub
+    repo: facebook/sam-audio-base
+    homepage: https://huggingface.co/facebook/sam-audio-base
+    snapshots:
+      - revision: 81f64008f9f957c2b57a45923fb5299c66e9d186
+        ref: main
+        files:
+          - path: LICENSE
+            size: 7353
+            git_sha1: 00030caa37d1d1714b2eb0d7f55c50c5805ed4ce
+          - path: checkpoint.pt
+            size: 7725405659
+            sha256: b5f3e29ea7a9e80e90a00da495a8aafe890571f371c4bfb88c052c65a5636839
+          - path: config.json
+            size: 2251
+            git_sha1: a876d21af42e1960f0d7cc738c95d0fb979270cb
+  - id: sam-audio-judge
+    task: separation
+    status: support
+    licence: SAM License
+    gated: true
+    layout: hub
+    repo: facebook/sam-audio-judge
+    homepage: https://huggingface.co/facebook/sam-audio-judge
+    snapshots:
+      - revision: cd52eb977697cc0b25d4ecd309a88d4af46223ee
+        ref: sam_audio
+        files:
+          - path: checkpoint.pt
+            size: 6135460140
+            sha256: 654d1ae6dd73c1c6a8e15dc5ed942f84c06082af4569d28abbe9f33f8c26b58d
+          - path: config.json
+            size: 9556
+            git_sha1: 0e1267c788dcd6b6a9bb52b64739321cc3f5a01c
+          - path: preprocessor_config.json
+            size: 245
+            git_sha1: 551854e2a8dbbd9c9914090a4544558fa1655ed8
+          - path: special_tokens_map.json
+            size: 694
+            git_sha1: 6bf65ea14185a88eef7e24b41c86a953a58dcbad
+          - path: tokenizer.json
+            size: 2132967
+            git_sha1: de3f3e316b66f3885df49ab2c0fff3e477ff1680
+          - path: tokenizer_config.json
+            size: 20810
+            git_sha1: d78aa50c890c167d8700301e5580164466e51fa5
+      - revision: d461b0b9bd4d139966a1a101fa147427eb46638d
+        ref: main
+        files:
+          - path: config.json
+            size: 9915
+            git_sha1: c17494426aa9db75afa6f3fd2fb734c81f640133
+          - path: special_tokens_map.json
+            size: 694
+            git_sha1: 6bf65ea14185a88eef7e24b41c86a953a58dcbad
+          - path: tokenizer.json
+            size: 2132967
+            git_sha1: de3f3e316b66f3885df49ab2c0fff3e477ff1680
+          - path: tokenizer_config.json
+            size: 20810
+            git_sha1: d78aa50c890c167d8700301e5580164466e51fa5
+  - id: pe-a-frame-large
+    task: separation
+    status: support
+    licence: Apache-2.0
+    gated: false
+    layout: hub
+    repo: facebook/pe-a-frame-large
+    homepage: https://huggingface.co/facebook/pe-a-frame-large
+    snapshots:
+      - revision: 40187271298f84e2966d4518c88dde698540c9ad
+        ref: perception_models
+        files:
+          - path: config.json
+            size: 7666
+            git_sha1: 2f5cc37755056d4855a448a3c4d23caa069c45b5
+          - path: model.safetensors
+            size: 6121569400
+            sha256: cb1b7d596f1765e6fe21707f7c78989b06e08bc5692ffa88868ad266cce65660
+          - path: preprocessor_config.json
+            size: 230
+            git_sha1: 314e6c8a4cb66eec8b9fd22c5a7f0003bda63cb4
+          - path: special_tokens_map.json
+            size: 694
+            git_sha1: 6bf65ea14185a88eef7e24b41c86a953a58dcbad
+          - path: tokenizer.json
+            size: 2132967
+            git_sha1: de3f3e316b66f3885df49ab2c0fff3e477ff1680
+          - path: tokenizer_config.json
+            size: 20810
+            git_sha1: d78aa50c890c167d8700301e5580164466e51fa5
+  - id: laion-clap-checkpoints
+    task: separation
+    status: support
+    licence: CC0-1.0
+    gated: false
+    layout: hub
+    repo: lukewys/laion_clap
+    homepage: https://huggingface.co/lukewys/laion_clap
+    snapshots:
+      - revision: b3708341862f581175dba5c356a4ebf74a9b6651
+        ref: main
+        files:
+          - path: 630k-best.pt
+            size: 1863587645
+            sha256: e02951eae3c9955db546c50086059e6457188ec39446858f2bddbcb4b56b1cb3
+  - id: imagebind-huge
+    task: separation
+    status: support
+    licence: CC-BY-NC-SA-4.0
+    gated: false
+    layout: folder
+    target: imagebind
+    homepage: https://github.com/facebookresearch/ImageBind
+    snapshots:
+      - revision: 53680b02d7e37b19b124fa37bae4b6c98c38f5be
+        files:
+          - path: imagebind_huge.pth
+            size: 4803584173
+            sha256: d6f6c22bedcc90708448d5d2fbb7b2db9c73f505dc89bd0b2e09b23af1b62157
+            url: https://dl.fbaipublicfiles.com/imagebind/imagebind_huge.pth
+  - id: t5-base
+    task: separation
+    status: support
+    licence: Apache-2.0
+    gated: false
+    layout: hub
+    repo: t5-base
+    homepage: https://huggingface.co/t5-base
+    snapshots:
+      - revision: a9723ea7f1b39c1eae772870f3b547bf6ef7e6c1
+        ref: main
+        files:
+          - path: config.json
+            size: 1208
+            git_sha1: c360f5f4046ca9d7f2ea7d098126ecabc596fbe5
+          - path: model.safetensors
+            size: 891646390
+            sha256: a90903540cc02cbeb7ff9f823f1a80eb778c7e22426a0e620b01c77a5ec8f5b4
+          - path: spiece.model
+            size: 791656
+            git_sha1: 4e28ff6ebdf584f5372d9de68867399142435d9a
+          - path: tokenizer.json
+            size: 1389353
+            git_sha1: 41911369be79611d82d152725113e66206bd7b79
+  - id: roberta-base
+    task: separation
+    status: support
+    licence: MIT
+    gated: false
+    layout: hub
+    repo: roberta-base
+    homepage: https://huggingface.co/roberta-base
+    snapshots:
+      - revision: e2da8e2f811d1448a5b465c236feacd80ffbac7b
+        ref: main
+        files:
+          - path: config.json
+            size: 481
+            git_sha1: 8db5e7ac5bfc9ec8b613b776009300fe3685d957
+          - path: merges.txt
+            size: 456318
+            git_sha1: 226b0752cac7789c48f0cb3ec53eda48b7be36cc
+          - path: model.safetensors
+            size: 498818054
+            sha256: 5bde1d28afb363d0103324efeb5afc8b2b397fe5e04beabb9b1ef355255ade81
+          - path: tokenizer.json
+            size: 1355863
+            git_sha1: ad0bcbeb288f0d1373d88e0762e66357f55b8311
+          - path: tokenizer_config.json
+            size: 25
+            git_sha1: 34ddbd64a4cd3f2d9d8a9120d3662d0bf91baead
+          - path: vocab.json
+            size: 898823
+            git_sha1: 5606f48548d99a9829d10a96cd364b816b02cd21
+  - id: bert-base-uncased
+    task: separation
+    status: support
+    licence: Apache-2.0
+    gated: false
+    layout: hub
+    repo: bert-base-uncased
+    homepage: https://huggingface.co/bert-base-uncased
+    snapshots:
+      - revision: 86b5e0934494bd15c9632b12f734a8a67f723594
+        ref: main
+        files:
+          - path: config.json
+            size: 570
+            git_sha1: 45a2321a7ecfdaaf60a6c1fd7f5463994cc8907d
+          - path: tokenizer.json
+            size: 466062
+            git_sha1: 949a6f013d67eb8a5b4b5b46026217b888021b88
+          - path: tokenizer_config.json
+            size: 48
+            git_sha1: e5c73d8a50df1f56fb5b0b8002d7cf4010afdccb
+          - path: vocab.txt
+            size: 231508
+            git_sha1: fb140275c155a9c7c5a3b3e0e77a9e839594a938
+  - id: bart-base
+    task: separation
+    status: support
+    licence: Apache-2.0
+    gated: false
+    layout: hub
+    repo: facebook/bart-base
+    homepage: https://huggingface.co/facebook/bart-base
+    snapshots:
+      - revision: aadd2ab0ae0c8268c7c9693540e9904811f36177
+        ref: main
+        files:
+          - path: config.json
+            size: 1716
+            git_sha1: 7c84a2e277097ae01ff7ecc03d977a930b713058
+          - path: merges.txt
+            size: 456318
+            git_sha1: 226b0752cac7789c48f0cb3ec53eda48b7be36cc
+          - path: tokenizer.json
+            size: 1355863
+            git_sha1: ad0bcbeb288f0d1373d88e0762e66357f55b8311
+          - path: vocab.json
+            size: 898823
+            git_sha1: 5606f48548d99a9829d10a96cd364b816b02cd21
