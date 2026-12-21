@@ -11,7 +11,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=uv /uv /usr/local/bin/uv
-ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
+ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_COMPILE_BYTECODE_TIMEOUT=600 UV_PYTHON_DOWNLOADS=never
 COPY requirements/gpu.lock /tmp/gpu.lock
 RUN uv venv /opt/venv \
     && uv pip install --python /opt/venv/bin/python --no-deps --no-cache --torch-backend cu130 -r /tmp/gpu.lock
