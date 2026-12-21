@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { annotation, speaker } from '#lib/test/fixtures.js';
+import { buildLanes } from './lanes';
+
+describe('buildLanes', () => {
+  it('always offers the label lane, even with nothing in it', () => {
+    expect(buildLanes([], [], []).map((l) => l.key)).toEqual(['label']);
+  });
+
+  it('gives each speaker a lane named as the speaker is', () => {
+    const lanes = buildLanes(
+      [
+        annotation('1', { layer: 'speaker', speaker_id: 'b' }),
+        annotation('2', { layer: 'speaker', speaker_id: 'a' }),
+        annotation('3', { layer: 'event', label: 'Music' }),
+      ],
+      [speaker('a', { display_name: 'Ana' }), speaker('b', { local_label: 'SPEAKER_01' })],
+      []
+    );
+    expect(lanes.map((l) => l.title)).toEqual(['My labels', 'Ana', 'Speaker 2', 'Sound events']);
+  });
+
+  it('stacks overlapping regions on separate rows', () => {
+    const [lane] = buildLanes(
+      [
+        annotation('1', { start_s: 0, end_s: 3 }),
+        annotation('2', { start_s: 1, end_s: 2 }),
+        annotation('3', { start_s: 3, end_s: 4 }),
+      ],
+      [],
+      []
+    );
+    expect(lane.rows).toBe(2);
+    expect(lane.items.map((i) => i.row)).toEqual([0, 1, 0]);
+  });
+});

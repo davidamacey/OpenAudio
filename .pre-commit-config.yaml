@@ -154,7 +154,7 @@ repos:
       # none of them and passes vacuously.
       - id: mypy
         name: mypy
-        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" -B -m mypy'
+        entry: bash -c 'py="$PWD/.venv/bin/python"; [ -x "$py" ] || py=python3; cd backend && exec "$py" -B -m mypy app'
         language: system
         pass_filenames: false
         files: \.pyi?$|^(pyproject\.toml|requirements.*\.txt)$
@@ -173,11 +173,11 @@ repos:
   - repo: local
     hooks:
       - id: ts-typecheck
-        name: tsc --noEmit
-        entry: bash -c 'exec node_modules/.bin/tsc --noEmit'
+        name: svelte-check (frontend)
+        entry: npm --prefix frontend run check
         language: system
         pass_filenames: false
-        files: \.(ts|tsx)$|^tsconfig.*\.json$
+        files: ^frontend/
         stages: [pre-push]
 
   - repo: https://github.com/shellcheck-py/shellcheck-py

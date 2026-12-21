@@ -1,5 +1,3 @@
-// SPA mode: disable SSR for all routes.
-// Required because API calls use axios with relative URLs,
-// which only resolve in a browser context (not during Node.js SSR).
+// A single-page app: every page needs the browser (audio, storage, microphone).
+// https://svelte.dev/docs/kit/single-page-apps
 export const ssr = false;
-export const prerender = false;
