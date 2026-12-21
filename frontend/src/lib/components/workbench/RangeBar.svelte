@@ -11,12 +11,14 @@
     onextract,
     onredact,
     onexport,
+    onsimilar,
   }: {
     player: Player;
     onlabel: () => void;
     onextract: () => void;
     onredact: () => void;
     onexport: () => void;
+    onsimilar: () => void;
   } = $props();
 </script>
 
@@ -47,6 +49,9 @@
     </button>
     <button type="button" class="btn-sm" onclick={onredact}>
       <Icon name="volume-x" size={14} /> Mute or bleep
+    </button>
+    <button type="button" class="btn-sm" onclick={onsimilar}>
+      <Icon name="search" size={14} /> Find similar
     </button>
     <button type="button" class="btn-sm" onclick={onexport}>
       <Icon name="download" size={14} /> Export

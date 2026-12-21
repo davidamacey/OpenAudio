@@ -131,6 +131,14 @@
     })),
   ];
 
+  /** Other audio that sounds like the picked range. */
+  function findSimilar() {
+    const range = player.region;
+    if (!range) return;
+    const query = `similar=${id}&start=${toMs(range.start)}&end=${toMs(range.end)}`;
+    void goto(`/search?${query}`);
+  }
+
   function openExport(kind: ExportKind) {
     exportKind = kind;
     dialog = 'export';
@@ -363,6 +371,7 @@
             onextract={() => show('extract')}
             onredact={() => show('edit')}
             onexport={() => openExport('audio')}
+            onsimilar={findSimilar}
           />
           {#if spectrogram}
             <Spectrogram {player} recordingId={id} />
