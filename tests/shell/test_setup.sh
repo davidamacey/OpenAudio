@@ -31,11 +31,11 @@ check "the model store is created" yes "$([[ -d "$tmp/store" ]] && echo yes)"
 check "a clone keeps the development compose files" "docker-compose.yml:docker-compose.override.yml" \
     "$(get_env_value COMPOSE_FILE "$env_file")"
 
-echo "MINIO_ROOT_PASSWORD=old-value" >> "$env_file"
+echo "RETIRED_SETTING=old-value" >> "$env_file"
 run_setup
 check "a second run keeps the password" "$password" "$(get_env_value POSTGRES_PASSWORD "$env_file")"
 check "a second run keeps the model store" "$tmp/store" "$(get_env_value MODEL_STORE_DIR "$env_file")"
-check_contains "a variable nothing reads is reported" "MINIO_ROOT_PASSWORD" "$(cat "$tmp/err")"
+check_contains "a variable nothing reads is reported" "RETIRED_SETTING" "$(cat "$tmp/err")"
 check "its value is not printed" "" "$(grep -F 'old-value' "$tmp/err" || true)"
 check "a known optional setting is not reported" "" "$(grep -F 'OPENTRANSCRIBE_URL' "$tmp/err" || true)"
 finish
