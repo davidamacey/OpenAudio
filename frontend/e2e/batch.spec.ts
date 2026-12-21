@@ -27,7 +27,7 @@ test('library selection: batch clean, batch analyze, export and delete', async (
 
   await bar.getByRole('button', { name: 'Export' }).click();
   dialog = page.getByRole('dialog', { name: 'Export 2 recordings' });
-  await dialog.getByRole('radio', { name: 'JSON' }).click();
+  await dialog.getByRole('radio', { name: 'JSON', exact: true }).click();
   await dialog.getByRole('button', { name: 'Export', exact: true }).click();
   await succeeded(dialog);
   await dialog.getByRole('button', { name: 'Close' }).last().click();

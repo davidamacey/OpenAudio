@@ -178,12 +178,13 @@
                     {match.similarity.toFixed(2)}
                   </span>
                   <button
+                    aria-label="Link {match.identity.name}"
                     type="button"
                     class="btn-sm"
                     onclick={() =>
                       workbench.updateSpeaker(speaker.id, { identity_id: match.identity.id })}
                   >
-                    Link<span class="sr-only">: {match.identity.name}</span>
+                    Link
                   </button>
                 </li>
               {/each}

@@ -226,8 +226,13 @@
             </a>
             {#if r.status !== 'ready'}<span class="chip chip-warn">{r.status}</span>{/if}
             <span class="text-meta text-fg-3">{formatTime(r.duration_s ?? 0)}</span>
-            <button type="button" class="btn-sm btn-ghost" onclick={() => take(r)}>
-              Remove<span class="sr-only">: {r.name}</span>
+            <button
+              aria-label="Remove {r.name}"
+              type="button"
+              class="btn-sm btn-ghost"
+              onclick={() => take(r)}
+            >
+              Remove
             </button>
           </li>
         {/each}

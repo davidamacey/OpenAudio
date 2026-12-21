@@ -8,6 +8,7 @@
     label = 'audio',
     peaks,
     length,
+    downloadable = true,
   }: {
     src: string;
     /** Names the player when a page holds several. */
@@ -15,6 +16,8 @@
     /** Server peaks and duration: the player then streams instead of decoding the whole file. */
     peaks?: number[][];
     length?: number;
+    /** Off where the page already offers the file. */
+    downloadable?: boolean;
   } = $props();
 
   let player: WaveSurfer | null = null;
@@ -100,8 +103,10 @@
       {formatTime(time)} / {formatTime(duration)}
     </span>
     <!-- The server's Content-Disposition names the file. -->
-    <a class="btn btn-ghost btn-icon" href={src} download aria-label="Download {label}">
-      <Icon name="download" />
-    </a>
+    {#if downloadable}
+      <a class="btn btn-ghost btn-icon" href={src} download aria-label="Download {label}">
+        <Icon name="download" />
+      </a>
+    {/if}
   </div>
 {/if}

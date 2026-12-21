@@ -181,14 +181,19 @@
               {#if item.state === 'done'}
                 <span class="chip chip-success">Uploaded</span>
                 {#if item.recordingId}
-                  <a class="btn-sm" href="/r/{item.recordingId}">
-                    Open<span class="sr-only">: {item.file.name}</span>
+                  <a aria-label="Open {item.file.name}" class="btn-sm" href="/r/{item.recordingId}">
+                    Open
                   </a>
                 {/if}
               {:else if item.state === 'failed'}
                 <span class="chip chip-danger">Failed</span>
-                <button type="button" class="btn-sm" onclick={() => again(item)}>
-                  Retry<span class="sr-only">: {item.file.name}</span>
+                <button
+                  aria-label="Retry {item.file.name}"
+                  type="button"
+                  class="btn-sm"
+                  onclick={() => again(item)}
+                >
+                  Retry
                 </button>
               {:else}
                 <span class="chip">{item.state === 'waiting' ? 'Waiting' : 'Uploading'}</span>

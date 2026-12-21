@@ -16,7 +16,7 @@ test('export labels, a range of audio and a voice clip set from one dialog', asy
     ['SRT', '-->'],
     ['RTTM', 'SPEAKER'],
   ]) {
-    await dialog.getByRole('radio', { name: format }).click();
+    await dialog.getByRole('radio', { name: format, exact: true }).click();
     await run.click();
     await succeeded(dialog);
     await expect(file()).toContainText(new RegExp(format, 'i'));
@@ -24,7 +24,7 @@ test('export labels, a range of audio and a voice clip set from one dialog', asy
   }
 
   await dialog.getByRole('radio', { name: /^Voice clip set/ }).check();
-  await dialog.getByLabel('Speaker').selectOption({ index: 1 });
+  await dialog.getByRole('combobox', { name: /^Speaker/ }).selectOption({ index: 1 });
   await run.click();
   await succeeded(dialog);
   await expect(file()).toContainText('.zip');
@@ -32,7 +32,7 @@ test('export labels, a range of audio and a voice clip set from one dialog', asy
   expect((await download(page, file())).subarray(0, 2).toString()).toBe('PK');
 
   await dialog.getByRole('radio', { name: /^Audio/ }).check();
-  await dialog.getByRole('radio', { name: 'WAV' }).click();
+  await dialog.getByRole('radio', { name: 'WAV', exact: true }).click();
   await run.click();
   await succeeded(dialog);
   await expect(file()).toContainText('.wav');

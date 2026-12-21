@@ -75,8 +75,12 @@
           </h2>
           {#if c.description}<p class="line-clamp-2 text-body text-fg-2">{c.description}</p>{/if}
           <p class="text-meta text-fg-3">{plural(c.recording_count, 'recording')}</p>
-          <a class="btn-sm mt-auto self-start" href="/collections/{c.id}">
-            Open<span class="sr-only">: {c.name}</span>
+          <a
+            aria-label="Open {c.name}"
+            class="btn-sm mt-auto self-start"
+            href="/collections/{c.id}"
+          >
+            Open
           </a>
         </article>
       {/each}

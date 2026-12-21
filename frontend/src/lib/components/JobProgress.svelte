@@ -41,13 +41,13 @@
     <span class="text-body">{name}</span>
     <span class="grow"></span>
     {#if canCancel(job.status)}
-      <button type="button" class="btn-sm" onclick={() => cancel(job)}>
-        Cancel<span class="sr-only">: {name}</span>
+      <button aria-label="Cancel {name}" type="button" class="btn-sm" onclick={() => cancel(job)}>
+        Cancel
       </button>
     {/if}
     {#if canRetry(job.status)}
-      <button type="button" class="btn-sm" onclick={again}>
-        <Icon name="rotate-ccw" size={14} /> Retry<span class="sr-only">: {name}</span>
+      <button aria-label="Retry {name}" type="button" class="btn-sm" onclick={again}>
+        <Icon name="rotate-ccw" size={14} /> Retry
       </button>
     {/if}
   </div>

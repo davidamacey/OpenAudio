@@ -2,7 +2,7 @@
 <script lang="ts">
   import { errorText } from '#lib/api/client.js';
   import type { Recording } from '#lib/api/models.js';
-  import { audioUrl, deleteRecording, renameRecording } from '#lib/api/recordings.js';
+  import { audioUrl, deleteRecording, getPeaks, renameRecording } from '#lib/api/recordings.js';
   import { formatDate, formatTime } from '#lib/format.js';
   import { DERIVATION_LABEL } from '#lib/recordings.js';
   import { toast } from '#lib/stores/toast.svelte.js';
@@ -62,17 +62,44 @@
       : `, ${formatTime(recording.duration_s)}`}
   </p>
   {#if player}
-    <AudioPlayer src={audioUrl(recording.id)} label={recording.name} />
+    <!-- With server peaks the player streams a long file instead of decoding all of it. -->
+    {#await getPeaks(recording.id)}
+      <div class="h-14 animate-pulse rounded-control bg-surface-2"></div>
+    {:then peaks}
+      <AudioPlayer
+        src={audioUrl(recording.id)}
+        label={recording.name}
+        peaks={peaks.peaks}
+        length={peaks.duration_s}
+        downloadable={false}
+      />
+    {:catch}
+      <AudioPlayer src={audioUrl(recording.id)} label={recording.name} downloadable={false} />
+    {/await}
   {/if}
   <div class="flex flex-wrap gap-2">
-    <a class="btn-sm btn-primary" href="/r/{recording.id}">
-      <Icon name="tag" size={14} /> Open and label<span class="sr-only">: {recording.name}</span>
+    <a
+      aria-label="Open and label {recording.name}"
+      class="btn-sm btn-primary"
+      href="/r/{recording.id}"
+    >
+      <Icon name="tag" size={14} /> Open and label
     </a>
-    <a class="btn-sm" href={audioUrl(recording.id)} download="{recording.name}.flac">
-      <Icon name="download" size={14} /> Download<span class="sr-only">: {recording.name}</span>
+    <a
+      aria-label="Download {recording.name}"
+      class="btn-sm"
+      href={audioUrl(recording.id)}
+      download="{recording.name}.flac"
+    >
+      <Icon name="download" size={14} /> Download
     </a>
-    <button type="button" class="btn-sm" onclick={() => (dialog = 'export')}>
-      Export<span class="sr-only">: {recording.name}</span>
+    <button
+      aria-label="Export {recording.name}"
+      type="button"
+      class="btn-sm"
+      onclick={() => (dialog = 'export')}
+    >
+      Export
     </button>
     <span class="grow"></span>
     <button

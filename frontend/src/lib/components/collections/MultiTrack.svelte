@@ -149,6 +149,7 @@
           <Icon name={muted[id] ? 'volume-x' : 'volume-2'} size={14} />
         </button>
         <button
+          aria-label="Solo {track.recording.name}"
           type="button"
           class="btn-sm"
           aria-pressed={solo === id}
@@ -157,7 +158,7 @@
             syncAll();
           }}
         >
-          Solo<span class="sr-only">: {track.recording.name}</span>
+          Solo
         </button>
         <a class="min-w-0 truncate text-meta" href="/r/{id}" title={track.recording.name}>
           {track.recording.name}

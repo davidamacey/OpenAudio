@@ -71,7 +71,7 @@ test('label by keyboard: add, edit, split, merge, bulk relabel, delete and undo'
   await expect.poll(async () => (await labels(request, tone.id))[1].end_s).toBeGreaterThan(before);
 
   // Delete with the keyboard, then undo.
-  await panel.getByTestId('label-row').first().locator('button[aria-expanded]').click();
+  await panel.locator('button[aria-expanded="false"]').first().click();
   await page.getByRole('heading', { level: 1 }).click();
   await page.keyboard.press('Delete');
   await expect(panel.getByTestId('label-row')).toHaveCount(1);

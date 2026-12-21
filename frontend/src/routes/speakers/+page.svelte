@@ -167,11 +167,12 @@
           <p class="text-meta text-fg-3">{plural(person.appearance_count, 'appearance')}</p>
           {#if person.notes}<p class="line-clamp-2 text-body text-fg-2">{person.notes}</p>{/if}
           <button
+            aria-label="Details of {person.name}"
             type="button"
             class="btn-sm mt-auto self-start"
             onclick={() => (openId = person.id)}
           >
-            Details<span class="sr-only">: {person.name}</span>
+            Details
           </button>
         </article>
       {/each}

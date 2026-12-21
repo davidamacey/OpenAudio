@@ -53,7 +53,7 @@
   {:else if recording.error}
     <p class="line-clamp-2 text-meta text-danger-text">{recording.error}</p>
   {/if}
-  <a class="btn-sm mt-auto self-start" href="/r/{recording.id}">
-    Open<span class="sr-only">: {recording.name}</span>
+  <a aria-label="Open {recording.name}" class="btn-sm mt-auto self-start" href="/r/{recording.id}">
+    Open
   </a>
 </article>

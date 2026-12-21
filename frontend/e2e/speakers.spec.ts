@@ -27,7 +27,7 @@ test('rename a speaker once and see it everywhere, then manage the person', asyn
 
   await page.goto('/speakers');
   await page.getByLabel('Search people').fill(name);
-  await page.getByRole('button', { name: `Details: ${name}` }).click();
+  await page.getByRole('button', { name: `Details of ${name}` }).click();
   const drawer = page.getByRole('dialog', { name });
   await expect(drawer.getByRole('link', { name: speech.name })).toBeVisible();
   await drawer.getByLabel('I have checked that this is one person').check();
