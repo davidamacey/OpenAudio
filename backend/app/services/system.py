@@ -6,6 +6,8 @@ import logging
 import shutil
 import subprocess
 import tempfile
+import time
+from threading import Lock
 from typing import Literal
 
 import redis
@@ -61,8 +63,13 @@ def _check_redis(settings: Settings) -> Check:
         return Check(status="fail", detail=f"redis: {type(exc).__name__}")
 
 
-def workers() -> list[Worker]:
-    """Celery workers answering within one second (one broadcast, not one call per worker)."""
+# How long one look at the workers is reused.
+WORKERS_TTL_S = 5.0
+_workers_lock = Lock()
+_workers_seen: tuple[float, list[Worker]] | None = None
+
+
+def _inspect_workers() -> list[Worker]:
     from app.core.celery import celery_app
 
     queues = celery_app.control.inspect(timeout=1.0).active_queues() or {}
@@ -71,6 +78,25 @@ def workers() -> list[Worker]:
         Worker(name=name, queues=sorted(q["name"] for q in qs), active=len(active.get(name, [])))
         for name, qs in sorted(queues.items())
     ]
+
+
+def forget_workers() -> None:
+    global _workers_seen
+    _workers_seen = None
+
+
+def workers() -> list[Worker]:
+    """Celery workers answering within one second (one broadcast, not one call per worker).
+
+    One inspection at a time: a broadcast holds a broker connection while it takes a second one to
+    publish, so enough of them at once empty the pool and all wait for ever.
+    """
+    global _workers_seen
+    with _workers_lock:
+        if _workers_seen is None or time.monotonic() - _workers_seen[0] >= WORKERS_TTL_S:
+            found = _inspect_workers()
+            _workers_seen = (time.monotonic(), found)
+        return _workers_seen[1]
 
 
 def _check_workers() -> Check:
