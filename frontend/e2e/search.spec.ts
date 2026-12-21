@@ -1,10 +1,35 @@
-import { analyze, dragRange, expect, finishJob, openRecording, test } from './support';
+import {
+  analyze,
+  dragRange,
+  expect,
+  finishJob,
+  openRecording,
+  remove,
+  speechWav,
+  test,
+  upload,
+} from './support';
+
+/** The speech backwards: audio no other recording holds, so a clip of it is found only here. */
+function backwards(wav: Buffer): Buffer {
+  const out = Buffer.from(wav);
+  let at = 12;
+  while (out.toString('ascii', at, at + 4) !== 'data') at += 8 + out.readUInt32LE(at + 4);
+  const start = at + 8;
+  const frame = out.readUInt16LE(32);
+  const frames = Math.floor(out.readUInt32LE(at + 4) / frame);
+  for (let i = 0; i < frames; i++) {
+    const from = start + (frames - 1 - i) * frame;
+    wav.copy(out, start + i * frame, from, from + frame);
+  }
+  return out;
+}
 
 test('search: by description, by a picked range and by an uploaded clip', async ({
   page,
   request,
-  speech,
 }) => {
+  const speech = await upload(request, backwards(speechWav()), 'backwards');
   await analyze(request, speech.id, ['embed']);
   const made = await request.post('/api/v1/collections', {
     data: { name: `e2e search ${Date.now()}` },
@@ -44,4 +69,5 @@ test('search: by description, by a picked range and by an uploaded clip', async 
   await expect(page.getByTestId('clip-match').filter({ hasText: speech.name })).toBeVisible();
 
   await request.delete(`/api/v1/collections/${collection.id}`);
+  await remove(request, speech.id);
 });

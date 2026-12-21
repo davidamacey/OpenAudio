@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import REAL, and_, cast, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.db.enums import Layer, Source
@@ -101,7 +101,9 @@ def review_page(
     if layer is not None:
         stmt = stmt.where(Annotation.layer == layer)
     if after is not None:
-        conf, aid = after
+        # The column is REAL: compared in double precision, the last row's own value would not equal
+        # itself and the next page would repeat it.
+        conf, aid = cast(after[0], REAL), after[1]
         stmt = stmt.where(
             or_(
                 Annotation.confidence > conf,
