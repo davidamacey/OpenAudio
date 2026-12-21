@@ -630,60 +630,8 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("key", name=op.f("pk_settings")),
     )
 
-    op.create_table(
-        "audit_events",
-        bigid(),
-        public_id(),
-        sa.Column(
-            "occurred_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False,
-        ),
-        sa.Column("actor", sa.Text(), nullable=False),
-        sa.Column("action", sa.Text(), nullable=False),
-        sa.Column("object_type", sa.Text(), nullable=False),
-        sa.Column("object_id", sa.Uuid(), nullable=True),
-        jsonb_column("details"),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_audit_events")),
-        sa.UniqueConstraint("public_id", name=op.f("uq_audit_events_public_id")),
-    )
-    # GET /audit newest first.
-    op.create_index(
-        op.f("ix_audit_events_occurred_at_id"),
-        "audit_events",
-        [sa.text("occurred_at DESC"), sa.text("id DESC")],
-    )
-    # GET /audit?object_id=.
-    op.create_index(
-        op.f("ix_audit_events_object_id"),
-        "audit_events",
-        ["object_id", sa.text("occurred_at DESC")],
-    )
-    # Append-only: refuse UPDATE, DELETE and TRUNCATE (DROP TABLE in a downgrade is still allowed).
-    op.execute(
-        """
-        CREATE FUNCTION audit_events_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
-        BEGIN
-            RAISE EXCEPTION 'audit_events is append-only (% refused)', TG_OP
-                USING ERRCODE = 'insufficient_privilege';
-        END;
-        $$
-        """
-    )
-    op.execute(
-        "CREATE TRIGGER audit_events_no_change BEFORE UPDATE OR DELETE ON audit_events "
-        "FOR EACH ROW EXECUTE FUNCTION audit_events_append_only()"
-    )
-    op.execute(
-        "CREATE TRIGGER audit_events_no_truncate BEFORE TRUNCATE ON audit_events "
-        "FOR EACH STATEMENT EXECUTE FUNCTION audit_events_append_only()"
-    )
-
 
 def downgrade() -> None:
-    op.drop_table("audit_events")
-    op.execute("DROP FUNCTION audit_events_append_only()")
     for table in (
         "settings",
         "job_outputs",
