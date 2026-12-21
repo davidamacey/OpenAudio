@@ -8,3 +8,10 @@ runs = "<the command that runs these tests>"
 needs = []
 paths = ["backend/tests/**", "tests/db/**"]
 markers = ["cpu", "enhance", "gpu", "integration", "sam", "slow", "tf", "torch", "unit"]
+
+[tier.scripts]
+description = "Model and sample downloaders (scripts/*.py); no network, Docker or GPU."
+runs = "pytest tests/scripts"
+needs = []
+paths = ["tests/scripts/**"]
+markers = []
