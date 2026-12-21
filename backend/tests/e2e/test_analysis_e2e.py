@@ -54,11 +54,11 @@ def test_diarization_finds_two_speakers_and_keeps_hand_edits(api: Api) -> None:
     speakers = api.get(f"/api/v1/recordings/{rec['id']}/speakers")
     assert len(speakers) == 2 and all(s["has_embedding"] for s in speakers)
     assert api.annotations(rec["id"], "overlap"), "the sample has overlapping speech"
-    turn = api.annotations(rec["id"], "speaker")[0]
+    turn = next(t for t in api.annotations(rec["id"], "speaker") if t["end_s"] - t["start_s"] > 0.5)
     edited = api.http.patch(
         f"/api/v1/annotations/{turn['id']}", json={"end_s": turn["end_s"] - 0.1}
     ).json()
-    assert edited["source"] == "model_edited"
+    assert edited.get("source") == "model_edited", edited
     analyze(api, rec["id"], ["diarization"])
     after = {a["id"]: a for a in api.annotations(rec["id"], "speaker")}
     assert turn["id"] in after and after[turn["id"]]["source"] == "model_edited"
@@ -72,7 +72,9 @@ def test_the_same_voice_in_a_second_recording_ranks_its_identity_first(
     analyze(api, first["id"], ["diarization"])
     speaker = api.get(f"/api/v1/recordings/{first['id']}/speakers")[0]
     api.post(
-        "/api/v1/identities", expect=201, json={"name": "JFK e2e", "speaker_ids": [speaker["id"]]}
+        "/api/v1/identities",
+        expect=201,
+        json={"name": f"JFK e2e {first['id'][:8]}", "speaker_ids": [speaker["id"]]},
     )
     other = tmp_path / "jfk-again.flac"
     subprocess.run(
@@ -94,7 +96,7 @@ def test_the_same_voice_in_a_second_recording_ranks_its_identity_first(
     analyze(api, second["id"], ["diarization"])
     spk2 = api.get(f"/api/v1/recordings/{second['id']}/speakers")[0]
     matches = api.get(f"/api/v1/speakers/{spk2['id']}/matches", params={"limit": 5})
-    assert matches["identities"][0]["identity"]["name"] == "JFK e2e"
+    assert matches["identities"][0]["identity"]["name"].startswith("JFK e2e")
 
 
 def test_events_tag_the_cat_with_audioset_names(api: Api) -> None:
