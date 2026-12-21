@@ -72,9 +72,10 @@ def test_delete_removes_children_and_their_files(db: Session, store: LocalStorag
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"x")
     db.commit()
+    child_id = child.public_id  # the row is gone after the delete
     recordings.delete_recording(db, store, parent.public_id)
     assert not any((store.root / "recordings").iterdir())
-    assert recordings.repo.by_public_id(db, child.public_id) is None
+    assert recordings.repo.by_public_id(db, child_id) is None
 
 
 def test_label_editing_marks_model_rows_and_splits_and_merges(db: Session) -> None:

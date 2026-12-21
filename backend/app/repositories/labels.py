@@ -132,14 +132,14 @@ def model_keys(db: Session, run_ids: Sequence[int]) -> dict[int, str]:
         .join(ModelVersion, ModelVersion.id == AnalysisRun.model_version_id)
         .where(AnalysisRun.id.in_(set(run_ids)))
     )
-    return dict(rows)
+    return dict(rows.all())
 
 
 def speaker_public_ids(db: Session, speaker_ids: Sequence[int]) -> dict[int, UUID]:
     if not speaker_ids:
         return {}
     rows = db.execute(select(Speaker.id, Speaker.public_id).where(Speaker.id.in_(set(speaker_ids))))
-    return dict(rows)
+    return dict(rows.all())
 
 
 def class_public_ids(db: Session, class_ids: Sequence[int]) -> dict[int, UUID]:
@@ -148,7 +148,7 @@ def class_public_ids(db: Session, class_ids: Sequence[int]) -> dict[int, UUID]:
     rows = db.execute(
         select(LabelClass.id, LabelClass.public_id).where(LabelClass.id.in_(set(class_ids)))
     )
-    return dict(rows)
+    return dict(rows.all())
 
 
 def recording_refs(db: Session, recording_ids: Sequence[int]) -> dict[int, tuple[UUID, str]]:

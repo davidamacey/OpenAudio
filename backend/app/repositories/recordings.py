@@ -41,7 +41,7 @@ def ids_for_public(db: Session, public_ids: Sequence[UUID]) -> dict[UUID, int]:
     rows = db.execute(
         select(Recording.public_id, Recording.id).where(Recording.public_id.in_(public_ids))
     )
-    return dict(rows)
+    return dict(rows.all())
 
 
 def original_by_sha(db: Session, sha256: str) -> Recording | None:
@@ -129,7 +129,7 @@ def parent_public_ids(db: Session, parent_ids: Sequence[int]) -> dict[int, UUID]
     if not parent_ids:
         return {}
     rows = db.execute(select(Recording.id, Recording.public_id).where(Recording.id.in_(parent_ids)))
-    return dict(rows)
+    return dict(rows.all())
 
 
 def tree(db: Session, root_id: int) -> list[Recording]:
@@ -197,7 +197,7 @@ def count_in_collections(db: Session, collection_ids: Sequence[int]) -> dict[int
         .where(CollectionRecording.collection_id.in_(collection_ids))
         .group_by(CollectionRecording.collection_id)
     )
-    return dict(rows)
+    return dict(rows.all())
 
 
 def in_collection(db: Session, collection_id: int) -> list[Recording]:

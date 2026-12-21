@@ -187,7 +187,7 @@ def download_all(
     recorded: dict[str, str] = {}
     if manifest.is_file():
         data = json.loads(manifest.read_text(encoding="utf-8"))
-        recorded = {entry["path"]: entry["sha256"] for entry in data["samples"]}
+        recorded = {e["path"]: e["sha256"] for e in data.get("samples", []) if "path" in e}
     done: list[dict[str, str]] = []
     errors: list[str] = []
     for sample in samples:

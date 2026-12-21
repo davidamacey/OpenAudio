@@ -109,7 +109,7 @@ def public_ids(
         if not ids:
             return {}
         rows = db.execute(select(model.id, model.public_id).where(model.id.in_(set(ids))))
-        return dict(rows)
+        return dict(rows.all())
 
     return (
         fetch(Recording, recording_ids),
