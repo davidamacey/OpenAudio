@@ -101,7 +101,12 @@ def _transcribe_whole(ctx: JobContext, key: str, language: str | None) -> tuple[
         ctx.progress(0.05, force=True)
         path = ctx.canonical_path()
         transcript = runner.transcribe(
-            AudioInput(media_audio.read_mono(path, runner.sample_rate), path, language)
+            AudioInput(
+                media_audio.read_mono(path, runner.sample_rate),
+                path,
+                language,
+                check=lambda: ctx.progress(0.05, force=True),
+            )
         )
         counts: list[int] = []
         finish_run(
