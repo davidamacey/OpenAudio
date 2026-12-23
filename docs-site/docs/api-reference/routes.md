@@ -4,7 +4,7 @@ sidebar_position: 2
 
 # Route table
 
-This page is generated from `backend/openapi.json` by `docs-site/scripts/gen-reference.mjs`. Do not edit it by hand.
+This page is generated from `backend/openapi.json` by `scripts/docs_reference.py`. Do not edit it by hand.
 
 Every route of API version 0.2.0. Request and response fields are in the interactive
 reference of a running instance at `http://localhost:5474/docs`. See the [overview](./overview.md) for
@@ -16,7 +16,8 @@ authentication, paging, errors and jobs.
 | --- | --- | --- |
 | GET | `/api/v1/recordings` | List Recordings |
 | POST | `/api/v1/recordings` | Upload Recording |
-| POST | `/api/v1/recordings/bulk-delete` | Delete Recordings |
+| POST | `/api/v1/recordings/bulk-delete` | Queue a delete of the recordings with their versions and files, one family at a time; poll the answer's `delete_id`. |
+| GET | `/api/v1/recordings/bulk-delete/{delete_id}` | Get Bulk Delete |
 | POST | `/api/v1/recordings/import-url` | Import Url |
 | GET | `/api/v1/recordings/{recording_id}` | Get Recording |
 | PATCH | `/api/v1/recordings/{recording_id}` | Update Recording |

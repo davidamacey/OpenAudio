@@ -16,13 +16,12 @@ npm run gen:api
 
 The output is `frontend/src/lib/api/types.ts`. CI fails when it differs from the contract.
 
-The [route table](../api-reference/routes.md) of this site is generated from the same file:
+The [route table](../api-reference/routes.md) of this site is generated from the same file. From the repository
+root:
 
 ```bash
-cd docs-site
-npm run gen:reference
+.venv/bin/python scripts/docs_reference.py
 ```
 
-The same command writes the [model table](../models/overview.md) from `models/manifest.yaml`. It also runs before
-every `npm start` and `npm run build`. Commit the result. The documentation workflow fails when a committed page
-is out of date.
+The same command writes the [model table](../models/overview.md) from `models/manifest.yaml`. Commit the result.
+The `docs-reference-current` commit hook, which CI also runs, fails when a committed page is out of date.

@@ -59,7 +59,6 @@ x-env: &env
   HF_HUB_OFFLINE: "1"
   TRANSFORMERS_OFFLINE: "1"
   EMOTION2VEC_DIR: /models/emotion2vec_plus_large
-  IMAGEBIND_CKPT: /models/imagebind/imagebind_huge.pth
   DPDFNET_DIR: /models/dpdfnet
   # The name the dpdfnet library itself reads.
   DPDFNET_MODEL_DIR: /models/dpdfnet

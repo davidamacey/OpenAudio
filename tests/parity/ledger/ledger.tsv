@@ -2,3 +2,5 @@
 frontend/e2e/review.spec.ts::review uncertain labels with the keyboard and search them	Split in two so only its own labels are touched: 'accept an uncertain label from the review queue' and 'search labels, then fix and delete them with the keyboard'
 backend/tests/test_bulk_delete.py::test_recordings_go_in_one_transaction_and_files_after_it	backend/tests/test_bulk_delete.py::test_each_family_goes_in_its_own_transaction_and_files_after_it (review item 5: a bulk delete runs family by family, one transaction each)
 frontend/src/lib/api/bulkDelete.test.ts::splits a selection over the server bound	frontend/src/lib/api/bulkDelete.test.ts::splits a selection over the server bound and adds up the counts (review item 5: each run is now a queued delete that is polled)
+tests/scripts/test_model_store.py::test_the_large_fallbacks_are_fetched_only_when_named	removed with the on_demand option: the manifest lists only models the code loads, so no entry is optional
+tests/scripts/test_model_store.py::test_an_on_demand_entry_is_skipped_unless_named	tests/scripts/test_model_store.py::test_only_limits_the_download_to_the_named_entries (on_demand is gone; --only is kept)

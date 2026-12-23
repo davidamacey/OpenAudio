@@ -9,7 +9,7 @@ bytes (bf16) plus about 20%, not a measured number.
 Baseline (what OpenAudio already has, from `README.md` and `docs/design/revival_plan.md` 3.2-3.5): DPDFNet
 denoise, Silero VAD, pyannote community-1 diarization with overlap and WeSpeaker embeddings, CED-base sound
 events (AudioSet, 527 classes), emotion2vec+, Parakeet TDT v3 / Whisper large-v3-turbo with word timestamps and
-file-level language, SAM Audio separation (its store already holds CLAP and `facebook/pe-a-frame-large`),
+file-level language, SAM Audio separation,
 loudness and true peak (ffmpeg `ebur128`), librosa BPM, chroma-argmax key and spectral statistics, manual labels,
 identities across recordings, pgvector search.
 
@@ -26,8 +26,8 @@ Effort, measured against the runner seam (`app/ml/runtime.py`: `ModelRunner` plu
 1. **Spectrogram view and a measurement panel** (wavesurfer.js spectrogram plugin + Parselmouth): people can finally
    *see* the sound and read pitch, formants, HNR and jitter at the cursor; it costs no GPU and every other feature
    becomes easier to check by eye. S-M.
-2. **Search the library by description** ("dog barking near traffic") with LAION CLAP2 or the PE-Audio frame model
-   already in the SAM store: text-to-audio and audio-to-audio search over every recording, using the pgvector
+2. **Search the library by description** ("dog barking near traffic") with LAION CLAP2 or the PE-Audio frame
+   model: text-to-audio and audio-to-audio search over every recording, using the pgvector
    setup that exists. M.
 3. **Quality scores per recording** (Audiobox Aesthetics + Distill-MOS, optionally Brouhaha SNR/C50): a number for
    "how good is this", sortable, and a before/after proof that Clean helped. S.
@@ -65,7 +65,7 @@ evidence. "dl/30d" is Hugging Face downloads in the last 30 days; "PyPI/mo" is p
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [ ] | Search by description; zero-shot tags; "more like this" | Find any sound across the library without a fixed class list; also powers duplicate and scene tagging | LAION CLAP2 (`laion/clap2-{xxs..large}-audioxl-s1B`, OpenCLIP >= 4.2.1) | 27M-340M; CPU ok for small, GPU <1 GB | Apache-2.0 | M | Nov 2026, paper arXiv:2611.11592 (code on HF); HEAR-17 81.9 (large); 12.7k-20.9k dl/30d |
 | [ ] | Same, proven older model | 512-dim vectors (the size CLAUDE.md already plans for) | `laion/larger_clap_general` (transformers `ClapModel`) | ~190M (unverified); GPU <1 GB | Apache-2.0 | M | 566k dl/30d; LAION-AI/CLAP 2.4k stars |
-| [ ] | Time-localised text match | "Where in this file is the siren?" per frame, not per file | `facebook/pe-a-frame-large` (already in SAM store) | 1.46 GB weights; GPU | Apache-2.0 | M | 11.3k dl/30d; facebookresearch/perception_models 2.4k stars |
+| [ ] | Time-localised text match | "Where in this file is the siren?" per frame, not per file | `facebook/pe-a-frame-large` | 1.46 GB weights; GPU | Apache-2.0 | M | 11.3k dl/30d; facebookresearch/perception_models 2.4k stars |
 | [ ] | Multilingual text queries | Search in non-English text | `mispeech/GLAP` | ~214M (855 MB fp32) | Apache-2.0 | M | 79 stars; Xiaomi, 2026 |
 | [ ] | Music-text search | Search music by mood/genre text | `OpenMuQ/MuQ-MuLan-large` (arXiv:2501.01108) | GPU | CC-BY-NC-4.0 | M | 85k dl/30d |
 

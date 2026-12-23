@@ -1,6 +1,6 @@
-# Builds docs-site/ on every pull request that touches it, or the files its generated pages come from, and
-# publishes to GitHub Pages on a push to main. Actions are pinned by full commit SHA with the tag in a
-# comment (resolved with `gh api`).
+# Builds docs-site/ on every pull request that touches it and publishes to GitHub Pages on a push to main.
+# Actions are pinned by full commit SHA with the tag in a comment (resolved with `gh api`). Whether the
+# generated pages match the code is the docs-reference-current hook's job (ci.yml).
 #
 # One-time owner setup (nothing here enables it; GitHub Pages is not enabled yet): Settings > Pages >
 # Source: "GitHub Actions"; Settings > Environments > github-pages (created on first deploy) allows the
@@ -14,15 +14,11 @@ on:
     branches: [main]
     paths:
       - "docs-site/**"
-      - "backend/openapi.json"
-      - "models/manifest.yaml"
       - ".github/workflows/docs.yml"
   pull_request:
     branches: [main]
     paths:
       - "docs-site/**"
-      - "backend/openapi.json"
-      - "models/manifest.yaml"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -53,10 +49,7 @@ jobs:
           cache-dependency-path: docs-site/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      # prebuild rewrites the route and model tables, so the next step sees whether they were committed.
       - run: npm run build
-      - name: Generated pages match the API contract and the model manifest
-        run: git diff --exit-code -- docs/api-reference/routes.md docs/models/overview.md
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: docs-site/build

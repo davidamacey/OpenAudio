@@ -16,8 +16,7 @@ is pinned to a revision and checked against its size and checksum.
 
 ## Size
 
-The default set is about 56 GB. Two large fallback entries (about 11 GB together) are fetched only when named.
-[Models](../models/overview.md) lists each model with its size and licence.
+The full set is about 36 GB. [Models](../models/overview.md) lists each model with its size and licence.
 
 ## Gated models
 
@@ -26,8 +25,6 @@ Most models download without an account. These are gated on Hugging Face:
 - [pyannote community-1](https://huggingface.co/pyannote/speaker-diarization-community-1): who spoke when.
 - SAM Audio [small](https://huggingface.co/facebook/sam-audio-small) and
   [base](https://huggingface.co/facebook/sam-audio-base): extract by description.
-- SAM Audio [judge](https://huggingface.co/facebook/sam-audio-judge): part of the download set, although extraction does not
-  load it today.
 
 To get them:
 

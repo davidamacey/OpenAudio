@@ -9,7 +9,7 @@ sidebar_position: 1
 - Linux on x86_64.
 - Docker Engine with the Compose plugin, version 2.24.4 or newer (tested with 5.8).
 - `curl`.
-- Disk: about 11 GB for the images and 56 GB for the full set of models, plus your audio.
+- Disk: about 11 GB for the images and 36 GB for the full set of models, plus your audio.
 
 ## Optional: an NVIDIA GPU
 

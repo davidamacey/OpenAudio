@@ -24,7 +24,7 @@ Originals are never changed: every cleaned or cut version is a new recording lin
 
 - Linux on x86_64.
 - Docker Engine with the Compose plugin, version 2.24.4 or newer (tested with 5.8), and `curl`.
-- Disk: about 11 GB for the images and 56 GB for the full set of models, plus your audio.
+- Disk: about 11 GB for the images and 36 GB for the full set of models, plus your audio.
 - Optional: an NVIDIA GPU (8 GB or more) with the
   [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
   See [Without a GPU](#without-a-gpu).
@@ -72,9 +72,8 @@ trust, or set `API_BIND_ADDRESS=127.0.0.1` in `.env`. Set `API_TOKEN` to protect
 Most models download without an account. These are gated on Hugging Face:
 
 - [pyannote community-1](https://huggingface.co/pyannote/speaker-diarization-community-1): who spoke when.
-- SAM Audio ([small](https://huggingface.co/facebook/sam-audio-small),
-  [base](https://huggingface.co/facebook/sam-audio-base) and
-  [judge](https://huggingface.co/facebook/sam-audio-judge)): extract by description.
+- SAM Audio ([small](https://huggingface.co/facebook/sam-audio-small) and
+  [base](https://huggingface.co/facebook/sam-audio-base)): extract by description.
 
 For them, accept the licence on each page, create a token, put `HF_TOKEN=...` in `.env` and run:
 
