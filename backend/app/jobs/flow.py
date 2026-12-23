@@ -350,14 +350,43 @@ def cancel(db: Session, job: Job) -> None:
         return
     job.status = JobStatus.cancelling
     db.flush()
+    _stop_below(db, job, ask_running=True)
+    finish(db, job, JobStatus.cancelled)
+
+
+def end_before_delete(db: Session, job_ids: Sequence[int]) -> None:
+    """End jobs whose recording is about to be deleted (their rows go with it, by cascade) and
+    everything below them, all `cancelled` at once, through `finish`: a parent that is not deleted
+    (a batch over many recordings) goes on to its next chain or finishes, instead of waiting for
+    children that no longer exist. A running step's worker finds its row gone at its next progress
+    report and stops. Each job is locked after its parents, in id order; the caller locks the
+    recordings after this, so jobs are always locked before recordings."""
+    for job_id in sorted(job_ids):
+        job = lock_lineage(db, job_id)
+        if job is None or job.status in TERMINAL_STATUSES:
+            continue
+        if job.kind in job_params.PARENT_KINDS:
+            _stop_below(db, job, ask_running=False)
+        else:
+            _revoke_after_commit(db, [job])
+        finish(db, job, JobStatus.cancelled, error="the recording was deleted")
+
+
+def _stop_below(db: Session, job: Job, *, ask_running: bool) -> None:
+    """Every open job below a parent: parents and queued jobs end `cancelled` in one statement (a
+    sent one is revoked after commit); running ones are asked to stop (`cancelling`), or with
+    `ask_running` False end `cancelled` too."""
     below = [k for k in jobs_repo.lock_subtree(db, job.id) if k.status not in TERMINAL_STATUSES]
-    stop = [k for k in below if k.kind in job_params.PARENT_KINDS or k.status == JobStatus.queued]
+    stop = [
+        k
+        for k in below
+        if not ask_running or k.kind in job_params.PARENT_KINDS or k.status == JobStatus.queued
+    ]
     asked = [k for k in below if k not in stop]
     _revoke_after_commit(db, [k for k in stop if k.celery_id is not None])
     jobs_repo.set_status(db, [k.id for k in stop], JobStatus.cancelled, finished_at=now())
     _fail_ingests(db, stop, JobStatus.cancelled)
     jobs_repo.set_status(db, [k.id for k in asked], JobStatus.cancelling, finished_at=None)
-    finish(db, job, JobStatus.cancelled)
 
 
 def _revoke_after_commit(db: Session, jobs: Sequence[Job]) -> None:

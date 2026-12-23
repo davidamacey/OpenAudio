@@ -169,6 +169,10 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
         "ix_jobs_recording_created_at",
         lambda db, s: jobs_repo.ingest_job_of(db, s["recs"][0].id),
     ),
+    "open jobs of recordings": (
+        "ix_jobs_recording_created_at",
+        lambda db, s: jobs_repo.open_ids_for_recordings(db, [s["recs"][0].id]),
+    ),
     "children counts of a batch": (
         "ix_jobs_parent_job_id",
         lambda db, _s: jobs_repo.child_counts(db, 10**9),

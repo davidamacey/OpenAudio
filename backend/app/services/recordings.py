@@ -15,6 +15,7 @@ from app.core.errors import Conflict, NotFound, Unavailable
 from app.core.hashing import sha256_file
 from app.db.enums import Derivation, RecordingStatus
 from app.db.models import Recording
+from app.jobs import flow
 from app.repositories import collections as coll_repo
 from app.repositories import jobs as jobs_repo
 from app.repositories import recordings as repo
@@ -30,6 +31,8 @@ ORIGINAL_MEDIA_TYPE = "application/octet-stream"
 # A check no worker has picked up after this long is dropped, and then reads as failed.
 VERIFY_EXPIRES_S = 3600
 QUEUE_ERRORS = (OperationalError, RedisError, OSError)
+# A delete starts again when new work starts on the recordings while it runs; this many times.
+DELETE_ATTEMPTS = 3
 
 
 def get_row(db: Session, recording_id: UUID, *, for_update: bool = False) -> Recording:
@@ -93,20 +96,30 @@ def update_recording(db: Session, recording_id: UUID, body: RecordingUpdate) -> 
 
 def delete_recording(db: Session, store: Storage, recording_id: UUID) -> None:
     """Delete the recording, every derived version and all their files (M8)."""
-    rec = get_row(db, recording_id, for_update=True)
-    _delete_families(db, store, repo.tree(db, rec.id))
+    _delete_families(db, store, [get_row(db, recording_id).public_id])
 
 
 def delete_recordings(db: Session, store: Storage, recording_ids: list[UUID]) -> int:
     """`delete_recording` for a list, in one transaction. Unknown ids are passed over; returns how
     many of the named recordings were deleted."""
-    family = repo.families(db, recording_ids)
-    _delete_families(db, store, family)
+    family = _delete_families(db, store, recording_ids)
     return len({r.public_id for r in family} & set(recording_ids))
 
 
-def _delete_families(db: Session, store: Storage, family: Sequence[Recording]) -> None:
-    """Delete the rows in one transaction, then their files: a failed commit leaves every file."""
+def _delete_families(db: Session, store: Storage, public_ids: Sequence[UUID]) -> list[Recording]:
+    """End the families' open jobs, delete the rows in one transaction, then their files (a failed
+    commit leaves every file). Jobs are locked before recordings, the order a worker takes them in
+    (a job, then its recording). A job created for one of them meanwhile is seen once the
+    recordings are locked, and the attempt starts again."""
+    for _attempt in range(DELETE_ATTEMPTS):
+        loose = repo.families(db, public_ids, for_update=False)
+        flow.end_before_delete(db, jobs_repo.open_ids_for_recordings(db, [r.id for r in loose]))
+        family = repo.families(db, public_ids)
+        if not jobs_repo.open_ids_for_recordings(db, [r.id for r in family]):
+            break
+        db.rollback()
+    else:
+        raise Conflict("new work keeps starting on these recordings; try again shortly")
     ids = [r.id for r in family]
     prefixes = [recording_prefix(r.public_id) for r in family]
     outputs = [
@@ -119,6 +132,7 @@ def _delete_families(db: Session, store: Storage, family: Sequence[Recording]) -
     db.commit()
     for prefix in (*prefixes, *outputs):
         store.delete_prefix(prefix)
+    return family
 
 
 def audio_file(

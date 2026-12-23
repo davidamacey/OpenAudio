@@ -281,6 +281,21 @@ def stale_ids(
     )
 
 
+def open_ids_for_recordings(db: Session, recording_ids: Sequence[int]) -> list[int]:
+    """Jobs of these recordings that have not ended, the topmost of each tree among them (a step
+    whose chain is also listed is left out: ending the chain ends it). ix_jobs_recording_created_at
+    (leading recording_id). No lock: `flow.end_before_delete` locks each after its parents."""
+    if not recording_ids:
+        return []
+    rows = db.execute(
+        select(Job.id, Job.parent_job_id).where(
+            Job.recording_id.in_(recording_ids), Job.status.not_in(TERMINAL_STATUSES)
+        )
+    ).all()
+    ids = {job_id for job_id, _ in rows}
+    return sorted(job_id for job_id, parent in rows if parent not in ids)
+
+
 def ids_for_recordings(db: Session, recording_ids: Sequence[int]) -> list[int]:
     """ix_jobs_recording_created_at (leading recording_id)."""
     if not recording_ids:

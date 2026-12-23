@@ -186,6 +186,15 @@ class FakeJobs:
         mine = [j for j in self.rows.values() if j.recording_id == recording_id]
         return max(mine, key=_id) if mine else None
 
+    def open_ids_for_recordings(self, _db: Any, recording_ids: Sequence[int]) -> list[int]:
+        rows = [
+            j
+            for j in self.rows.values()
+            if j.recording_id in recording_ids and j.status not in TERMINAL_STATUSES
+        ]
+        ids = {j.id for j in rows}
+        return sorted(j.id for j in rows if j.parent_job_id not in ids)
+
     def ingest_job_of(self, _db: Any, recording_id: int) -> Job | None:
         mine = [
             j
@@ -223,6 +232,7 @@ class FakeJobs:
             "insert_many",
             "latest_for_recording",
             "ingest_job_of",
+            "open_ids_for_recordings",
             "fail_ingesting_recordings",
         ):
             monkeypatch.setattr(jobs_repo, name, getattr(self, name), raising=False)
