@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, insert, literal, or_, select, update
+from sqlalchemy import and_, func, insert, literal, not_, or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
-from app.db.enums import JobKind, JobStatus, RecordingStatus
+from app.db.enums import TERMINAL_STATUSES, JobKind, JobStatus, RecordingStatus
 from app.db.models import Collection, Job, JobOutput, Recording
 from app.repositories.paging import cursor_row
 
@@ -83,6 +84,66 @@ def insert_many(db: Session, rows: list[dict[str, Any]]) -> list[Job]:
 def children(db: Session, parent_id: int) -> list[Job]:
     """ix_jobs_parent_job_id; creation order is step order."""
     return list(db.scalars(select(Job).where(Job.parent_job_id == parent_id).order_by(Job.id)))
+
+
+@dataclass(frozen=True)
+class ChildCounts:
+    """Where a parent's children stand, without reading their rows."""
+
+    total: int
+    succeeded: int
+    ended: int
+    # Sent or running and not ended: what counts against a batch's wave.
+    active: int
+    progress: float
+
+
+def child_counts(db: Session, parent_id: int) -> ChildCounts:
+    """ix_jobs_parent_job_id; one aggregate row (COUNT ... FILTER), however many children."""
+    ended = Job.status.in_(TERMINAL_STATUSES)
+    started = or_(Job.status != JobStatus.queued, Job.celery_id.is_not(None))
+    total, succeeded, done, active, progress = db.execute(
+        select(
+            func.count(),
+            func.count().filter(Job.status == JobStatus.succeeded),
+            func.count().filter(ended),
+            func.count().filter(and_(started, not_(ended))),
+            func.coalesce(func.sum(Job.progress), 0.0),
+        ).where(Job.parent_job_id == parent_id)
+    ).one()
+    return ChildCounts(int(total), int(succeeded), int(done), int(active), float(progress))
+
+
+def unstarted_children(db: Session, parent_id: int, limit: int) -> list[Job]:
+    """ix_jobs_parent_job_id: the first `limit` children not yet sent (queued, no task id), in
+    creation order."""
+    return list(
+        db.scalars(
+            select(Job)
+            .where(
+                Job.parent_job_id == parent_id,
+                Job.status == JobStatus.queued,
+                Job.celery_id.is_(None),
+            )
+            .order_by(Job.id)
+            .limit(limit)
+        )
+    )
+
+
+def first_unsuccessful_child(db: Session, parent_id: int) -> tuple[JobStatus, str | None] | None:
+    """ix_jobs_parent_job_id: the status and error of the first child that ended without success."""
+    row = db.execute(
+        select(Job.status, Job.error)
+        .where(
+            Job.parent_job_id == parent_id,
+            Job.status.in_(TERMINAL_STATUSES),
+            Job.status != JobStatus.succeeded,
+        )
+        .order_by(Job.id)
+        .limit(1)
+    ).one_or_none()
+    return None if row is None else (row[0], row[1])
 
 
 def children_of(db: Session, parent_ids: Sequence[int]) -> dict[int, list[Job]]:

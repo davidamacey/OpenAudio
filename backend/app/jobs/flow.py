@@ -186,24 +186,23 @@ def start_children(db: Session, parent: Job, kids: Sequence[Job] | None = None) 
     if parent.status == JobStatus.queued:
         parent.status = JobStatus.running
         parent.started_at = now()
-    kids = jobs_repo.children(db, parent.id) if kids is None else list(kids)
     if parent.kind in job_params.SEQUENTIAL_KINDS:
+        kids = jobs_repo.children(db, parent.id) if kids is None else list(kids)
         _start_all(db, kids[:1], parent.recording_id)
     else:
-        _start_wave(db, kids)
+        _start_wave(db, parent)
 
 
-def _started(job: Job) -> bool:
-    """Sent, running or ended; a waiting job is queued with no task sent."""
-    return job.status != JobStatus.queued or job.celery_id is not None
-
-
-def _start_wave(db: Session, kids: Sequence[Job]) -> None:
-    """Top a batch up to BATCH_WAVE_SIZE jobs or chains queued or running."""
-    active = sum(1 for k in kids if _started(k) and k.status not in TERMINAL_STATUSES)
-    room = get_settings().batch_wave_size - active
+def _start_wave(db: Session, parent: Job, counts: jobs_repo.ChildCounts | None = None) -> None:
+    """Top a batch up to BATCH_WAVE_SIZE jobs or chains queued or running. Counted in SQL, so a
+    batch of thousands reads only the few children it starts."""
+    if counts is None:
+        db.flush()  # the counts must see what this transaction has started or ended
+        counts = jobs_repo.child_counts(db, parent.id)
+    room = get_settings().batch_wave_size - counts.active
     if room > 0:
-        _start_all(db, [k for k in kids if not _started(k)][:room], None)
+        _start_all(db, jobs_repo.unstarted_children(db, parent.id, room), None)
+        db.flush()  # a later count in this transaction sees these as started
 
 
 def _start_all(db: Session, jobs: Sequence[Job], recording_id: int | None) -> None:
@@ -267,12 +266,12 @@ def on_child_finished(db: Session, parent: Job) -> None:
     # A parent being cancelled is finished by `cancel` itself; it starts nothing new meanwhile.
     if parent.status in TERMINAL_STATUSES or parent.status == JobStatus.cancelling:
         return
-    kids = jobs_repo.children(db, parent.id)
-    parent.progress = sum(k.progress for k in kids) / max(1, len(kids))
     if parent.kind in job_params.SEQUENTIAL_KINDS:
+        kids = jobs_repo.children(db, parent.id)
+        parent.progress = sum(k.progress for k in kids) / max(1, len(kids))
         _advance_sequence(db, parent, kids)
     else:
-        _advance_batch(db, parent, kids)
+        _advance_batch(db, parent)
 
 
 def _advance_sequence(db: Session, parent: Job, kids: list[Job]) -> None:
@@ -306,23 +305,26 @@ def _advance_sequence(db: Session, parent: Job, kids: list[Job]) -> None:
     finish(db, parent, JobStatus.succeeded, summary=_join_summaries(kids))
 
 
-def _advance_batch(db: Session, parent: Job, kids: list[Job]) -> None:
-    if not all(k.status in TERMINAL_STATUSES for k in kids):
-        _start_wave(db, kids)
+def _advance_batch(db: Session, parent: Job) -> None:
+    db.flush()  # the counts must see the child that just ended
+    counts = jobs_repo.child_counts(db, parent.id)
+    parent.progress = counts.progress / max(1, counts.total)
+    if counts.ended < counts.total:
+        _start_wave(db, parent, counts)
         return
-    ok = sum(1 for k in kids if k.status == JobStatus.succeeded)
-    summary = f"{ok} of {len(kids)} recordings done."
-    if ok == len(kids):
+    summary = f"{counts.succeeded} of {counts.total} recordings done."
+    if counts.succeeded == counts.total:
         finish(db, parent, JobStatus.succeeded, summary=summary)
-    else:
-        failed = [k for k in kids if k.status != JobStatus.succeeded]
-        finish(
-            db,
-            parent,
-            JobStatus.failed,
-            summary=summary,
-            error=f"{len(failed)} failed or were cancelled; first: {failed[0].error or failed[0].status.value}",
-        )
+        return
+    first = jobs_repo.first_unsuccessful_child(db, parent.id)
+    detail = (first[1] or first[0].value) if first else "unknown"
+    finish(
+        db,
+        parent,
+        JobStatus.failed,
+        summary=summary,
+        error=f"{counts.total - counts.succeeded} failed or were cancelled; first: {detail}",
+    )
 
 
 def _join_summaries(kids: list[Job]) -> str:

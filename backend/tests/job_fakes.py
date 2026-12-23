@@ -29,6 +29,8 @@ class FakeJobs:
         self.recordings: dict[int, Recording] = {}
         self.locks: list[int] = []
         self.reads = 0
+        # Aggregate and bounded reads of a batch's children (`child_counts`, `unstarted_children`).
+        self.counts = 0
         self.stale_rows: list[int] = []
         self._ids = itertools.count(1)
 
@@ -103,6 +105,36 @@ class FakeJobs:
     def children(self, _db: Any, parent_id: int) -> list[Job]:
         self.reads += 1
         return sorted((j for j in self.rows.values() if j.parent_job_id == parent_id), key=_id)
+
+    def child_counts(self, _db: Any, parent_id: int) -> jobs_repo.ChildCounts:
+        self.counts += 1
+        kids = [j for j in self.rows.values() if j.parent_job_id == parent_id]
+        ended = [k for k in kids if k.status in TERMINAL_STATUSES]
+        active = [
+            k
+            for k in kids
+            if k.status not in TERMINAL_STATUSES
+            and (k.status != JobStatus.queued or k.celery_id is not None)
+        ]
+        return jobs_repo.ChildCounts(
+            total=len(kids),
+            succeeded=sum(1 for k in kids if k.status == JobStatus.succeeded),
+            ended=len(ended),
+            active=len(active),
+            progress=sum(k.progress for k in kids),
+        )
+
+    def unstarted_children(self, _db: Any, parent_id: int, limit: int) -> list[Job]:
+        self.counts += 1
+        kids = sorted((j for j in self.rows.values() if j.parent_job_id == parent_id), key=_id)
+        return [k for k in kids if k.status == JobStatus.queued and k.celery_id is None][:limit]
+
+    def first_unsuccessful_child(
+        self, _db: Any, parent_id: int
+    ) -> tuple[JobStatus, str | None] | None:
+        kids = sorted((j for j in self.rows.values() if j.parent_job_id == parent_id), key=_id)
+        bad = [k for k in kids if k.status in TERMINAL_STATUSES - {JobStatus.succeeded}]
+        return (bad[0].status, bad[0].error) if bad else None
 
     def children_of(self, _db: Any, parent_ids: Sequence[int]) -> dict[int, list[Job]]:
         self.reads += 1
@@ -180,6 +212,9 @@ class FakeJobs:
             "by_public_id",
             "children",
             "children_of",
+            "child_counts",
+            "unstarted_children",
+            "first_unsuccessful_child",
             "lineage_ids",
             "lock_subtree",
             "set_status",

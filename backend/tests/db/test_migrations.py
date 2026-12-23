@@ -134,7 +134,7 @@ def test_there_is_exactly_one_head() -> None:
 def test_models_match_migrations(cfg: Config) -> None:
     command.upgrade(cfg, "head")
     command.check(cfg)  # raises when autogenerate would produce a change
-    assert ScriptDirectory.from_config(cfg).get_current_head() == "0002_understanding"
+    assert ScriptDirectory.from_config(cfg).get_current_head() == "0003_job_children_order"
 
 
 def test_revisions_import_no_application_code(cfg: Config) -> None:

@@ -245,3 +245,35 @@ def test_cancelling_a_running_ingest_leaves_its_recording_to_the_worker(
     fake.new(JobKind.ingest, status=JobStatus.running, parent=pipeline, recording_id=rec.id)
     flow.cancel(_session(db), pipeline)
     assert rec.status == RecordingStatus.ingesting
+
+
+# --- review item 3: a batch advances on counts, not on every child row ------------------------
+
+
+def test_a_finished_chain_does_not_read_every_child_of_its_batch(
+    fake: FakeJobs, db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    batch = fake.new(JobKind.batch, status=JobStatus.running)
+    for i in range(WAVE + 3):
+        fake.new(JobKind.enhance, parent=batch, recording_id=1, celery_id="c" if i < WAVE else None)
+    first = fake.kids(batch)[0]
+    whole = fake.children
+
+    def children(_db: Any, parent_id: int) -> list[Job]:
+        assert parent_id != batch.id, "the batch read every child row"
+        return whole(_db, parent_id)
+
+    monkeypatch.setattr(flow.jobs_repo, "children", children)
+    flow.finish(_session(db), first, JobStatus.succeeded)
+    assert [k.celery_id is not None for k in fake.kids(batch)].count(True) == WAVE + 1
+    assert batch.progress == pytest.approx(1 / (WAVE + 3))
+
+
+def test_a_batch_ends_with_its_count_and_first_failure(fake: FakeJobs, db: FakeDb) -> None:
+    batch = fake.new(JobKind.batch, status=JobStatus.running)
+    kids = [fake.new(JobKind.enhance, parent=batch, recording_id=1, celery_id="c") for _ in "abc"]
+    flow.finish(_session(db), kids[0], JobStatus.succeeded)
+    flow.finish(_session(db), kids[1], JobStatus.failed, error="bad file")
+    flow.finish(_session(db), kids[2], JobStatus.succeeded)
+    assert batch.status == JobStatus.failed and batch.summary == "2 of 3 recordings done."
+    assert batch.error == "1 failed or were cancelled; first: bad file"

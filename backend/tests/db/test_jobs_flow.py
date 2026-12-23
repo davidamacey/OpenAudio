@@ -328,3 +328,36 @@ def test_a_cancel_and_a_step_ending_at_once_both_finish(
     assert all(
         j.status in TERMINAL_STATUSES | {JobStatus.cancelling} for j in _leaves(check, final)
     )
+
+
+# --- review item 3: a batch advances on counts ----------------------------------------------------
+
+
+def test_a_finished_chain_costs_the_same_in_a_small_and_a_large_batch(
+    db: Session, sent: list, queries: Callable[[], AbstractContextManager[list[str]]]
+) -> None:
+    def statements(n: int) -> int:
+        batch = _analyze_batch(db, n, ["vad"])
+        step = next(j for j in _leaves(db, batch) if j.celery_id is not None)
+        flow.lock_lineage(db, step.id)
+        with queries() as seen:
+            flow.finish(db, step, JobStatus.succeeded)
+        db.commit()
+        return len(seen)
+
+    wave = get_settings().batch_wave_size
+    assert statements(wave + 2) == statements(wave + 60)
+
+
+def test_a_batch_counts_its_children_in_sql(db: Session, sent: list) -> None:
+    batch = _analyze_batch(db, 3, ["vad"])
+    counts = jobs_repo.child_counts(db, batch.id)
+    assert (counts.total, counts.succeeded, counts.ended, counts.active) == (3, 0, 0, 3)
+    chain = jobs_repo.children(db, batch.id)[0]
+    step = jobs_repo.children(db, chain.id)[0]
+    flow.finish(db, step, JobStatus.failed, error="bad file")
+    db.commit()
+    counts = jobs_repo.child_counts(db, batch.id)
+    assert (counts.total, counts.ended, counts.active) == (3, 1, 2)
+    assert jobs_repo.first_unsuccessful_child(db, batch.id) == (JobStatus.failed, chain.error)
+    assert jobs_repo.unstarted_children(db, batch.id, 5) == []

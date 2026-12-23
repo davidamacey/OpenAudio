@@ -246,16 +246,16 @@ def expand_batch(db: Session, job_id: int) -> None:
         return
     via = parent.requested_via
     if isinstance(op_params, AnalyzeRequest):
-        kids = build_analyze_chains(
+        build_analyze_chains(
             db, rec_ids, op_params.steps, op_params.options, via=via, parent=parent
         )
     else:
         kind = BATCH_KINDS[params.operation][0]
-        kids = flow.create_many(
+        flow.create_many(
             db,
             [
                 flow.new_row(kind, op_params, via=via, recording_id=rec, parent_id=parent.id)
                 for rec in rec_ids
             ],
         )
-    flow.start_children(db, parent, kids)
+    flow.start_children(db, parent)
