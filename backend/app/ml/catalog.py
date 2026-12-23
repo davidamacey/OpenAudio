@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import math
 import shutil
 import time
 from collections.abc import Callable, Mapping
@@ -412,10 +413,18 @@ def vram_shortfall(spec: ModelSpec, gpu: Mapping[str, int]) -> str | None:
     budget_mb = gpu.get("budget_mb")
     if spec.device != "gpu" or budget_mb is None or spec.vram_gb * 1024 <= budget_mb:
         return None
+    # Need rounded up and budget down, so the two never read as equal when the model does not fit.
+    need, budget = math.ceil(spec.vram_gb * 100) / 100, math.floor(budget_mb / 1024 * 100) / 100
     return (
-        f"{spec.key.split('/')[-1]} needs {spec.vram_gb:.1f} GB of GPU memory; the GPU worker has a "
-        f"{budget_mb / 1024:.1f} GB budget (set GPU_MEMORY_LIMIT_GB or use a larger GPU)"
+        f"{spec.key.split('/')[-1]} needs {_gb(need)} GB of GPU memory; the GPU worker has a "
+        f"{_gb(budget)} GB budget (set GPU_MEMORY_LIMIT_GB or use a larger GPU)"
     )
+
+
+def _gb(value: float) -> str:
+    """10.0, 10.5, 10.46: one decimal when that is exact, else two."""
+    text = f"{value:.2f}"
+    return text[:-1] if text.endswith("0") else text
 
 
 def read_states(settings: Settings) -> dict[str, dict[str, object]]:

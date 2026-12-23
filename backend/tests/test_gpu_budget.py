@@ -131,3 +131,10 @@ def test_a_worker_without_a_gpu_reports_nothing(
     monkeypatch.setattr(catalog, "_gpu_memory", lambda: None)
     worker_ready.send(sender=tasks.celery_app)  # importing tasks connected them
     assert catalog.read_gpu(settings) == {}
+
+
+def test_a_budget_just_below_the_need_does_not_read_as_equal() -> None:
+    # A 12 GB card's 0.9 share is 10.47 GB; at one decimal both numbers read "10.5 GB".
+    reason = catalog.vram_shortfall(catalog.BY_KEY[catalog.VOXTRAL_KEY], {"budget_mb": 10721})
+    assert reason is not None
+    assert "needs 10.5 GB" in reason and "10.46 GB budget" in reason
