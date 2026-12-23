@@ -1,4 +1,8 @@
-/** Recordings for the tests: each test makes its own and removes it afterwards. */
+/**
+ * The tests run against a live library. Each test makes its own recordings, and whatever it adds
+ * goes through `Library`, which takes it out when the test ends, passed or failed (Playwright runs a
+ * fixture's teardown either way, https://playwright.dev/docs/test-fixtures).
+ */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -68,31 +72,6 @@ export function speechWav(): Buffer {
   return readFileSync(path);
 }
 
-export async function upload(request: APIRequestContext, wav: Buffer, what: string): Promise<Made> {
-  const name = uniqueName(what);
-  const res = await request.post('/api/v1/recordings', {
-    multipart: {
-      file: { name: `${name}.wav`, mimeType: 'audio/wav', buffer: unique(wav) },
-      analyze: 'false',
-    },
-  });
-  expect(res.status(), await res.text()).toBe(202);
-  const { recording } = await res.json();
-  await expect
-    .poll(
-      async () => (await (await request.get(`/api/v1/recordings/${recording.id}`)).json()).status,
-      {
-        timeout: JOB_TIMEOUT,
-      }
-    )
-    .toBe('ready');
-  return { id: recording.id, name: recording.name };
-}
-
-export async function remove(request: APIRequestContext, ...ids: string[]): Promise<void> {
-  for (const id of ids) await request.delete(`/api/v1/recordings/${id}`);
-}
-
 export async function finishJob(request: APIRequestContext, id: string): Promise<void> {
   await expect
     .poll(async () => (await (await request.get(`/api/v1/jobs/${id}`)).json()).status, {
@@ -116,16 +95,129 @@ export async function labels(request: APIRequestContext, id: string) {
   return (await res.json()).items as { start_s: number; end_s: number; label: string | null }[];
 }
 
-export const test = base.extend<{ tone: Made; speech: Made }>({
-  tone: async ({ request }, use) => {
-    const made = await upload(request, toneWav(), 'tone');
-    await use(made);
-    await remove(request, made.id);
+/** In the order things are deleted: identities go while the speakers still name them. */
+const KINDS = ['identities', 'collections', 'label-classes', 'recordings'] as const;
+type Kind = (typeof KINDS)[number];
+
+async function list(request: APIRequestContext, kind: Kind, q?: string): Promise<Made[]> {
+  const items: Made[] = [];
+  let cursor: string | null = null;
+  do {
+    const params: Record<string, string | number> = { limit: 200 };
+    if (q) params.q = q;
+    if (cursor) params.cursor = cursor;
+    const res = await request.get(`/api/v1/${kind}`, { params });
+    expect(res.status(), await res.text()).toBe(200);
+    const body = await res.json();
+    if (Array.isArray(body)) return body;
+    items.push(...body.items);
+    cursor = body.next_cursor;
+  } while (cursor);
+  return items;
+}
+
+export class Library {
+  private readonly ids: Record<Kind, Set<string>> = {
+    identities: new Set(),
+    collections: new Set(),
+    'label-classes': new Set(),
+    recordings: new Set(),
+  };
+  private readonly names: [Kind, string][] = [];
+  private readonly restores: (() => Promise<unknown>)[] = [];
+
+  private constructor(
+    private readonly request: APIRequestContext,
+    /** Identities the library already held: never deleted. */
+    private readonly identitiesBefore: Set<string>
+  ) {}
+
+  static async open(request: APIRequestContext): Promise<Library> {
+    const identities = await list(request, 'identities');
+    return new Library(request, new Set(identities.map((i) => i.id)));
+  }
+
+  async upload(wav: Buffer, what: string): Promise<Made> {
+    const name = uniqueName(what);
+    const res = await this.request.post('/api/v1/recordings', {
+      multipart: {
+        file: { name: `${name}.wav`, mimeType: 'audio/wav', buffer: unique(wav) },
+        analyze: 'false',
+      },
+    });
+    expect(res.status(), await res.text()).toBe(202);
+    const { recording } = await res.json();
+    this.ids.recordings.add(recording.id);
+    const path = `/api/v1/recordings/${recording.id}`;
+    await expect
+      .poll(async () => (await (await this.request.get(path)).json()).status, {
+        timeout: JOB_TIMEOUT,
+      })
+      .toBe('ready');
+    return { id: recording.id, name: recording.name };
+  }
+
+  async collection(name: string, recordingIds: string[]): Promise<Made> {
+    const res = await this.request.post('/api/v1/collections', { data: { name } });
+    expect(res.status(), await res.text()).toBe(201);
+    const { id } = await res.json();
+    this.ids.collections.add(id);
+    const added = await this.request.post(`/api/v1/collections/${id}/recordings`, {
+      data: { ids: recordingIds },
+    });
+    expect(added.status(), await added.text()).toBe(200);
+    return { id, name };
+  }
+
+  /** Something the page is about to make, found by its (unique) name when the test ends. */
+  named(kind: Kind, name: string): void {
+    this.names.push([kind, name]);
+  }
+
+  /** Put back a setting the test is about to change. */
+  restore(undo: () => Promise<unknown>): void {
+    this.restores.push(undo);
+  }
+
+  async empty(): Promise<void> {
+    for (const undo of this.restores) await undo();
+    for (const [kind, name] of this.names) {
+      for (const item of await list(this.request, kind, name)) {
+        if (item.name.includes(name)) this.ids[kind].add(item.id);
+      }
+    }
+    // Grouping a collection and naming a speaker make identities too.
+    for (const id of this.ids.recordings) {
+      const res = await this.request.get(`/api/v1/recordings/${id}/speakers`);
+      if (!res.ok()) continue; // the test deleted the recording itself
+      for (const speaker of await res.json()) {
+        const identity = speaker.identity?.id;
+        if (identity && !this.identitiesBefore.has(identity)) this.ids.identities.add(identity);
+      }
+    }
+    const left: string[] = [];
+    for (const kind of KINDS) {
+      for (const id of this.ids[kind]) {
+        // Deleting a recording also deletes the versions made from it.
+        const res = await this.request.delete(`/api/v1/${kind}/${id}`);
+        if (!res.ok() && res.status() !== 404) left.push(`${kind}/${id}: ${res.status()}`);
+      }
+    }
+    expect(left, 'left in the library').toEqual([]);
+  }
+}
+
+export const test = base.extend<{ library: Library; tone: Made; speech: Made }>({
+  library: async ({ request }, use) => {
+    const library = await Library.open(request);
+    await use(library);
+    await library.empty();
   },
-  speech: async ({ request }, use) => {
-    const made = await upload(request, speechWav(), 'speech');
-    await use(made);
-    await remove(request, made.id);
+  tone: async ({ library }, use) => {
+    await use(await library.upload(toneWav(), 'tone'));
+  },
+  speech: async ({ library }, use) => {
+    await use(await library.upload(speechWav(), 'speech'));
   },
 });
 

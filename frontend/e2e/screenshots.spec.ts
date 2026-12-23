@@ -6,7 +6,7 @@ const SIZES = [
   { name: 'phone', width: 430, height: 932 },
 ];
 
-test('screenshot every page at 1440 and 430', async ({ page, request, speech }) => {
+test('screenshot every page at 1440 and 430', async ({ page, request, library, speech }) => {
   await analyze(request, speech.id, [
     'vad',
     'diarization',
@@ -15,13 +15,7 @@ test('screenshot every page at 1440 and 430', async ({ page, request, speech }) 
     'voice',
     'embed',
   ]);
-  const made = await request.post('/api/v1/collections', {
-    data: { name: `e2e shots ${Date.now()}` },
-  });
-  const collection = await made.json();
-  await request.post(`/api/v1/collections/${collection.id}/recordings`, {
-    data: { ids: [speech.id] },
-  });
+  const collection = await library.collection(`e2e shots ${Date.now()}`, [speech.id]);
 
   const pages: [string, string][] = [
     ['library', '/library'],
@@ -70,5 +64,4 @@ test('screenshot every page at 1440 and 430', async ({ page, request, speech }) 
     }
   }
   expect(errors).toEqual([]);
-  await request.delete(`/api/v1/collections/${collection.id}`);
 });

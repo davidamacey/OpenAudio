@@ -1,14 +1,4 @@
-import {
-  analyze,
-  dragRange,
-  expect,
-  finishJob,
-  openRecording,
-  remove,
-  speechWav,
-  test,
-  upload,
-} from './support';
+import { analyze, dragRange, expect, finishJob, openRecording, speechWav, test } from './support';
 
 /** The speech backwards: audio no other recording holds, so a clip of it is found only here. */
 function backwards(wav: Buffer): Buffer {
@@ -28,16 +18,11 @@ function backwards(wav: Buffer): Buffer {
 test('search: by description, by a picked range and by an uploaded clip', async ({
   page,
   request,
+  library,
 }) => {
-  const speech = await upload(request, backwards(speechWav()), 'backwards');
+  const speech = await library.upload(backwards(speechWav()), 'backwards');
   await analyze(request, speech.id, ['embed']);
-  const made = await request.post('/api/v1/collections', {
-    data: { name: `e2e search ${Date.now()}` },
-  });
-  const collection = await made.json();
-  await request.post(`/api/v1/collections/${collection.id}/recordings`, {
-    data: { ids: [speech.id] },
-  });
+  const collection = await library.collection(`e2e search ${Date.now()}`, [speech.id]);
 
   await page.goto('/search');
   await expect(page.getByText('Search by what you hear')).toBeVisible();
@@ -67,7 +52,4 @@ test('search: by description, by a picked range and by an uploaded clip', async 
   await page.getByRole('button', { name: 'Find this clip' }).click();
   await finishJob(request, (await (await started).json()).id);
   await expect(page.getByTestId('clip-match').filter({ hasText: speech.name })).toBeVisible();
-
-  await request.delete(`/api/v1/collections/${collection.id}`);
-  await remove(request, speech.id);
 });

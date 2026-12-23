@@ -3,6 +3,9 @@ and fixtures generated with ffmpeg and numpy (no committed audio).
 
 Run inside the backend container: `pytest -m e2e --timeout=900`. OPENAUDIO_E2E_URL (default
 http://localhost:8080) and SAMPLES_DIR (default /app/samples) point at the stack and samples.
+
+The tests run against a live library, so they make recordings, collections and identities only
+through `Api`, which takes them out again when the session ends.
 """
 
 from __future__ import annotations
@@ -32,6 +35,10 @@ class Api:
     def __init__(self, client: httpx.Client) -> None:
         self.http = client
         self.uploaded: list[str] = []
+        self.collections: list[str] = []
+        self.identities: list[str] = []
+        # Identities the library already held: never deleted.
+        self.identities_before = self.identity_ids()
 
     def get(self, path: str, **kw: Any) -> Any:
         resp = self.http.get(path, **kw)
@@ -63,6 +70,31 @@ class Api:
         assert job["status"] == "succeeded", job
         return dict(self.get(f"/api/v1/recordings/{body['recording']['id']}"))
 
+    def tool_upload(
+        self, path: Path, data: dict[str, str], headers: dict[str, str]
+    ) -> dict[str, Any]:
+        """A multipart `/v1/jobs` submission of a unique copy, so the recording it makes is new."""
+        path = unique_copy(path)
+        with path.open("rb") as fh:
+            body = self.post(
+                "/v1/jobs", files={"file": (path.name, fh)}, data=data, headers=headers
+            )
+        job = self.get(f"/v1/jobs/{body['job_id']}", headers=headers)
+        self.uploaded.append(job["recording"]["id"])
+        return dict(body)
+
+    def collection(self, name: str) -> str:
+        made = self.post("/api/v1/collections", expect=201, json={"name": name})
+        self.collections.append(made["id"])
+        return str(made["id"])
+
+    def identity(self, name: str, speaker_ids: list[str]) -> str:
+        made = self.post(
+            "/api/v1/identities", expect=201, json={"name": name, "speaker_ids": speaker_ids}
+        )
+        self.identities.append(made["id"])
+        return str(made["id"])
+
     def wait(self, job_id: str, timeout_s: float = 900) -> dict[str, Any]:
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
@@ -88,16 +120,49 @@ class Api:
         assert job["status"] == "succeeded", job
         return job
 
-    def annotations(self, recording_id: str, layer: str) -> list[dict[str, Any]]:
+    def pages(self, path: str, **params: Any) -> list[dict[str, Any]]:
+        """Every item of a cursor-paged list."""
         items: list[dict[str, Any]] = []
         cursor = None
         while True:
-            params = {"layer": layer, "limit": 200, **({"cursor": cursor} if cursor else {})}
-            page = self.get(f"/api/v1/recordings/{recording_id}/annotations", params=params)
+            query = {**params, "limit": 200, **({"cursor": cursor} if cursor else {})}
+            page = self.get(path, params=query)
             items += page["items"]
             cursor = page["next_cursor"]
             if not cursor:
                 return items
+
+    def annotations(self, recording_id: str, layer: str) -> list[dict[str, Any]]:
+        return self.pages(f"/api/v1/recordings/{recording_id}/annotations", layer=layer)
+
+    def identity_ids(self) -> set[str]:
+        return {i["id"] for i in self.pages("/api/v1/identities")}
+
+    def _identities_of_uploads(self) -> set[str]:
+        """Identities on the speakers of the tests' own recordings (grouping a collection makes
+        them too), other than those the library already held."""
+        found: set[str] = set()
+        for recording_id in self.uploaded:
+            resp = self.http.get(f"/api/v1/recordings/{recording_id}/speakers")
+            if resp.status_code == 200:
+                found |= {s["identity"]["id"] for s in resp.json() if s["identity"]}
+        return found - self.identities_before
+
+    def cleanup(self) -> None:
+        """Delete what the tests made; identities first, while the speakers still name them."""
+        identities = self._identities_of_uploads() | set(self.identities)
+        paths = [
+            *(f"/api/v1/identities/{i}" for i in identities),
+            *(f"/api/v1/collections/{i}" for i in self.collections),
+            # Versions made from a recording go with it.
+            *(f"/api/v1/recordings/{i}" for i in self.uploaded),
+        ]
+        left = []
+        for path in paths:
+            status = self.http.delete(path).status_code
+            if status not in (204, 404):  # 404: a test deleted it itself
+                left.append(f"{path}: {status}")
+        assert not left, f"left in the library: {left}"
 
 
 @pytest.fixture(scope="session")
@@ -107,9 +172,7 @@ def api() -> Iterator[Api]:
         assert ready.status_code == 200, f"the stack is not ready: {ready.text}"
         api = Api(client)
         yield api
-        # The tests run against a live library: take out what they put in.
-        for recording_id in api.uploaded:
-            client.delete(f"/api/v1/recordings/{recording_id}")
+        api.cleanup()
 
 
 def mix(speech: Path, noise: Path, snr_db: float, dest: Path) -> Path:
