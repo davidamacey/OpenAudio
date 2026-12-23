@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, insert, literal, or_, select, update
+from sqlalchemy import and_, func, insert, literal, not_, or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
-from app.db.enums import JobKind, JobStatus, RecordingStatus
+from app.db.enums import TERMINAL_STATUSES, JobKind, JobStatus, RecordingStatus
 from app.db.models import Collection, Job, JobOutput, Recording
 from app.repositories.paging import cursor_row
 
@@ -85,6 +86,66 @@ def children(db: Session, parent_id: int) -> list[Job]:
     return list(db.scalars(select(Job).where(Job.parent_job_id == parent_id).order_by(Job.id)))
 
 
+@dataclass(frozen=True)
+class ChildCounts:
+    """Where a parent's children stand, without reading their rows."""
+
+    total: int
+    succeeded: int
+    ended: int
+    # Sent or running and not ended: what counts against a batch's wave.
+    active: int
+    progress: float
+
+
+def child_counts(db: Session, parent_id: int) -> ChildCounts:
+    """ix_jobs_parent_job_id; one aggregate row (COUNT ... FILTER), however many children."""
+    ended = Job.status.in_(TERMINAL_STATUSES)
+    started = or_(Job.status != JobStatus.queued, Job.celery_id.is_not(None))
+    total, succeeded, done, active, progress = db.execute(
+        select(
+            func.count(),
+            func.count().filter(Job.status == JobStatus.succeeded),
+            func.count().filter(ended),
+            func.count().filter(and_(started, not_(ended))),
+            func.coalesce(func.sum(Job.progress), 0.0),
+        ).where(Job.parent_job_id == parent_id)
+    ).one()
+    return ChildCounts(int(total), int(succeeded), int(done), int(active), float(progress))
+
+
+def unstarted_children(db: Session, parent_id: int, limit: int) -> list[Job]:
+    """ix_jobs_parent_job_id: the first `limit` children not yet sent (queued, no task id), in
+    creation order."""
+    return list(
+        db.scalars(
+            select(Job)
+            .where(
+                Job.parent_job_id == parent_id,
+                Job.status == JobStatus.queued,
+                Job.celery_id.is_(None),
+            )
+            .order_by(Job.id)
+            .limit(limit)
+        )
+    )
+
+
+def first_unsuccessful_child(db: Session, parent_id: int) -> tuple[JobStatus, str | None] | None:
+    """ix_jobs_parent_job_id: the status and error of the first child that ended without success."""
+    row = db.execute(
+        select(Job.status, Job.error)
+        .where(
+            Job.parent_job_id == parent_id,
+            Job.status.in_(TERMINAL_STATUSES),
+            Job.status != JobStatus.succeeded,
+        )
+        .order_by(Job.id)
+        .limit(1)
+    ).one_or_none()
+    return None if row is None else (row[0], row[1])
+
+
 def children_of(db: Session, parent_ids: Sequence[int]) -> dict[int, list[Job]]:
     out: dict[int, list[Job]] = defaultdict(list)
     if not parent_ids:
@@ -132,12 +193,14 @@ def ingest_job_of(db: Session, recording_id: int) -> Job | None:
     ).one_or_none()
 
 
-def fail_ingesting_recording(db: Session, recording_id: int, error: str) -> None:
-    """An ingest that ended without success fails its recording, if it is still ingesting (a
-    re-upload then ingests it again). Primary key."""
+def fail_ingesting_recordings(db: Session, recording_ids: Sequence[int], error: str) -> None:
+    """Ingests that ended without success fail their recordings, those still ingesting (a
+    re-upload then ingests them again). Primary key, one statement."""
+    if not recording_ids:
+        return
     db.execute(
         update(Recording)
-        .where(Recording.id == recording_id, Recording.status == RecordingStatus.ingesting)
+        .where(Recording.id.in_(recording_ids), Recording.status == RecordingStatus.ingesting)
         .values(status=RecordingStatus.failed, error=error[:4000])
     )
 
@@ -188,14 +251,16 @@ def stale_ids(
     *,
     queued_before: datetime,
     running_before: datetime,
+    queued_kinds: Sequence[JobKind],
     untimed: Sequence[JobKind],
     limit: int,
 ) -> list[int]:
-    """ix_jobs_status_created_at: sent jobs never picked up (a job not yet sent has no celery_id,
-    so a batch's waiting jobs are never here), and running jobs past the time limit (their worker
-    died without a redelivery; `untimed` kinds, the parents, run as long as their children). No
-    lock: the reaper locks each one after its parents. Sorted here, not in SQL: ORDER BY id with a
-    LIMIT makes the planner walk the primary key through every job instead of using the index."""
+    """ix_jobs_status_created_at: sent jobs of `queued_kinds` (those whose queue is idle) never
+    picked up (a job not yet sent has no celery_id, so a batch's waiting jobs are never here), and
+    running jobs past the time limit (their worker died without a redelivery; `untimed` kinds, the
+    parents, run as long as their children). No lock: the reaper locks each one after its parents.
+    Sorted here, not in SQL: ORDER BY id with a LIMIT makes the planner walk the primary key
+    through every job instead of using the index."""
     return sorted(
         db.scalars(
             select(Job.id)
@@ -205,6 +270,7 @@ def stale_ids(
                         Job.status == JobStatus.queued,
                         Job.celery_id.is_not(None),
                         Job.updated_at < queued_before,
+                        Job.kind.in_(queued_kinds),
                     ),
                     and_(
                         Job.status.in_([JobStatus.running, JobStatus.cancelling]),
@@ -216,6 +282,21 @@ def stale_ids(
             .limit(limit)
         )
     )
+
+
+def open_ids_for_recordings(db: Session, recording_ids: Sequence[int]) -> list[int]:
+    """Jobs of these recordings that have not ended, the topmost of each tree among them (a step
+    whose chain is also listed is left out: ending the chain ends it). ix_jobs_recording_created_at
+    (leading recording_id). No lock: `flow.end_before_delete` locks each after its parents."""
+    if not recording_ids:
+        return []
+    rows = db.execute(
+        select(Job.id, Job.parent_job_id).where(
+            Job.recording_id.in_(recording_ids), Job.status.not_in(TERMINAL_STATUSES)
+        )
+    ).all()
+    ids = {job_id for job_id, _ in rows}
+    return sorted(job_id for job_id, parent in rows if parent not in ids)
 
 
 def ids_for_recordings(db: Session, recording_ids: Sequence[int]) -> list[int]:

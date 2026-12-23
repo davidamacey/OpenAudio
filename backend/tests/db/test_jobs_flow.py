@@ -39,6 +39,8 @@ from tests.db import factories
 
 pytestmark = pytest.mark.db
 UI = RequestedVia.ui
+# No worker has taken a job from any queue for the grace: every sent, unclaimed job is lost.
+ALL_IDLE = frozenset(flow.queues())
 
 
 def kinds(sent: list[tuple[str, str, int]]) -> list[str]:
@@ -155,10 +157,29 @@ def test_reaper_fails_lost_jobs_only(db: Session) -> None:
     waiting = flow.create(db, JobKind.vad, StepParams(), via=UI, recording_id=rec.id)
     db.flush()
     db.execute(Job.__table__.update().where(Job.id == lost.id).values(updated_at=old))
-    assert flow.reap_stale(db, queued_for=timedelta(hours=1), running_for=timedelta(hours=1)) == 1
+    assert (
+        flow.reap_stale(
+            db, queued_for=timedelta(hours=1), running_for=timedelta(hours=1), idle_queues=ALL_IDLE
+        )
+        == 1
+    )
     db.refresh(lost)
     db.refresh(waiting)
     assert lost.status == JobStatus.failed and waiting.status == JobStatus.queued
+
+
+def test_the_reaper_leaves_a_job_waiting_on_a_busy_queue(db: Session) -> None:
+    rec = factories.recording(db)
+    behind = flow.create(db, JobKind.diarization, StepParams(), via=UI, recording_id=rec.id)
+    behind.celery_id = "x"
+    db.flush()
+    old = datetime.now(UTC) - timedelta(days=2)
+    db.execute(Job.__table__.update().where(Job.id == behind.id).values(updated_at=old))
+    reaped = flow.reap_stale(
+        db, queued_for=timedelta(hours=1), running_for=timedelta(hours=1), idle_queues={"cpu"}
+    )
+    db.refresh(behind)
+    assert reaped == 0 and behind.status == JobStatus.queued
 
 
 def _model_rows(db: Session, recording_id: int, layer: Layer) -> int:
@@ -290,7 +311,12 @@ def test_a_lost_fan_out_send_is_reaped(db: Session) -> None:
     assert parent is not None and parent.status == JobStatus.queued and parent.celery_id
     old = datetime.now(UTC) - timedelta(days=2)
     db.execute(Job.__table__.update().where(Job.id == parent.id).values(updated_at=old))
-    assert flow.reap_stale(db, queued_for=timedelta(hours=1), running_for=timedelta(hours=1)) == 1
+    assert (
+        flow.reap_stale(
+            db, queued_for=timedelta(hours=1), running_for=timedelta(hours=1), idle_queues=ALL_IDLE
+        )
+        == 1
+    )
     db.refresh(parent)
     assert parent.status == JobStatus.failed and "no worker" in (parent.error or "")
 
@@ -328,3 +354,36 @@ def test_a_cancel_and_a_step_ending_at_once_both_finish(
     assert all(
         j.status in TERMINAL_STATUSES | {JobStatus.cancelling} for j in _leaves(check, final)
     )
+
+
+# --- review item 3: a batch advances on counts ----------------------------------------------------
+
+
+def test_a_finished_chain_costs_the_same_in_a_small_and_a_large_batch(
+    db: Session, sent: list, queries: Callable[[], AbstractContextManager[list[str]]]
+) -> None:
+    def statements(n: int) -> int:
+        batch = _analyze_batch(db, n, ["vad"])
+        step = next(j for j in _leaves(db, batch) if j.celery_id is not None)
+        flow.lock_lineage(db, step.id)
+        with queries() as seen:
+            flow.finish(db, step, JobStatus.succeeded)
+        db.commit()
+        return len(seen)
+
+    wave = get_settings().batch_wave_size
+    assert statements(wave + 2) == statements(wave + 60)
+
+
+def test_a_batch_counts_its_children_in_sql(db: Session, sent: list) -> None:
+    batch = _analyze_batch(db, 3, ["vad"])
+    counts = jobs_repo.child_counts(db, batch.id)
+    assert (counts.total, counts.succeeded, counts.ended, counts.active) == (3, 0, 0, 3)
+    chain = jobs_repo.children(db, batch.id)[0]
+    step = jobs_repo.children(db, chain.id)[0]
+    flow.finish(db, step, JobStatus.failed, error="bad file")
+    db.commit()
+    counts = jobs_repo.child_counts(db, batch.id)
+    assert (counts.total, counts.ended, counts.active) == (3, 1, 2)
+    assert jobs_repo.first_unsuccessful_child(db, batch.id) == (JobStatus.failed, chain.error)
+    assert jobs_repo.unstarted_children(db, batch.id, 5) == []

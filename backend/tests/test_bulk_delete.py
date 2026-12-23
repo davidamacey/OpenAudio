@@ -11,8 +11,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.app import create_app
+from app.core.celery import celery_app
 from app.core.config import Settings, get_settings
+from app.core.errors import Conflict
+from app.db.enums import JobKind, JobStatus, RecordingStatus
+from app.jobs import flow
 from app.services import identities, recordings
+from tests.job_fakes import FakeDb, FakeJobs
 
 
 @pytest.fixture
@@ -44,6 +49,9 @@ class Log:
     def commit(self) -> None:
         self.calls.append("commit")
 
+    def rollback(self) -> None:
+        self.calls.append("rollback")
+
     def delete(self, row: object) -> None:
         self.calls.append("delete")
 
@@ -51,19 +59,46 @@ class Log:
         self.calls.append(f"files {prefix}")
 
 
-def test_recordings_go_in_one_transaction_and_files_after_it(
+def test_each_family_goes_in_its_own_transaction_and_files_after_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    family = [SimpleNamespace(id=n, public_id=uuid.uuid4()) for n in (1, 2)]
+    """Two named originals, each with a version: two transactions, each family's files removed
+    after its own commit; a version named beside its original is not deleted twice."""
+    parents = [SimpleNamespace(id=n, public_id=uuid.uuid4()) for n in (1, 2)]
+    kids = [SimpleNamespace(id=n, public_id=uuid.uuid4()) for n in (3, 4)]
+    tree = {p.public_id: [p, k] for p, k in zip(parents, kids, strict=True)}
     log = Log()
-    monkeypatch.setattr(recordings.repo, "families", lambda _db, _ids: family)
+
+    def families(_db: Any, ids: list[uuid.UUID], **_kw: Any) -> list[Any]:
+        return [r for i in ids for r in tree.get(i, [])]
+
+    monkeypatch.setattr(recordings.repo, "families", families)
     monkeypatch.setattr(recordings.repo, "delete_by_ids", lambda _db, _ids: log.calls.append("sql"))
+    monkeypatch.setattr(recordings.jobs_repo, "open_ids_for_recordings", lambda _db, _ids: [])
     monkeypatch.setattr(recordings.jobs_repo, "ids_for_recordings", lambda _db, _ids: [])
     monkeypatch.setattr(recordings.jobs_repo, "outputs_of", lambda _db, _ids: {})
-    asked = [family[0].public_id, uuid.uuid4()]
-    assert recordings.delete_recordings(cast(Any, log), cast(Any, log), asked) == 1
-    assert log.calls[:2] == ["sql", "commit"]
-    assert [c.split()[0] for c in log.calls[2:]] == ["files", "files"]
+    asked = [parents[0].public_id, kids[0].public_id, parents[1].public_id, uuid.uuid4()]
+    done = recordings.delete_recordings(cast(Any, log), cast(Any, log), asked)
+    assert (done.deleted, done.busy) == (3, 0)
+    steps = [c.split()[0] for c in log.calls]
+    assert steps == ["sql", "commit", "files", "files"] * 2 + ["sql", "commit"]
+
+
+def test_a_busy_family_is_left_and_counted_and_the_rest_go(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [SimpleNamespace(id=n, public_id=uuid.uuid4()) for n in (1, 2)]
+    log = Log()
+    busy = rows[0].public_id
+
+    def delete(_db: Any, _store: Any, ids: list[uuid.UUID]) -> list[Any]:
+        if ids == [busy]:
+            raise Conflict("new work keeps starting on these recordings; try again shortly")
+        return [r for r in rows if r.public_id in ids]
+
+    monkeypatch.setattr(recordings, "_delete_families", delete)
+    done = recordings.delete_recordings(cast(Any, log), cast(Any, log), [r.public_id for r in rows])
+    assert (done.deleted, done.busy) == (1, 1) and log.calls == ["rollback"]
 
 
 def test_people_go_in_one_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -73,3 +108,150 @@ def test_people_go_in_one_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
     ids = [uuid.uuid4(), uuid.uuid4()]
     assert identities.delete_identities(cast(Any, log), ids) == 2
     assert log.calls == ["delete", "delete", "commit"]
+
+
+# --- review item 1: deleting recordings never strands a batch ---------------------------------
+
+
+def _deleting(monkeypatch: pytest.MonkeyPatch, fake: FakeJobs, family: list[Any]) -> list[str]:
+    calls: list[str] = []
+    monkeypatch.setattr(recordings.repo, "families", lambda _db, _ids, **_kw: family)
+    monkeypatch.setattr(recordings.repo, "delete_by_ids", lambda _db, _ids: calls.append("sql"))
+    monkeypatch.setattr(recordings.jobs_repo, "ids_for_recordings", lambda _db, _ids: [])
+    monkeypatch.setattr(recordings.jobs_repo, "outputs_of", lambda _db, _ids: {})
+    return calls
+
+
+def test_deleting_a_batchs_active_recordings_starts_its_next_wave(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeJobs().install(monkeypatch)
+    monkeypatch.setattr(flow, "get_settings", lambda: SimpleNamespace(batch_wave_size=2))
+    db = FakeDb(fake)
+    batch = fake.new(JobKind.batch, status=JobStatus.running)
+    recs = [fake.recording(RecordingStatus.ready) for _ in range(4)]
+    kids = [
+        fake.new(JobKind.enhance, parent=batch, recording_id=r.id, celery_id="c" if i < 2 else None)
+        for i, r in enumerate(recs)
+    ]
+    kids[0].status = JobStatus.running
+    calls = _deleting(monkeypatch, fake, recs[:2])
+    assert recordings.delete_recordings(cast(Any, db), Log(), [recs[0].public_id]).deleted == 1
+    assert [k.status for k in kids[:2]] == [JobStatus.cancelled, JobStatus.cancelled]
+    assert [name for name, *_ in db.sent()] == ["openaudio.enhance"] * 2, "the next wave starts"
+    assert batch.status == JobStatus.running and calls == ["sql"]
+    assert fake.locks.index(batch.id) < fake.locks.index(kids[0].id)
+
+
+def test_deleting_the_last_recordings_of_a_batch_finishes_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeJobs().install(monkeypatch)
+    db = FakeDb(fake)
+    batch = fake.new(JobKind.batch, status=JobStatus.running)
+    rec = fake.recording(RecordingStatus.ready)
+    chain = fake.new(JobKind.analyze, status=JobStatus.running, parent=batch, recording_id=rec.id)
+    step = fake.new(JobKind.vad, status=JobStatus.running, parent=chain, recording_id=rec.id)
+    _deleting(monkeypatch, fake, [rec])
+    recordings.delete_recordings(cast(Any, db), Log(), [rec.public_id])
+    assert step.status == chain.status == JobStatus.cancelled
+    assert batch.status == JobStatus.failed and "the recording was deleted" in (batch.error or "")
+
+
+# --- review item 5: a bulk delete runs as a task the page polls --------------------------------
+
+
+@pytest.fixture
+def sent(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:
+    calls: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(celery_app, "send_task", lambda name, **kw: calls.append((name, kw)))
+    return calls
+
+
+def test_the_request_queues_the_delete_and_deletes_nothing(
+    client: TestClient, sent: list[tuple[str, dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recordings, "_delete_families", lambda *_a: pytest.fail("deleted inline"))
+    ids = [str(uuid.uuid4()) for _ in range(500)]
+    resp = client.post("/api/v1/recordings/bulk-delete", json={"ids": ids})
+    assert resp.status_code == 202
+    body = resp.json()
+    assert body["status"] == "pending" and body["count"] is None
+    [(name, options)] = sent
+    assert name == "openaudio.delete_recordings" and options["queue"] == "cpu"
+    assert options["task_id"] == body["delete_id"] and options["kwargs"] == {"recording_ids": ids}
+    assert options["expires"] > 0 and options["ignore_result"] is False
+
+
+def test_a_delete_that_cannot_be_queued_is_503(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(*_: object, **__: object) -> None:
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(celery_app, "send_task", down)
+    resp = client.post("/api/v1/recordings/bulk-delete", json={"ids": [str(uuid.uuid4())]})
+    assert resp.status_code == 503 and resp.json()["code"] == "unavailable"
+
+
+def _result(state: str, value: object = None) -> Any:
+    return lambda _id: SimpleNamespace(state=state, result=value)
+
+
+DONE = {"kind": "recordings_deleted", "deleted": 3, "busy": 0}
+
+
+@pytest.mark.parametrize(
+    ("state", "value", "status", "count"),
+    [
+        ("PENDING", None, "pending", None),
+        ("STARTED", None, "pending", None),
+        ("SUCCESS", DONE, "done", 3),
+        ("SUCCESS", {**DONE, "busy": 2}, "done", 3),
+        ("FAILURE", OSError("/data/media/secret"), "failed", None),
+        ("REVOKED", None, "failed", None),
+    ],
+)
+def test_the_status_of_a_bulk_delete(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    value: object,
+    status: str,
+    count: int | None,
+) -> None:
+    monkeypatch.setattr(celery_app, "AsyncResult", _result(state, value))
+    body = client.get(f"/api/v1/recordings/bulk-delete/{uuid.uuid4()}").json()
+    assert (body["status"], body["count"]) == (status, count)
+    busy = isinstance(value, dict) and value["busy"]
+    assert (body["error"] is None) == (status != "failed" and not busy)
+    assert "/data" not in (body["error"] or "")
+
+
+@pytest.mark.parametrize("value", [{"recording_id": "x", "ok": True}, [0.1, 0.2]])
+def test_another_tasks_result_is_not_a_delete(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, value: object
+) -> None:
+    monkeypatch.setattr(celery_app, "AsyncResult", _result("SUCCESS", value))
+    assert client.get(f"/api/v1/recordings/bulk-delete/{uuid.uuid4()}").status_code == 404
+
+
+def test_the_task_deletes_in_a_worker_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+
+    from app.workers import deletes
+
+    ids = [uuid.uuid4(), uuid.uuid4()]
+    seen: list[list[uuid.UUID]] = []
+
+    def delete(_db: Any, _store: Any, asked: list[uuid.UUID]) -> recordings.BulkDeleted:
+        seen.append(asked)
+        return recordings.BulkDeleted(deleted=2, busy=0)
+
+    monkeypatch.setattr(deletes, "session_scope", lambda: nullcontext(Log()))
+    monkeypatch.setattr(deletes, "get_storage", lambda: Log())
+    monkeypatch.setattr(deletes.recordings, "delete_recordings", delete)
+    result = deletes.delete_recordings.run(recording_ids=[str(i) for i in ids])
+    assert result == DONE | {"deleted": 2} and seen == [ids]
+    assert celery_app.conf.task_routes[deletes.delete_recordings.name] == {"queue": "cpu"}
+    assert "app.workers.deletes" in celery_app.conf.include

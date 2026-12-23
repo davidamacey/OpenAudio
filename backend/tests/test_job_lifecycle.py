@@ -23,6 +23,7 @@ from tests.job_fakes import FakeDb, FakeJobs, scope
 
 WAVE = 8
 FAN_OUT = "openaudio.fan_out_batch"
+ALL_IDLE = frozenset(flow.queues())
 
 
 @pytest.fixture
@@ -132,7 +133,10 @@ def test_the_reaper_locks_parents_before_the_stale_step(fake: FakeJobs, db: Fake
     step.updated_at = datetime.now(UTC) - timedelta(days=2)
     fake.stale_rows = [step.id]
     reaped = flow.reap_stale(
-        _session(db), queued_for=timedelta(hours=1), running_for=timedelta(hours=1)
+        _session(db),
+        queued_for=timedelta(hours=1),
+        running_for=timedelta(hours=1),
+        idle_queues=ALL_IDLE,
     )
     assert reaped == 1 and step.status == JobStatus.failed
     fake.assert_parents_locked_first()
@@ -219,3 +223,61 @@ def test_the_fan_out_creates_the_chains_and_starts_one_wave(
     assert len(db.sent()) == WAVE and batch.status == JobStatus.running
     work.expand_batch(_session(db), batch.id)
     assert len(fake.kids(batch)) == 10, "a redelivered fan-out adds nothing"
+
+
+# --- review item 2: a stopped ingest fails its recording --------------------------------------
+
+
+@pytest.mark.parametrize("kind", [JobKind.ingest, JobKind.url_import])
+def test_cancelling_a_pipeline_before_its_ingest_starts_fails_the_recording(
+    fake: FakeJobs, db: FakeDb, kind: JobKind
+) -> None:
+    rec = fake.recording(RecordingStatus.ingesting)
+    pipeline = fake.new(JobKind.pipeline, status=JobStatus.running, recording_id=rec.id)
+    ingest = fake.new(kind, parent=pipeline, recording_id=rec.id, celery_id="c")
+    fake.new(JobKind.vad, parent=pipeline, recording_id=rec.id)
+    flow.cancel(_session(db), pipeline)
+    assert ingest.status == JobStatus.cancelled
+    assert rec.status == RecordingStatus.failed and "cancelled" in (rec.error or "")
+
+
+def test_cancelling_a_running_ingest_leaves_its_recording_to_the_worker(
+    fake: FakeJobs, db: FakeDb
+) -> None:
+    rec = fake.recording(RecordingStatus.ingesting)
+    pipeline = fake.new(JobKind.pipeline, status=JobStatus.running, recording_id=rec.id)
+    fake.new(JobKind.ingest, status=JobStatus.running, parent=pipeline, recording_id=rec.id)
+    flow.cancel(_session(db), pipeline)
+    assert rec.status == RecordingStatus.ingesting
+
+
+# --- review item 3: a batch advances on counts, not on every child row ------------------------
+
+
+def test_a_finished_chain_does_not_read_every_child_of_its_batch(
+    fake: FakeJobs, db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    batch = fake.new(JobKind.batch, status=JobStatus.running)
+    for i in range(WAVE + 3):
+        fake.new(JobKind.enhance, parent=batch, recording_id=1, celery_id="c" if i < WAVE else None)
+    first = fake.kids(batch)[0]
+    whole = fake.children
+
+    def children(_db: Any, parent_id: int) -> list[Job]:
+        assert parent_id != batch.id, "the batch read every child row"
+        return whole(_db, parent_id)
+
+    monkeypatch.setattr(flow.jobs_repo, "children", children)
+    flow.finish(_session(db), first, JobStatus.succeeded)
+    assert [k.celery_id is not None for k in fake.kids(batch)].count(True) == WAVE + 1
+    assert batch.progress == pytest.approx(1 / (WAVE + 3))
+
+
+def test_a_batch_ends_with_its_count_and_first_failure(fake: FakeJobs, db: FakeDb) -> None:
+    batch = fake.new(JobKind.batch, status=JobStatus.running)
+    kids = [fake.new(JobKind.enhance, parent=batch, recording_id=1, celery_id="c") for _ in "abc"]
+    flow.finish(_session(db), kids[0], JobStatus.succeeded)
+    flow.finish(_session(db), kids[1], JobStatus.failed, error="bad file")
+    flow.finish(_session(db), kids[2], JobStatus.succeeded)
+    assert batch.status == JobStatus.failed and batch.summary == "2 of 3 recordings done."
+    assert batch.error == "1 failed or were cancelled; first: bad file"

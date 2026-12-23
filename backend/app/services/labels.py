@@ -18,7 +18,13 @@ from app.labels import formats
 from app.repositories import labels as repo
 from app.repositories import recordings as rec_repo
 from app.repositories import speakers as speakers_repo
-from app.repositories.paging import decode_cursor, encode_cursor, split_page
+from app.repositories.paging import (
+    decode_cursor,
+    decode_keyed_cursor,
+    encode_cursor,
+    encode_keyed_cursor,
+    split_page,
+)
 from app.schemas import annotations as wire
 from app.schemas.common import Page, Ref
 from app.services.recordings import get_row as get_recording_row
@@ -119,20 +125,23 @@ def list_annotations(
     db: Session, recording_id: UUID, *, layer: Layer | None, cursor: str | None, limit: int
 ) -> Page[wire.Annotation]:
     rec = get_recording_row(db, recording_id)
-    after = decode_cursor(cursor)
+    after = decode_keyed_cursor(cursor)
     rows, more = split_page(
         repo.list_page(db, rec.id, layer=layer, after=after, limit=limit),
         limit,
     )
-    nxt = encode_cursor(rows[-1].public_id) if more else None
-    return Page(items=to_wire(db, rows), next_cursor=nxt)
+    return Page(items=to_wire(db, rows), next_cursor=_time_cursor(rows, more))
+
+
+def _time_cursor(rows: list[Annotation], more: bool) -> str | None:
+    return encode_keyed_cursor(rows[-1].public_id, rows[-1].start_s) if more else None
 
 
 def transcript(
     db: Session, recording_id: UUID, *, cursor: str | None, limit: int
 ) -> Page[wire.TranscriptSegment]:
     rec = get_recording_row(db, recording_id)
-    after = decode_cursor(cursor)
+    after = decode_keyed_cursor(cursor)
     rows, more = split_page(
         repo.list_page(
             db,
@@ -164,8 +173,7 @@ def transcript(
         )
         for r, a in zip(rows, to_wire(db, rows), strict=True)
     ]
-    nxt = encode_cursor(rows[-1].public_id) if more else None
-    return Page(items=items, next_cursor=nxt)
+    return Page(items=items, next_cursor=_time_cursor(rows, more))
 
 
 def review(

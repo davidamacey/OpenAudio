@@ -169,6 +169,22 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
         "ix_jobs_recording_created_at",
         lambda db, s: jobs_repo.ingest_job_of(db, s["recs"][0].id),
     ),
+    "open jobs of recordings": (
+        "ix_jobs_recording_created_at",
+        lambda db, s: jobs_repo.open_ids_for_recordings(db, [s["recs"][0].id]),
+    ),
+    "children counts of a batch": (
+        "ix_jobs_parent_job_id",
+        lambda db, _s: jobs_repo.child_counts(db, 10**9),
+    ),
+    "unstarted children of a batch": (
+        "ix_jobs_parent_job_id",
+        lambda db, _s: jobs_repo.unstarted_children(db, 10**9, 8),
+    ),
+    "first failed child of a batch": (
+        "ix_jobs_parent_job_id",
+        lambda db, _s: jobs_repo.first_unsuccessful_child(db, 10**9),
+    ),
     "speaker match": (
         "ix_speakers_embedding_vchordrq",
         lambda db, _s: speakers_repo.nearest_speakers(
@@ -210,7 +226,12 @@ def test_stale_job_reaper_uses_the_status_index(db: Session) -> None:
     plan = plan_of(
         db,
         lambda: jobs_repo.stale_ids(
-            db, queued_before=now, running_before=now, untimed=[JobKind.batch], limit=10
+            db,
+            queued_before=now,
+            running_before=now,
+            queued_kinds=[JobKind.vad],
+            untimed=[JobKind.batch],
+            limit=10,
         ),
     )
     assert "ix_jobs_status_created_at" in plan

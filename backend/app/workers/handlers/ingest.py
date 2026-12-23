@@ -8,15 +8,15 @@ from __future__ import annotations
 from pathlib import Path
 from uuid import UUID
 
-from app.db.enums import JobKind, Origin, RecordingStatus, RequestedVia
+from app.core.errors import Conflict
+from app.db.enums import JobKind, RecordingStatus, RequestedVia
 from app.db.models import Recording
 from app.jobs import flow
 from app.jobs.params import IngestParams, StepParams, UrlImportParams
 from app.ml import catalog
 from app.repositories import collections as coll_repo
-from app.repositories import jobs as jobs_repo
-from app.repositories import recordings as rec_repo
 from app.services import analysis_defaults
+from app.services import ingest as ingest_service
 from app.sound import audio as media_audio
 from app.sound import ffmpeg
 from app.sound.fetch import FetchError, download
@@ -119,46 +119,28 @@ def run_url_import(ctx: JobContext) -> None:
     except FetchError as exc:
         raise JobFailed(str(exc)) from exc
     name = Path(final_url.split("?", 1)[0].rstrip("/")).name or "download"
-    ext = keys.safe_extension(name)
     with ctx.session() as db:
-        existing = rec_repo.original_by_sha(db, sha)
+        # Jobs before recordings, parents first: the lock order every path keeps.
+        job = flow.lock_lineage(db, ctx.job_id)
         collection = (
             coll_repo.by_public_id(db, UUID(str(params.collection_id)))
             if params.collection_id
             else None
         )
-        job = jobs_repo.lock(db, ctx.job_id)
-        if existing is not None and existing.status != RecordingStatus.failed:
-            if collection is not None:
-                rec_repo.link_collection(db, collection.id, [existing.id])
-            if job is not None:
-                job.recording_id = existing.id
-            ctx.summary = f"Already in the library as {existing.name!r}."
-            ctx.result = {"recording_id": str(existing.public_id), "duplicate": True}
-            return
-        if existing is None:
-            rec = Recording(
-                name=Path(name).stem or "download",
-                original_filename=name,
-                origin=Origin.url,
-                source_sha256=sha,
-                size_bytes=size,
-                status=RecordingStatus.ingesting,
+        try:
+            rec, new = ingest_service.admit_download(
+                db, ctx.store, target, sha, size, name, collection=collection
             )
-            db.add(rec)
-            db.flush()
-        else:
-            # A failed copy is ingested again, the rule uploads follow (services.ingest.admit_upload).
-            rec = existing
-            rec.status, rec.error = RecordingStatus.ingesting, None
-        if rec.original_key is None or not ctx.store.exists(rec.original_key):
-            rec.original_key = keys.original_key(rec.public_id, ext)
-            ctx.store.put(rec.original_key, target)
-        if collection is not None:
-            rec_repo.link_collection(db, collection.id, [rec.id])
+        except Conflict as exc:
+            raise JobFailed(exc.detail) from exc
         if job is not None:
             job.recording_id = rec.id
+        if not new:
+            ctx.summary = f"Already in the library as {rec.name!r}."
+            ctx.result = {"recording_id": str(rec.public_id), "duplicate": True}
+            return
         rec_id, rec_public, original = rec.id, rec.public_id, rec.original_key
+    assert original is not None
     # As for an upload, any error from here fails the job and with it the recording.
     duration = ingest_file(ctx, rec_id, ctx.store.local_path(original))
     ctx.summary = f"Imported {name!r}: {duration:.1f} s of audio."

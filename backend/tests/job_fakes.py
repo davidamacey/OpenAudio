@@ -29,6 +29,8 @@ class FakeJobs:
         self.recordings: dict[int, Recording] = {}
         self.locks: list[int] = []
         self.reads = 0
+        # Aggregate and bounded reads of a batch's children (`child_counts`, `unstarted_children`).
+        self.counts = 0
         self.stale_rows: list[int] = []
         self._ids = itertools.count(1)
 
@@ -104,6 +106,36 @@ class FakeJobs:
         self.reads += 1
         return sorted((j for j in self.rows.values() if j.parent_job_id == parent_id), key=_id)
 
+    def child_counts(self, _db: Any, parent_id: int) -> jobs_repo.ChildCounts:
+        self.counts += 1
+        kids = [j for j in self.rows.values() if j.parent_job_id == parent_id]
+        ended = [k for k in kids if k.status in TERMINAL_STATUSES]
+        active = [
+            k
+            for k in kids
+            if k.status not in TERMINAL_STATUSES
+            and (k.status != JobStatus.queued or k.celery_id is not None)
+        ]
+        return jobs_repo.ChildCounts(
+            total=len(kids),
+            succeeded=sum(1 for k in kids if k.status == JobStatus.succeeded),
+            ended=len(ended),
+            active=len(active),
+            progress=sum(k.progress for k in kids),
+        )
+
+    def unstarted_children(self, _db: Any, parent_id: int, limit: int) -> list[Job]:
+        self.counts += 1
+        kids = sorted((j for j in self.rows.values() if j.parent_job_id == parent_id), key=_id)
+        return [k for k in kids if k.status == JobStatus.queued and k.celery_id is None][:limit]
+
+    def first_unsuccessful_child(
+        self, _db: Any, parent_id: int
+    ) -> tuple[JobStatus, str | None] | None:
+        kids = sorted((j for j in self.rows.values() if j.parent_job_id == parent_id), key=_id)
+        bad = [k for k in kids if k.status in TERMINAL_STATUSES - {JobStatus.succeeded}]
+        return (bad[0].status, bad[0].error) if bad else None
+
     def children_of(self, _db: Any, parent_ids: Sequence[int]) -> dict[int, list[Job]]:
         self.reads += 1
         out: dict[int, list[Job]] = defaultdict(list)
@@ -154,6 +186,15 @@ class FakeJobs:
         mine = [j for j in self.rows.values() if j.recording_id == recording_id]
         return max(mine, key=_id) if mine else None
 
+    def open_ids_for_recordings(self, _db: Any, recording_ids: Sequence[int]) -> list[int]:
+        rows = [
+            j
+            for j in self.rows.values()
+            if j.recording_id in recording_ids and j.status not in TERMINAL_STATUSES
+        ]
+        ids = {j.id for j in rows}
+        return sorted(j.id for j in rows if j.parent_job_id not in ids)
+
     def ingest_job_of(self, _db: Any, recording_id: int) -> Job | None:
         mine = [
             j
@@ -162,10 +203,11 @@ class FakeJobs:
         ]
         return max(mine, key=_id) if mine else None
 
-    def fail_ingesting_recording(self, _db: Any, recording_id: int, error: str) -> None:
-        rec = self.recordings.get(recording_id)
-        if rec is not None and rec.status == RecordingStatus.ingesting:
-            rec.status, rec.error = RecordingStatus.failed, error
+    def fail_ingesting_recordings(self, _db: Any, recording_ids: Sequence[int], error: str) -> None:
+        for recording_id in recording_ids:
+            rec = self.recordings.get(recording_id)
+            if rec is not None and rec.status == RecordingStatus.ingesting:
+                rec.status, rec.error = RecordingStatus.failed, error
 
     def set_recording_status(
         self, _db: Any, recording_id: int, status: RecordingStatus, error: str | None = None
@@ -179,6 +221,9 @@ class FakeJobs:
             "by_public_id",
             "children",
             "children_of",
+            "child_counts",
+            "unstarted_children",
+            "first_unsuccessful_child",
             "lineage_ids",
             "lock_subtree",
             "set_status",
@@ -187,7 +232,8 @@ class FakeJobs:
             "insert_many",
             "latest_for_recording",
             "ingest_job_of",
-            "fail_ingesting_recording",
+            "open_ids_for_recordings",
+            "fail_ingesting_recordings",
         ):
             monkeypatch.setattr(jobs_repo, name, getattr(self, name), raising=False)
         monkeypatch.setattr(rec_repo, "set_status", self.set_recording_status)
@@ -259,3 +305,26 @@ def scope(db: FakeDb) -> Iterator[FakeDb]:
     """`session_scope` for one fake session."""
     yield db
     db.commit()
+
+
+class FakeRedis:
+    """The two Redis calls the claim clock makes, in memory; `down` makes every call fail."""
+
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+        self.down = False
+
+    def _check(self) -> None:
+        if self.down:
+            from redis.exceptions import ConnectionError as RedisConnectionError
+
+            raise RedisConnectionError("Redis is down")
+
+    def set(self, name: str, value: str) -> bool:
+        self._check()
+        self.values[name] = value
+        return True
+
+    def mget(self, keys: Sequence[str]) -> list[str | None]:
+        self._check()
+        return [self.values.get(k) for k in keys]

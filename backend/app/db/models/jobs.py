@@ -58,8 +58,8 @@ class Job(IdMixin, PublicIdMixin, TimestampMixin, Base):
         Index("ix_jobs_status_created_at", "status", "created_at"),
         # GET /jobs?recording= and a recording's jobs tab.
         Index("ix_jobs_recording_created_at", "recording_id", text("created_at DESC")),
-        # Steps of a chain or a batch.
-        Index("ix_jobs_parent_job_id", "parent_job_id"),
+        # Steps of a chain or a batch, in creation order (a batch's next wave: ORDER BY id LIMIT).
+        Index("ix_jobs_parent_job_id", "parent_job_id", "id"),
         Index("ix_jobs_collection_id", "collection_id"),
     )
 

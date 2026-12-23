@@ -1,6 +1,7 @@
 import type * as api from './types';
 import { inBatches } from './batches';
 import { API_BASE, http, query } from './client';
+import { pollUntilSettled } from './poll';
 import type {
   AnalysisStep,
   BatchOperation,
@@ -48,12 +49,37 @@ export const deleteRecording = async (id: string): Promise<void> => {
   await http.delete(`/recordings/${id}`);
 };
 
-/** One request per `perRequest` ids; answers how many recordings were deleted. */
-export const deleteRecordings = (ids: string[], perRequest: number): Promise<number> =>
-  inBatches(ids, perRequest, async (run) => {
+const DELETE_POLL = {
+  everyMs: 1000,
+  deadlineMs: 10 * 60_000,
+  late: 'The delete did not finish; reload the list to see what is left.',
+};
+
+export interface RecordingsDeleted {
+  deleted: number;
+  /** The server's word on recordings it left (new work kept starting on them). */
+  notes: string[];
+}
+
+/** Queues one delete per `perRequest` ids (the server's bound) and waits for each in turn; the
+ * server deletes one family at a time in a worker. */
+export async function deleteRecordings(
+  ids: string[],
+  perRequest: number,
+  signal?: AbortSignal
+): Promise<RecordingsDeleted> {
+  const notes: string[] = [];
+  const deleted = await inBatches(ids, perRequest, async (run) => {
     const body = { ids: run } satisfies api.DeleteIds;
-    return (await http.post<api.Count>('/recordings/bulk-delete', body)).data.count;
+    const queued = (await http.post<api.BulkDelete>('/recordings/bulk-delete', body)).data;
+    const url = `/recordings/bulk-delete/${queued.delete_id}`;
+    const settled = await pollUntilSettled(queued, url, { ...DELETE_POLL, signal });
+    if (settled.status === 'failed') throw new Error(settled.error ?? 'The delete failed.');
+    if (settled.error) notes.push(settled.error);
+    return settled.count ?? 0;
   });
+  return { deleted, notes };
+}
 
 /** The recording's family: the original and everything derived from it. */
 export const listVersions = async (id: string): Promise<Recording[]> =>
@@ -62,21 +88,17 @@ export const listVersions = async (id: string): Promise<Recording[]> =>
 export const getPeaks = async (id: string): Promise<Peaks> =>
   (await http.get<api.Peaks>(`/recordings/${id}/peaks`)).data;
 
-const VERIFY_POLL_MS = 2000;
-/** A check the server has dropped reads "pending" for ever, so the wait is bounded. */
-const VERIFY_DEADLINE_MS = 10 * 60_000;
+const VERIFY_POLL = {
+  everyMs: 2000,
+  deadlineMs: 10 * 60_000,
+  late: 'Verification did not finish.',
+};
 
 /** Queues a re-hash of the stored original against its upload hash and waits for the answer. */
 export async function verifyOriginal(id: string, signal?: AbortSignal): Promise<IntegrityReport> {
-  let check = (await http.post<api.IntegrityCheck>(`/recordings/${id}/verify`)).data;
-  const deadline = Date.now() + VERIFY_DEADLINE_MS;
-  while (check.status === 'pending') {
-    if (Date.now() >= deadline) throw new Error('Verification did not finish.');
-    await new Promise((resolve) => setTimeout(resolve, VERIFY_POLL_MS));
-    signal?.throwIfAborted();
-    const url = `/recordings/${id}/verify/${check.check_id}`;
-    check = (await http.get<api.IntegrityCheck>(url, { signal })).data;
-  }
+  const queued = (await http.post<api.IntegrityCheck>(`/recordings/${id}/verify`)).data;
+  const url = `/recordings/${id}/verify/${queued.check_id}`;
+  const check = await pollUntilSettled(queued, url, { ...VERIFY_POLL, signal });
   if (!check.report) throw new Error(check.error ?? 'Verification failed.');
   return check.report;
 }

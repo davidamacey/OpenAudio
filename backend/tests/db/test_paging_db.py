@@ -4,6 +4,7 @@ page. The cursor's own shape is tested without a database (tests/test_paging.py)
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
@@ -24,7 +25,6 @@ from app.db.models import (
     Speaker,
 )
 from app.repositories import questions as questions_repo
-from app.repositories.paging import encode_cursor
 from app.schemas.common import Page
 from app.services import ask, collections, identities, jobs, labels, recordings
 from tests.db import factories
@@ -235,7 +235,9 @@ def test_a_cursor_of_a_deleted_row_is_refused(
     listing = make(db)
     first = listing.fetch(None)
     last = listing.public_id(first.items[-1])
-    assert first.next_cursor == encode_cursor(last)
+    assert first.next_cursor is not None
+    # Every cursor starts with the public id of the page's last row (some carry its sort value).
+    assert _raw(first.next_cursor)[:16] == last.bytes
     # Whatever row the cursor names: collections can hold other tests' rows.
     model = type(listing.rows[0])
     row = db.scalars(select(model).where(model.public_id == last)).one()
@@ -244,3 +246,44 @@ def test_a_cursor_of_a_deleted_row_is_refused(
     with pytest.raises(Invalid) as caught:
         listing.fetch(first.next_cursor)
     assert (caught.value.status, caught.value.code) == (400, "bad_cursor")
+
+
+def _raw(cursor: str) -> bytes:
+    return base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+
+
+# --- review item 7: editing the row a cursor names ---------------------------------------------
+
+
+def _four(db: Session, layer: Layer) -> tuple[Recording, list[Annotation]]:
+    rec = factories.recording(db)
+    return rec, [
+        factories.annotation(db, rec, float(i), i + 0.5, layer=layer) for i in (1, 2, 3, 4)
+    ]
+
+
+def _page(db: Session, rec: Recording, layer: Layer, cursor: str | None) -> Page[Any]:
+    if layer == Layer.transcript:
+        return labels.transcript(db, rec.public_id, cursor=cursor, limit=2)
+    return labels.list_annotations(db, rec.public_id, layer=layer, cursor=cursor, limit=2)
+
+
+def _ids(page: Page[Any]) -> list[UUID]:
+    return [getattr(item, "annotation", item).id for item in page.items]
+
+
+@pytest.mark.parametrize(
+    "layer", [Layer.event, Layer.transcript], ids=["annotations", "transcript"]
+)
+@pytest.mark.parametrize("moved_to", [0.25, 10.0], ids=["earlier", "later"])
+def test_editing_the_cursor_row_between_pages_skips_and_repeats_nothing(
+    db: Session, layer: Layer, moved_to: float
+) -> None:
+    rec, rows = _four(db, layer)
+    first = _page(db, rec, layer, None)
+    assert _ids(first) == [rows[0].public_id, rows[1].public_id]
+    rows[1].start_s, rows[1].end_s = moved_to, moved_to + 0.5
+    db.flush()
+    rest = _ids(_page(db, rec, layer, first.next_cursor))
+    assert rest[:2] == [rows[2].public_id, rows[3].public_id], "a row after the cursor was skipped"
+    assert rows[0].public_id not in rest, "a row before the cursor came again"

@@ -5,8 +5,13 @@ database are in tests/test_ingest_rules.py."""
 
 from __future__ import annotations
 
+import hashlib
 import io
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import func, select
@@ -140,8 +145,8 @@ def test_a_second_insert_of_one_file_returns_the_first_recording(
     real = rec_repo.original_by_sha
     looks = iter([None])  # the second upload looked before the first one committed
 
-    def racing(session: Session, sha: str) -> Recording | None:
-        return next(looks, real(session, sha))
+    def racing(session: Session, sha: str, **kw: bool) -> Recording | None:
+        return next(looks, real(session, sha, **kw))
 
     monkeypatch.setattr(rec_repo, "original_by_sha", racing)
     again = _upload(db, store, settings)
@@ -149,3 +154,133 @@ def test_a_second_insert_of_one_file_returns_the_first_recording(
     count = db.scalar(select(func.count()).select_from(Recording).where(Recording.id == first.id))
     assert count == 1 and _ingest_jobs(db, first.id) == 1
     assert _no_scratch(settings)
+
+
+# --- review item 4: one decision per file, on the locked row -------------------------------------
+
+
+def test_two_reuploads_of_a_failed_file_at_once_make_one_ingest_job(
+    committed: Callable[[], Session],
+    store: LocalStorage,
+    settings: Settings,
+    sent: list,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first re-upload holds the row while it queues its ingest; the second reads the row in
+    the meantime. Read under a lock it waits, sees `ingesting` and queues nothing."""
+    db = committed()
+    first = _upload(db, store, settings)
+    rec = _rec(db, first)
+    job = db.get(Job, _job_id(db, first))
+    assert job is not None
+    flow.lock_lineage(db, job.id)
+    flow.finish(db, job, JobStatus.failed, error="disk full")
+    db.commit()
+    first_holding, second_reading, second_read = (threading.Event() for _ in range(3))
+    real_read, real_new = rec_repo.original_by_sha, ingest._new_ingest
+
+    def read(session: Session, sha: str, **kw: Any) -> Recording | None:
+        if threading.current_thread().name.startswith("second"):
+            second_reading.set()
+            try:
+                return real_read(session, sha, **kw)
+            finally:
+                second_read.set()
+        return real_read(session, sha, **kw)
+
+    def new_ingest(*args: Any) -> Job:
+        first_holding.set()
+        second_reading.wait(timeout=10)
+        second_read.wait(timeout=1)  # with the lock the second read cannot finish meanwhile
+        return real_new(*args)
+
+    monkeypatch.setattr(rec_repo, "original_by_sha", read)
+    monkeypatch.setattr(ingest, "_new_ingest", new_ingest)
+
+    def reupload(_: int) -> None:
+        _upload(committed(), store, settings)
+
+    with ThreadPoolExecutor(1, thread_name_prefix="first") as one:
+        done = one.submit(reupload, 1)
+        assert first_holding.wait(timeout=10)
+        with ThreadPoolExecutor(1, thread_name_prefix="second") as two:
+            two.submit(reupload, 2).result(timeout=30)
+        done.result(timeout=30)
+    check = committed()
+    assert _ingest_jobs(check, rec.id) == 2, "the failed one and exactly one new"
+    final = check.get(Recording, rec.id)
+    assert final is not None and final.status == RecordingStatus.ingesting
+
+
+@pytest.mark.parametrize(
+    ("upload_ends", "outcome"),
+    [(RecordingStatus.ready, "duplicate"), (RecordingStatus.ingesting, "not_ready")],
+)
+def test_a_url_import_racing_an_upload_of_the_same_bytes(
+    committed: Callable[[], Session],
+    store: LocalStorage,
+    tmp_path: Path,
+    sent: list,
+    monkeypatch: pytest.MonkeyPatch,
+    upload_ends: RecordingStatus,
+    outcome: str,
+) -> None:
+    """The import looked before the upload committed, so its insert meets the upload's row on the
+    unique index: it ends as a duplicate of a ready file (or not_ready), never an IntegrityError."""
+    sha, size = hashlib.sha256(DATA).hexdigest(), len(DATA)
+    upload_staged, download = tmp_path / "upload", tmp_path / "download"
+    upload_staged.write_bytes(DATA)
+    download.write_bytes(DATA)
+    inserting = threading.Event()
+    real_insert = ingest._insert_original
+
+    def insert(*args: Any) -> Recording | None:
+        inserting.set()
+        return real_insert(*args)
+
+    monkeypatch.setattr(ingest, "_insert_original", insert)
+    uploader = committed()
+    upload = ingest.admit_upload(
+        uploader,
+        store,
+        upload_staged,
+        sha,
+        size,
+        "take.wav",
+        collection=None,
+        analyze=False,
+        via=RequestedVia.ui,
+    )
+    upload.recording.status = upload_ends
+    inserting.clear()
+
+    def import_url() -> tuple[Recording, bool] | Conflict:
+        importer = committed()
+        try:
+            out = ingest.admit_download(
+                importer, store, download, sha, size, "take.wav", collection=None
+            )
+        except Conflict as exc:
+            importer.rollback()
+            return exc
+        importer.commit()
+        return out
+
+    with ThreadPoolExecutor(1) as pool:
+        result = pool.submit(import_url)
+        assert inserting.wait(timeout=10)
+        uploader.commit()
+        got = result.result(timeout=30)
+    if outcome == "duplicate":
+        assert not isinstance(got, Conflict)
+        rec, new = got
+        assert rec.id == upload.recording.id and new is False
+    else:
+        assert isinstance(got, Conflict) and got.code == "not_ready"
+    check = committed()
+    assert (
+        check.scalar(
+            select(func.count()).select_from(Recording).where(Recording.source_sha256 == sha)
+        )
+        == 1
+    )

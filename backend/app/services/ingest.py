@@ -69,6 +69,7 @@ def _auto_analyze(db: Session, analyze: bool | None) -> bool:
 
 
 UNIQUE_ORIGINAL = "uq_recordings_source_sha256_original"
+STILL_INGESTING = "the same file is still being ingested; send it again when it is ready"
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,47 @@ class Admitted:
     recording: Recording
     job: Job
     new: bool
+
+    def require_ready(self) -> Recording:
+        return _require_ready(self.recording, self.new)
+
+
+def _require_ready(rec: Recording, new: bool) -> Recording:
+    """A copy of a file still being ingested cannot be worked on yet (a /v1 pipeline's steps, or a
+    URL import that would report it as already in the library)."""
+    if not new and rec.status != RecordingStatus.ready:
+        raise Conflict(STILL_INGESTING, code="not_ready")
+    return rec
+
+
+def _claim_original(
+    db: Session, sha256: str, size: int, filename: str, origin: Origin
+) -> tuple[Recording, bool]:
+    """The one dedupe decision for a file's bytes, made on the locked row: (recording, True) when
+    the caller must ingest it (a new original, or a failed one now `ingesting` again), else the
+    recording that is ingesting or ready, and False. Two callers with the same bytes at once: the
+    second waits on the row lock, or its insert hits UNIQUE_ORIGINAL inside a savepoint and it reads
+    the first one's row; either way it sees the first one's decision."""
+    rec = rec_repo.original_by_sha(db, sha256, for_update=True)
+    if rec is None:
+        rec = _insert_original(db, sha256, size, filename, origin)
+        if rec is not None:
+            return rec, True
+        rec = rec_repo.original_by_sha(db, sha256, for_update=True)
+        if rec is None:
+            raise Conflict("the same file was being added and then removed; send it again")
+    if rec.status == RecordingStatus.failed:
+        rec.status, rec.error = RecordingStatus.ingesting, None
+        return rec, True
+    return rec, False
+
+
+def _store_original(store: Storage, rec: Recording, staged: Path, filename: str) -> None:
+    """Keep the original under the recording (a failed one whose file is gone gets it again)."""
+    if rec.original_key is None:
+        rec.original_key = keys.original_key(rec.public_id, keys.safe_extension(filename))
+    if not store.exists(rec.original_key):
+        store.put(rec.original_key, staged)
 
 
 def admit_upload(
@@ -100,27 +142,14 @@ def admit_upload(
     - a copy of a recording whose ingest failed ingests that recording again, with a new job;
     - a copy of one that is ingesting or ready returns it with its ingest job; nothing new.
 
-    Two uploads of the same file at once: the second insert hits UNIQUE_ORIGINAL inside a
-    savepoint, which is rolled back, and the first upload's recording is returned. A new job goes
-    under `parent` when given (it starts with its parent), else it is sent at commit. The staged
-    file is moved into the store or deleted, whatever happens. The caller commits."""
+    The decision is `_claim_original`'s. A new job goes under `parent` when given (it starts with
+    its parent), else it is sent at commit. The staged file is moved into the store or deleted,
+    whatever happens. The caller commits."""
     try:
-        rec = rec_repo.original_by_sha(db, sha256)
-        if rec is None:
-            rec = _insert_original(db, sha256, size, filename)
-            if rec is not None:
-                rec.original_key = keys.original_key(rec.public_id, keys.safe_extension(filename))
-                store.put(rec.original_key, staged)
-                _link(db, collection, rec)
-                return Admitted(rec, _new_ingest(db, rec, analyze, via, parent), True)
-            rec = rec_repo.original_by_sha(db, sha256)  # the upload that got there first
-            if rec is None:
-                raise Conflict("the same file was being added and then removed; send it again")
+        rec, new = _claim_original(db, sha256, size, filename, Origin.upload)
         _link(db, collection, rec)
-        if rec.status == RecordingStatus.failed:
-            if rec.original_key is not None and not store.exists(rec.original_key):
-                store.put(rec.original_key, staged)
-            rec.status, rec.error = RecordingStatus.ingesting, None
+        if new:
+            _store_original(store, rec, staged, filename)
             return Admitted(rec, _new_ingest(db, rec, analyze, via, parent), True)
         job = jobs_repo.ingest_job_of(db, rec.id)
         if job is None:
@@ -131,17 +160,41 @@ def admit_upload(
         staged.unlink(missing_ok=True)
 
 
+def admit_download(
+    db: Session,
+    store: Storage,
+    staged: Path,
+    sha256: str,
+    size: int,
+    filename: str,
+    *,
+    collection: Collection | None,
+) -> tuple[Recording, bool]:
+    """The upload rule for a URL import's download, which the import job ingests itself: a new
+    file or a failed copy is returned `ingesting` with True (ingest it now); a ready copy is
+    returned with False (a duplicate). A copy still being ingested is refused (not_ready), as for
+    a /v1 upload. The caller commits."""
+    rec, new = _claim_original(db, sha256, size, filename, Origin.url)
+    _require_ready(rec, new)
+    _link(db, collection, rec)
+    if new:
+        _store_original(store, rec, staged, filename)
+    return rec, new
+
+
 def _link(db: Session, collection: Collection | None, rec: Recording) -> None:
     if collection is not None:
         rec_repo.link_collection(db, collection.id, [rec.id])
 
 
-def _insert_original(db: Session, sha256: str, size: int, filename: str) -> Recording | None:
+def _insert_original(
+    db: Session, sha256: str, size: int, filename: str, origin: Origin
+) -> Recording | None:
     """A new original's row, or None when the same file was inserted first by someone else."""
     rec = Recording(
         name=Path(filename).stem[:500] or "recording",
         original_filename=Path(filename).name[:500],
-        origin=Origin.upload,
+        origin=origin,
         source_sha256=sha256,
         size_bytes=size,
         status=RecordingStatus.ingesting,

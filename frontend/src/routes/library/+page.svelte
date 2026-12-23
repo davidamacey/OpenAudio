@@ -49,6 +49,7 @@
   let batch = $state<BatchOperation | ''>('');
   let request = 0;
   const selection = new Selection();
+  const leave = new AbortController();
 
   const filtered = $derived(!!(search.trim() || collection || status || derivation));
   const picked = $derived(recordings.filter((r) => selection.has(r.id)));
@@ -106,6 +107,7 @@
     return () => {
       clearTimeout(debounce);
       stop();
+      leave.abort();
     };
   });
 
@@ -116,10 +118,17 @@
   async function remove() {
     dialog = '';
     try {
-      // Deleting an original also deletes its versions, selected or not.
-      const deleted = await deleteRecordings(pickedIds, limitsStore.current.max_bulk_delete);
-      toast.success(`${plural(deleted, 'recording')} deleted`);
+      // Deleting an original also deletes its versions, selected or not. The server deletes in a
+      // worker; this waits for it, and stops asking when the page is left.
+      const done = await deleteRecordings(
+        pickedIds,
+        limitsStore.current.max_bulk_delete,
+        leave.signal
+      );
+      toast.success(`${plural(done.deleted, 'recording')} deleted`);
+      for (const note of done.notes) toast.error(note);
     } catch (err) {
+      if (leave.signal.aborted) return;
       toast.error(errorText(err));
     }
     selection.clear();

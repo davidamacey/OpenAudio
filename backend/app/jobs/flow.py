@@ -15,7 +15,7 @@ other instead of deadlocking (PostgreSQL manual, "Deadlocks": take locks in a co
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -186,24 +186,23 @@ def start_children(db: Session, parent: Job, kids: Sequence[Job] | None = None) 
     if parent.status == JobStatus.queued:
         parent.status = JobStatus.running
         parent.started_at = now()
-    kids = jobs_repo.children(db, parent.id) if kids is None else list(kids)
     if parent.kind in job_params.SEQUENTIAL_KINDS:
+        kids = jobs_repo.children(db, parent.id) if kids is None else list(kids)
         _start_all(db, kids[:1], parent.recording_id)
     else:
-        _start_wave(db, kids)
+        _start_wave(db, parent)
 
 
-def _started(job: Job) -> bool:
-    """Sent, running or ended; a waiting job is queued with no task sent."""
-    return job.status != JobStatus.queued or job.celery_id is not None
-
-
-def _start_wave(db: Session, kids: Sequence[Job]) -> None:
-    """Top a batch up to BATCH_WAVE_SIZE jobs or chains queued or running."""
-    active = sum(1 for k in kids if _started(k) and k.status not in TERMINAL_STATUSES)
-    room = get_settings().batch_wave_size - active
+def _start_wave(db: Session, parent: Job, counts: jobs_repo.ChildCounts | None = None) -> None:
+    """Top a batch up to BATCH_WAVE_SIZE jobs or chains queued or running. Counted in SQL, so a
+    batch of thousands reads only the few children it starts."""
+    if counts is None:
+        db.flush()  # the counts must see what this transaction has started or ended
+        counts = jobs_repo.child_counts(db, parent.id)
+    room = get_settings().batch_wave_size - counts.active
     if room > 0:
-        _start_all(db, [k for k in kids if not _started(k)][:room], None)
+        _start_all(db, jobs_repo.unstarted_children(db, parent.id, room), None)
+        db.flush()  # a later count in this transaction sees these as started
 
 
 def _start_all(db: Session, jobs: Sequence[Job], recording_id: int | None) -> None:
@@ -245,39 +244,44 @@ def finish(
     if result is not None:
         job.result = result
     db.flush()
-    if (
-        status != JobStatus.succeeded
-        and job.kind in jobs_repo.INGEST_KINDS
-        and job.recording_id is not None
-    ):
-        jobs_repo.fail_ingesting_recording(
-            db, job.recording_id, job.error or f"the ingest was {status.value}"
-        )
+    if status != JobStatus.succeeded:
+        _fail_ingests(db, [job], status, job.error)
     if job.parent_job_id is not None:
         parent = jobs_repo.lock(db, job.parent_job_id)
         if parent is not None:
             on_child_finished(db, parent)
 
 
+def _fail_ingests(
+    db: Session, jobs: Sequence[Job], status: JobStatus, error: str | None = None
+) -> None:
+    """Ingest and URL import jobs that ended without success fail their recordings: every path
+    that ends a job (finish, a bulk cancel, a skip) comes here, so none is left `ingesting`."""
+    ids = [j.recording_id for j in jobs if j.kind in jobs_repo.INGEST_KINDS and j.recording_id]
+    if ids:
+        jobs_repo.fail_ingesting_recordings(db, ids, error or f"the ingest was {status.value}")
+
+
 def on_child_finished(db: Session, parent: Job) -> None:
     # A parent being cancelled is finished by `cancel` itself; it starts nothing new meanwhile.
     if parent.status in TERMINAL_STATUSES or parent.status == JobStatus.cancelling:
         return
-    kids = jobs_repo.children(db, parent.id)
-    parent.progress = sum(k.progress for k in kids) / max(1, len(kids))
     if parent.kind in job_params.SEQUENTIAL_KINDS:
+        kids = jobs_repo.children(db, parent.id)
+        parent.progress = sum(k.progress for k in kids) / max(1, len(kids))
         _advance_sequence(db, parent, kids)
     else:
-        _advance_batch(db, parent, kids)
+        _advance_batch(db, parent)
 
 
 def _advance_sequence(db: Session, parent: Job, kids: list[Job]) -> None:
     broken = next((k for k in kids if k.status in (JobStatus.failed, JobStatus.cancelled)), None)
     if broken is not None:
-        for kid in kids:
-            if kid.status == JobStatus.queued:
-                kid.status = JobStatus.skipped
-                kid.finished_at = now()
+        skipped = [kid for kid in kids if kid.status == JobStatus.queued]
+        for kid in skipped:
+            kid.status = JobStatus.skipped
+            kid.finished_at = now()
+        _fail_ingests(db, skipped, JobStatus.skipped)
         status = JobStatus.cancelled if broken.status == JobStatus.cancelled else JobStatus.failed
         finish(
             db,
@@ -301,23 +305,26 @@ def _advance_sequence(db: Session, parent: Job, kids: list[Job]) -> None:
     finish(db, parent, JobStatus.succeeded, summary=_join_summaries(kids))
 
 
-def _advance_batch(db: Session, parent: Job, kids: list[Job]) -> None:
-    if not all(k.status in TERMINAL_STATUSES for k in kids):
-        _start_wave(db, kids)
+def _advance_batch(db: Session, parent: Job) -> None:
+    db.flush()  # the counts must see the child that just ended
+    counts = jobs_repo.child_counts(db, parent.id)
+    parent.progress = counts.progress / max(1, counts.total)
+    if counts.ended < counts.total:
+        _start_wave(db, parent, counts)
         return
-    ok = sum(1 for k in kids if k.status == JobStatus.succeeded)
-    summary = f"{ok} of {len(kids)} recordings done."
-    if ok == len(kids):
+    summary = f"{counts.succeeded} of {counts.total} recordings done."
+    if counts.succeeded == counts.total:
         finish(db, parent, JobStatus.succeeded, summary=summary)
-    else:
-        failed = [k for k in kids if k.status != JobStatus.succeeded]
-        finish(
-            db,
-            parent,
-            JobStatus.failed,
-            summary=summary,
-            error=f"{len(failed)} failed or were cancelled; first: {failed[0].error or failed[0].status.value}",
-        )
+        return
+    first = jobs_repo.first_unsuccessful_child(db, parent.id)
+    detail = (first[1] or first[0].value) if first else "unknown"
+    finish(
+        db,
+        parent,
+        JobStatus.failed,
+        summary=summary,
+        error=f"{counts.total - counts.succeeded} failed or were cancelled; first: {detail}",
+    )
 
 
 def _join_summaries(kids: list[Job]) -> str:
@@ -343,13 +350,43 @@ def cancel(db: Session, job: Job) -> None:
         return
     job.status = JobStatus.cancelling
     db.flush()
+    _stop_below(db, job, ask_running=True)
+    finish(db, job, JobStatus.cancelled)
+
+
+def end_before_delete(db: Session, job_ids: Sequence[int]) -> None:
+    """End jobs whose recording is about to be deleted (their rows go with it, by cascade) and
+    everything below them, all `cancelled` at once, through `finish`: a parent that is not deleted
+    (a batch over many recordings) goes on to its next chain or finishes, instead of waiting for
+    children that no longer exist. A running step's worker finds its row gone at its next progress
+    report and stops. Each job is locked after its parents, in id order; the caller locks the
+    recordings after this, so jobs are always locked before recordings."""
+    for job_id in sorted(job_ids):
+        job = lock_lineage(db, job_id)
+        if job is None or job.status in TERMINAL_STATUSES:
+            continue
+        if job.kind in job_params.PARENT_KINDS:
+            _stop_below(db, job, ask_running=False)
+        else:
+            _revoke_after_commit(db, [job])
+        finish(db, job, JobStatus.cancelled, error="the recording was deleted")
+
+
+def _stop_below(db: Session, job: Job, *, ask_running: bool) -> None:
+    """Every open job below a parent: parents and queued jobs end `cancelled` in one statement (a
+    sent one is revoked after commit); running ones are asked to stop (`cancelling`), or with
+    `ask_running` False end `cancelled` too."""
     below = [k for k in jobs_repo.lock_subtree(db, job.id) if k.status not in TERMINAL_STATUSES]
-    stop = [k for k in below if k.kind in job_params.PARENT_KINDS or k.status == JobStatus.queued]
+    stop = [
+        k
+        for k in below
+        if not ask_running or k.kind in job_params.PARENT_KINDS or k.status == JobStatus.queued
+    ]
     asked = [k for k in below if k not in stop]
     _revoke_after_commit(db, [k for k in stop if k.celery_id is not None])
     jobs_repo.set_status(db, [k.id for k in stop], JobStatus.cancelled, finished_at=now())
+    _fail_ingests(db, stop, JobStatus.cancelled)
     jobs_repo.set_status(db, [k.id for k in asked], JobStatus.cancelling, finished_at=None)
-    finish(db, job, JobStatus.cancelled)
 
 
 def _revoke_after_commit(db: Session, jobs: Sequence[Job]) -> None:
@@ -358,15 +395,41 @@ def _revoke_after_commit(db: Session, jobs: Sequence[Job]) -> None:
         db.info.setdefault(_REVOKE, []).extend(ids)
 
 
-def reap_stale(db: Session, *, queued_for: timedelta, running_for: timedelta) -> int:
-    """Fail jobs that were sent but never picked up, and running ones whose worker died. Each one
-    is locked after its parents and committed on its own, so the reaper holds one tree at a time."""
+def queue_of(kind: JobKind) -> str:
+    """The queue a job's task is sent to: a batch's fan-out, or the router's queue for its kind."""
+    from app.core.celery import queue_for
+
+    return FAN_OUT_QUEUE if kind == JobKind.batch else queue_for(kind)
+
+
+def queues() -> list[str]:
+    """Every queue a job's task can wait in."""
+    return sorted({queue_of(kind) for kind in JobKind if kind not in _UNSENT_KINDS})
+
+
+# Parents that own no task of their own: their children are sent, never they.
+_UNSENT_KINDS = job_params.PARENT_KINDS - {JobKind.batch}
+
+
+def reap_stale(
+    db: Session,
+    *,
+    queued_for: timedelta,
+    running_for: timedelta,
+    idle_queues: Collection[str],
+) -> int:
+    """Fail jobs that were sent but never picked up, and running ones whose worker died. A queued
+    job is lost only when its queue is idle (`claims.idle_queues`: no worker took a job from it for
+    the grace); one waiting behind a busy queue is left alone. Each one is locked after its parents
+    and committed on its own, so the reaper holds one tree at a time."""
     queued_before, running_before = now() - queued_for, now() - running_for
+    lost_kinds = sorted(k for k in JobKind if k not in _UNSENT_KINDS and queue_of(k) in idle_queues)
     reaped = 0
     for job_id in jobs_repo.stale_ids(
         db,
         queued_before=queued_before,
         running_before=running_before,
+        queued_kinds=lost_kinds,
         untimed=sorted(job_params.PARENT_KINDS),
         limit=REAP_LIMIT,
     ):
@@ -374,7 +437,12 @@ def reap_stale(db: Session, *, queued_for: timedelta, running_for: timedelta) ->
         if job is None:
             db.rollback()
             continue
-        if job.status == JobStatus.queued and job.celery_id and job.updated_at < queued_before:
+        if (
+            job.status == JobStatus.queued
+            and job.celery_id
+            and job.updated_at < queued_before
+            and job.kind in lost_kinds
+        ):
             finish(
                 db, job, JobStatus.failed, error="no worker picked the job up; check the workers"
             )
