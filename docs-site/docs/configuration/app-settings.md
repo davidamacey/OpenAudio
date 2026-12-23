@@ -1,0 +1,23 @@
+---
+sidebar_position: 2
+---
+
+# App settings
+
+The **Settings** page holds the analysis defaults. They are stored in the database and apply to everyone.
+
+| Setting | Meaning |
+| --- | --- |
+| Analyze every upload | Run the chosen steps after each upload or import. On by default. |
+| Steps | Which [analysis steps](../user-guide/analysis.md) run. The default is speech detection, speakers, measurements, quality score and search by description. |
+| Spoken language | Fix the language, or leave it to detection. |
+| Number of speakers | A fixed number or a range. |
+| Thresholds | How sure the sound-event and speech models must be. |
+
+The duplicate check runs on every upload.
+
+The page also shows which model engines are ready, and has copy boxes for connecting a chat tool.
+
+> Screenshot pending: the Settings page.
+
+Without a GPU, untick the steps that need one.
