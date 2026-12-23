@@ -15,6 +15,7 @@ from pathlib import Path
 
 from redis.exceptions import RedisError
 
+from app.core import redis_client
 from app.core.config import Settings, get_settings
 from app.db.enums import ModelTask
 from app.ml.runtime import ModelRegistry, ModelRunner
@@ -361,16 +362,13 @@ def transcriber_order(settings: Settings, language: str | None) -> list[str]:
 def _publish_state(key: str, state: str, busy: bool) -> None:
     """Tell the API what this worker has loaded (GET /models and /v1/status read it)."""
     try:
-        import redis
-
-        client = redis.Redis.from_url(get_settings().redis_url, socket_timeout=2)
+        client = redis_client.get_redis()
         client.hset(
             STATE_KEY, key, json.dumps({"state": state, "busy": busy, "since": int(time.time())})
         )
         memory = _gpu_memory()
         if memory is not None:
             client.set(GPU_KEY, json.dumps(memory))
-        client.close()
     except (RedisError, OSError):
         log.warning("could not publish model state %s=%s", key, state)
 
@@ -390,13 +388,7 @@ def _gpu_memory() -> dict[str, int] | None:
 def read_gpu(settings: Settings) -> dict[str, int]:
     """GPU memory last reported by the GPU worker; empty when unknown."""
     try:
-        import redis
-
-        client = redis.Redis.from_url(
-            settings.redis_url, socket_timeout=2, socket_connect_timeout=2
-        )
-        raw = client.get(GPU_KEY)
-        client.close()
+        raw = redis_client.get_redis(settings.redis_url).get(GPU_KEY)
         return dict(json.loads(raw)) if raw else {}
     except (RedisError, OSError, ValueError):
         log.warning("could not read GPU memory from Redis")
@@ -404,15 +396,9 @@ def read_gpu(settings: Settings) -> dict[str, int]:
 
 
 def read_states(settings: Settings) -> dict[str, dict[str, object]]:
-    """Model states published by the workers; empty when Redis cannot be read in 2 s."""
+    """Model states published by the workers; empty when Redis cannot be read in time."""
     try:
-        import redis
-
-        client = redis.Redis.from_url(
-            settings.redis_url, socket_timeout=2, socket_connect_timeout=2
-        )
-        raw = client.hgetall(STATE_KEY)
-        client.close()
+        raw = redis_client.get_redis(settings.redis_url).hgetall(STATE_KEY)
     except (RedisError, OSError):
         log.warning("could not read model states from Redis")
         return {}

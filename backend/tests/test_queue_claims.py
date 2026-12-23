@@ -11,6 +11,7 @@ from typing import cast
 import pytest
 from sqlalchemy.orm import Session
 
+from app.core import redis_client
 from app.core.config import get_settings
 from app.db.enums import JobKind, JobStatus
 from app.jobs import claims, flow
@@ -24,7 +25,7 @@ NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 @pytest.fixture
 def redis(monkeypatch: pytest.MonkeyPatch) -> FakeRedis:
     fake = FakeRedis()
-    monkeypatch.setattr(claims, "_client", lambda: fake)
+    monkeypatch.setattr(redis_client, "get_redis", lambda *_a: fake)
     return fake
 
 

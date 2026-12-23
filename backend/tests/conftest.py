@@ -19,11 +19,12 @@ os.environ["POSTGRES_DB"] = test_database_name(os.environ)
 
 
 @pytest.fixture(autouse=True)
-def _queue_claims_in_memory(monkeypatch: pytest.MonkeyPatch) -> object:
-    """A worker records each claim in Redis (app.jobs.claims); tests keep them in memory."""
-    from app.jobs import claims
+def _redis_in_memory(monkeypatch: pytest.MonkeyPatch) -> object:
+    """Workers record claims and model state in Redis (app.core.redis_client); tests keep them in
+    memory."""
+    from app.core import redis_client
     from tests.job_fakes import FakeRedis
 
     fake = FakeRedis()
-    monkeypatch.setattr(claims, "_client", lambda: fake)
+    monkeypatch.setattr(redis_client, "get_redis", lambda *_a: fake)
     return fake

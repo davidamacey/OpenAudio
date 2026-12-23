@@ -308,10 +308,12 @@ def scope(db: FakeDb) -> Iterator[FakeDb]:
 
 
 class FakeRedis:
-    """The two Redis calls the claim clock makes, in memory; `down` makes every call fail."""
+    """The Redis calls the application makes (`app.core.redis_client`), in memory; `down` makes
+    every call fail."""
 
     def __init__(self) -> None:
         self.values: dict[str, str] = {}
+        self.hashes: dict[str, dict[str, str]] = {}
         self.down = False
 
     def _check(self) -> None:
@@ -320,11 +322,30 @@ class FakeRedis:
 
             raise RedisConnectionError("Redis is down")
 
-    def set(self, name: str, value: str) -> bool:
+    def set(self, name: str, value: str, *, nx: bool = False) -> bool | None:
         self._check()
+        if nx and name in self.values:
+            return None
         self.values[name] = value
         return True
+
+    def get(self, name: str) -> str | None:
+        self._check()
+        return self.values.get(name)
 
     def mget(self, keys: Sequence[str]) -> list[str | None]:
         self._check()
         return [self.values.get(k) for k in keys]
+
+    def hset(self, name: str, key: str, value: str) -> int:
+        self._check()
+        self.hashes.setdefault(name, {})[key] = value
+        return 1
+
+    def hgetall(self, name: str) -> dict[str, str]:
+        self._check()
+        return dict(self.hashes.get(name, {}))
+
+    def ping(self) -> bool:
+        self._check()
+        return True
