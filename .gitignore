@@ -24,15 +24,12 @@ lerna-debug.log*
 data/
 backend/data/
 backend/flower-db/
-models_ai/
 flower.db
 *.sqlite3
 *.db
 
 # Docker volumes
 postgres-data/
-minio-data/
-opensearch-data/
 redis-data/
 *_data/
 
@@ -114,9 +111,6 @@ out
 .nuxt
 .svelte-kit/
 .cache
-
-# FFmpeg WASM (copied from node_modules by postinstall)
-frontend/static/ffmpeg/
 
 # TypeScript
 *.tsbuildinfo

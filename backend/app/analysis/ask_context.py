@@ -26,7 +26,6 @@ CAPTION_PROMPT = (
     "Describe this audio in two or three sentences: who or what is heard, the setting, the main "
     "sounds and, if there is speech, what it is about."
 )
-LISTEN_SYSTEM = "Answer the question about the audio briefly and only from what you hear."
 
 CUT_MARKER = "[... {shown} of {total} transcript segments shown; the rest was cut to fit ...]"
 

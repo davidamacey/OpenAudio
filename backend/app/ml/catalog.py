@@ -344,10 +344,6 @@ SPECS: tuple[ModelSpec, ...] = (
 BY_KEY = {s.key: s for s in SPECS}
 
 
-def spec_for(task: ModelTask) -> list[ModelSpec]:
-    return [s for s in SPECS if s.task == task]
-
-
 def transcriber_order(settings: Settings, language: str | None) -> list[str]:
     """Which transcribers to try, in order: OpenTranscribe when it is the configured provider;
     otherwise Parakeet for its 25 European languages, then Whisper turbo (other languages and a
@@ -403,6 +399,7 @@ def read_gpu(settings: Settings) -> dict[str, int]:
         client.close()
         return dict(json.loads(raw)) if raw else {}
     except (RedisError, OSError, ValueError):
+        log.warning("could not read GPU memory from Redis")
         return {}
 
 

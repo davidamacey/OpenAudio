@@ -63,7 +63,7 @@ Appendix A maps every audit finding to a task.
 3. PostgreSQL 18 + pgvector types + VectorChord indexes, new volume, fresh baseline (3.2), old data imported (A12).
 4. Models as in 3.4. YAMNet, BEATs and AST are dropped as features; CLAP is dropped as a feature (no audit shows a
    working feature that uses it: BE "Search", MO F7) and its weights stay only as SAM Audio support files.
-5. Weights in `/mnt/nas/ai/models/audio/` (moved by the coordinator: `hub/`, `emotion2vec_plus_large/`,
+5. Weights in `$MODEL_STORE_DIR` (the shared model store) (moved by the coordinator: `hub/`, `emotion2vec_plus_large/`,
    `imagebind/`, `_legacy/`, `MODEL_CARD.md`, `cards/`), mounted read-only; one downloader writes there (B7).
 6. Integration: `/v1/*` tool surface, an Open WebUI tool in `integrations/openwebui/`, and the network overlay.
 7. Cleaned and separated outputs are recordings; labels are created, edited, split, merged, reassigned, bulk-edited,
@@ -162,7 +162,7 @@ are kept. Dropped tables: `audio_files`, `tasks`, `users`, `refresh_tokens`, `so
 | Separation | `facebook/sam-audio-small` / `-base` + judge, pe-a-frame, CLAP, text encoders, ImageBind (in store) | gpu | split SAM into its own image (3.6) |
 | Emotion | emotion2vec+ large (`/models/emotion2vec_plus_large`), funasr 1.4.30 | gpu | `emotion2vec_plus_base` |
 | VAD | Silero VAD 6.3 ONNX (ships in the wheel) | cpu | Silero 5 ONNX |
-| Transcription | `nvidia/parakeet-tdt-0.6b-v3` (NeMo 3.1; copy from `/mnt/nas/ai/models/opentranscribe/parakeet-tdt-0_6b-v3` when its sha256 matches HF) | gpu | `openai/whisper-large-v3-turbo` via transformers `return_timestamps="word"`; also used for languages Parakeet lacks |
+| Transcription | `nvidia/parakeet-tdt-0.6b-v3` (NeMo 3.1; copy from the OpenTranscribe model store when its sha256 matches HF) | gpu | `openai/whisper-large-v3-turbo` via transformers `return_timestamps="word"`; also used for languages Parakeet lacks |
 
 ### 3.5 HTTP API (A provides; C consumes through generated types; B's tool file consumes `/v1`)
 
@@ -240,7 +240,7 @@ Tool surface `/v1` (bearer when `API_TOKEN` is set; shape copied from the hearth
 
 1. `git switch -c revive/2026-12` from `main`. Test safety (BE C2): `backend/tests/conftest.py` forces
    `POSTGRES_DB=openaudio_test` and aborts unless the name ends in `_test`; a test proves the abort.
-2. Standards bootstrap with the `repo-bootstrap` skill from `/mnt/nvm/repos/claude-setup` (`templates/pre-commit`,
+2. Standards bootstrap with the `repo-bootstrap` skill from the shared standards kit (`templates/pre-commit`,
    `templates/guards`, `templates/ci`, `templates/alembic`): all four hook types installed (pre-commit, commit-msg,
    pre-push, pre-merge-commit); meta hooks, detect-private-key, gitleaks with a history scan, conventional commit
    message, ruff 0.17.8 (own commit), mypy as a local hook on the repo `.venv` (std 13), shellcheck, shfmt,
@@ -341,7 +341,7 @@ Owns `docker-compose*.yml`, `docker/postgres/**`,
    backend container. Shell tests in `tests/shell/` for the prompt and the `.env` writer.
 7. B7 Downloader, the only writer to the store: `models/manifest.yaml` (id, repo, pinned revision, allow
    patterns, target `hub` or folder, sha256 for plain files, licence, gated, task, status) and `models/cards/`
-   (start from the 16 cards now in `/mnt/nas/ai/models/audio/cards/`, add DPDFNet, CED, Parakeet, Whisper turbo);
+   (start from the 16 cards now in `$MODEL_STORE_DIR/cards/`, add DPDFNet, CED, Parakeet, Whisper turbo);
    `download-models.sh` downloads to `.part`, verifies sha256, renames (IN 16), fetches SAM's full sub-model set
    (IN 13), writes `cards/<id>.md` and regenerates `MODEL_CARD.md`; `--verify` works offline; `--list-extra`
    reports files not in the manifest and deletes nothing. Each model's card is read at the pinned revision first.
@@ -365,8 +365,8 @@ Checks: `docker compose config -q` per overlay (openwebui with a dummy network),
 Owns `frontend/src/**`, `frontend/static/**`, `frontend/package*.json`,
 `frontend/*.config.*`, `frontend/tsconfig.json`, `frontend/scripts/**`.
 
-Reference, read only: `/mnt/nvm/repos/open_speakers/frontend` (OS) and the Cropwright kit it came from
-(`/mnt/nvm/repos/OpenProcessor/.claude/worktrees/int-v080/frontend/src`). Copy the files in FE section 1, rename to
+Reference, read only: the open_speakers frontend (OS) and the Cropwright kit it came from
+(OpenProcessor frontend, `int-v080`). Copy the files in FE section 1, rename to
 OpenAudio, add no UI library. Read <https://svelte.dev/docs/kit/migrating-to-sveltekit-3>, the Vite 8 and Tailwind 4
 upgrade guides and the wavesurfer 8 changelog first.
 
@@ -415,7 +415,7 @@ Checks: `npm run check`, `npm run lint`, `npm test` (scan test included), `npm r
    and report "pending: GPU grant". Set `GPU_DEVICE_ID` to the granted card; `nvidia-smi` before and after.
 4. Models: `download-models.sh --verify`, then download only the missing ones (DPDFNet, CED, Parakeet copy or
    download, Whisper turbo); cards and index regenerated; the store stays `:ro` for every runtime container.
-5. Owner or coordinator sets `MODEL_STORE_DIR=/mnt/nas/ai/models/audio`, `GPU_DEVICE_ID` and fresh passwords in
+5. Owner or coordinator sets `MODEL_STORE_DIR` (the shared model store), `GPU_DEVICE_ID` and fresh passwords in
    `.env` through `setup-openaudio.sh` (the coordinator never reads `.env`). `docker compose up -d`; all healthy.
 6. Database: in the container, `pytest -m db` (fresh upgrade, round trip, `alembic check`, single head, query-plan
    tests including the `vchordrq` index with `enable_seqscan = off`). Legacy import: restore

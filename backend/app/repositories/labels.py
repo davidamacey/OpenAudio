@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
-from typing import Any
 from uuid import UUID
 
-from sqlalchemy import REAL, and_, cast, delete, func, or_, select, update
+from sqlalchemy import REAL, and_, cast, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db.enums import Layer, Source
@@ -180,13 +179,6 @@ def words_of(db: Session, annotation_ids: Sequence[int]) -> dict[int, list[Trans
 
 def delete_words(db: Session, annotation_id: int) -> None:
     db.execute(delete(TranscriptWord).where(TranscriptWord.annotation_id == annotation_id))
-
-
-def bulk_update(db: Session, ids: Sequence[int], values: dict[str, Any]) -> int:
-    result = db.execute(
-        update(Annotation).where(Annotation.id.in_(ids)).values(**values).returning(Annotation.id)
-    )
-    return len(result.all())
 
 
 def bulk_delete(db: Session, ids: Sequence[int]) -> int:

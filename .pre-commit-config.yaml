@@ -179,6 +179,20 @@ repos:
         pass_filenames: false
         files: ^frontend/
         stages: [pre-push]
+      - id: frontend-lint
+        name: eslint and prettier (frontend)
+        entry: npm --prefix frontend run lint
+        language: system
+        pass_filenames: false
+        files: ^frontend/
+      # The frontend's wire types are generated from the backend's contract; a stale copy fails here
+      # (and is rewritten, so the fix is to stage it).
+      - id: api-types-current
+        name: frontend types match openapi.json
+        entry: bash -c 'npm --prefix frontend run --silent gen:api && git diff --exit-code -- frontend/src/lib/api/types.ts'
+        language: system
+        pass_filenames: false
+        files: ^(backend/openapi\.json|frontend/src/lib/api/types\.ts|frontend/scripts/gen-api\.mjs)$
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.12.0.1

@@ -185,10 +185,6 @@ def upsert_features(db: Session, recording_id: int, run_id: int, values: dict[st
     )
 
 
-def speakers_of_run(db: Session, run_id: int) -> list[Speaker]:
-    return list(db.scalars(select(Speaker).where(Speaker.run_id == run_id)))
-
-
 def layer_rows(
     db: Session, recording_id: int, layers: Sequence[Layer]
 ) -> list[tuple[Layer, float, float, str | None, float | None, int | None, dict[str, Any]]]:
