@@ -1,7 +1,8 @@
-"""ffprobe and ffmpeg: probe any container, transcode to the canonical FLAC, measure loudness.
+"""ffprobe and ffmpeg: probe audio and video containers, transcode to the canonical FLAC, measure
+loudness.
 
 Debian's ffmpeg is in every image. Every call has a timeout and raises MediaError with ffmpeg's own
-message, which becomes the job's error text.
+message, which becomes the job's error text. Every file read is limited by `_input_limits`.
 """
 
 from __future__ import annotations
@@ -10,11 +11,25 @@ import json
 import re
 import subprocess
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 PROBE_TIMEOUT_S = 60
 # A 4 h file transcodes in a few minutes; the bound only stops a hung process.
 TRANSCODE_TIMEOUT_S = 3600
+
+# An upload is untrusted. FFmpeg's DASH and IMF demuxers and its SVG decoder (librsvg) hand XML to
+# libxml2, and playlists (HLS, DASH, concat) open other files. So a file is read only as one of these
+# containers, over only these protocols, and never by these decoders:
+# https://ffmpeg.org/ffmpeg-formats.html#Format-Options (format_whitelist)
+# https://ffmpeg.org/ffmpeg-protocols.html#Protocol-Options (protocol_whitelist)
+# https://ffmpeg.org/ffmpeg-codecs.html#Codec-Options (codec_whitelist)
+INPUT_DEMUXERS = (
+    *("wav", "w64", "aiff", "au", "caf", "flac", "mp3", "aac", "ac3", "eac3", "amr", "ape", "wv"),
+    *("ogg", "matroska", "mov", "mpeg", "mpegts", "avi", "asf", "flv"),  # matroska: webm; mov: mp4
+)
+INPUT_PROTOCOLS = ("file",)
+XML_DECODERS = ("librsvg",)
 
 
 class MediaError(RuntimeError):
@@ -43,13 +58,52 @@ def _last_line(stderr: str) -> str:
     return lines[-1] if lines else "unknown error"
 
 
+@lru_cache(maxsize=1)
+def _allowed_decoders() -> str:
+    """This ffmpeg's decoders without `XML_DECODERS`, comma separated. All the others, not only the
+    audio ones: ffprobe exits 1 when the decoder of any stream (video, cover art, subtitles) is not
+    allowed."""
+    args = ["ffmpeg", "-v", "error", "-hide_banner", "-decoders"]
+    try:
+        # Not `_run`: tests replace that to record the calls that read a file.
+        proc = subprocess.run(
+            args, capture_output=True, text=True, timeout=PROBE_TIMEOUT_S, check=False
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise MediaError(f"ffmpeg took longer than {PROBE_TIMEOUT_S} s") from exc
+    # A legend, a line of dashes, then one "flags name description" line per decoder.
+    table = proc.stdout.partition("------")[2]
+    names = [fields[1] for line in table.splitlines() if len(fields := line.split()) > 1]
+    if proc.returncode != 0 or not names:
+        raise MediaError("ffmpeg listed no decoders")
+    return ",".join(name for name in names if name not in XML_DECODERS)
+
+
+def _input_limits() -> list[str]:
+    """The options of ffprobe and ffmpeg that bound how the file after them is read."""
+    return [
+        "-protocol_whitelist",
+        ",".join(INPUT_PROTOCOLS),
+        "-format_whitelist",
+        ",".join(INPUT_DEMUXERS),
+        "-codec_whitelist",
+        _allowed_decoders(),
+    ]
+
+
+def _input(path: Path) -> list[str]:
+    """ffmpeg's arguments for reading `path`: audio only, within the limits."""
+    return ["-vn", "-sn", "-dn", *_input_limits(), "-i", str(path)]
+
+
 def probe(path: Path) -> Probe:
-    """Container, first audio stream and duration of any file ffmpeg can open."""
+    """Container, first audio stream and duration of an audio or video file."""
     proc = _run(
         [
             "ffprobe",
             "-v",
             "error",
+            *_input_limits(),
             "-print_format",
             "json",
             "-show_format",
@@ -79,7 +133,7 @@ def probe(path: Path) -> Probe:
 
 
 def to_flac(src: Path, dest: Path, *, limit_s: float) -> None:
-    """Decode the first audio stream (any container, video included) to FLAC at its own rate.
+    """Decode the first audio stream (of an audio or video file) to FLAC at its own rate.
 
     Writing stops one second past `limit_s` (ffmpeg's `-t`, https://ffmpeg.org/ffmpeg.html), so a
     file whose header understates or hides its length cannot fill the disk, and one longer than the
@@ -92,8 +146,7 @@ def to_flac(src: Path, dest: Path, *, limit_s: float) -> None:
             "-v",
             "error",
             "-y",
-            "-i",
-            str(src),
+            *_input(src),
             "-map",
             "0:a:0",
             "-vn",
@@ -120,7 +173,7 @@ def encode(src: Path, dest: Path, fmt: str, sample_rate: int | None = None) -> N
     }[fmt]
     rate = ["-ar", str(sample_rate)] if sample_rate else []
     proc = _run(
-        ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), *codec, *rate, str(dest)],
+        ["ffmpeg", "-nostdin", "-v", "error", "-y", *_input(src), *codec, *rate, str(dest)],
         TRANSCODE_TIMEOUT_S,
     )
     if proc.returncode != 0 or not dest.is_file():
@@ -152,8 +205,7 @@ def loudness(path: Path) -> Loudness:
             "-nostdin",
             "-hide_banner",
             "-nostats",
-            "-i",
-            str(path),
+            *_input(path),
             "-af",
             "ebur128=peak=true",
             "-f",
