@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal
 from uuid import UUID, uuid4
@@ -92,30 +93,21 @@ def update_recording(db: Session, recording_id: UUID, body: RecordingUpdate) -> 
 
 
 def delete_recording(db: Session, store: Storage, recording_id: UUID) -> None:
-    """Delete the recording, every derived version (database cascade) and all their files (M8)."""
+    """Delete the recording, every derived version and all their files (M8)."""
     rec = get_row(db, recording_id, for_update=True)
-    family = repo.tree(db, rec.id)
-    prefixes = [recording_prefix(r.public_id) for r in family]
-    outputs = [
-        o.storage_key
-        for group in jobs_repo.outputs_of(
-            db, jobs_repo.ids_for_recordings(db, [r.id for r in family])
-        ).values()
-        for o in group
-        if o.storage_key and o.storage_key.startswith("outputs/")
-    ]
-    db.delete(rec)
-    db.commit()
-    for prefix in prefixes:
-        store.delete_prefix(prefix)
-    for key in outputs:
-        store.delete_prefix(key)
+    _delete_families(db, store, repo.tree(db, rec.id))
 
 
 def delete_recordings(db: Session, store: Storage, recording_ids: list[UUID]) -> int:
     """`delete_recording` for a list, in one transaction. Unknown ids are passed over; returns how
     many of the named recordings were deleted."""
     family = repo.families(db, recording_ids)
+    _delete_families(db, store, family)
+    return len({r.public_id for r in family} & set(recording_ids))
+
+
+def _delete_families(db: Session, store: Storage, family: Sequence[Recording]) -> None:
+    """Delete the rows in one transaction, then their files: a failed commit leaves every file."""
     ids = [r.id for r in family]
     prefixes = [recording_prefix(r.public_id) for r in family]
     outputs = [
@@ -124,12 +116,10 @@ def delete_recordings(db: Session, store: Storage, recording_ids: list[UUID]) ->
         for o in group
         if o.storage_key and o.storage_key.startswith("outputs/")
     ]
-    deleted = len({r.public_id for r in family} & set(recording_ids))
     repo.delete_by_ids(db, ids)
     db.commit()
     for prefix in (*prefixes, *outputs):
         store.delete_prefix(prefix)
-    return deleted
 
 
 def audio_file(
