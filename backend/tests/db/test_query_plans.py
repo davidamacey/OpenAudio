@@ -88,6 +88,24 @@ def seeded(db: Session) -> dict[str, Any]:
             confidence=0.2,
             label="dog bark",
         )
+    # A library's mix, so that each query's own index is clearly the cheapest: on a handful of
+    # identical rows the planner picks between usable indexes by chance and the test flickers.
+    layers = list(Layer)
+    sources = list(Source)
+    db.add_all(
+        Annotation(
+            recording_id=r.id,
+            layer=layers[(i + j) % len(layers)],
+            source=sources[(i * 7 + j) % len(sources)],
+            start_s=float(j),
+            end_s=float(j) + 0.5,
+            label=f"label {j % 13}",
+            confidence=((i * 31 + j * 17) % 100) / 100,
+            attrs={},
+        )
+        for i, r in enumerate(recs)
+        for j in range(40)
+    )
     db.flush()
     db.execute(text("ANALYZE"))
     return {"recs": recs, "spk": spk}
