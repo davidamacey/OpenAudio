@@ -36,6 +36,7 @@ from app.storage.base import Storage
 
 log = logging.getLogger(__name__)
 CHECK_TIMEOUT_S = 2.0
+REQUIRED_QUEUES = frozenset({"cpu", "query"})
 BROKER_ERRORS = (OperationalError, RedisError, OSError, TimeoutError)
 
 
@@ -104,9 +105,12 @@ def _check_workers() -> Check:
     except BROKER_ERRORS as exc:
         return Check(status="fail", detail=f"workers: {type(exc).__name__}")
     queues = {q for w in found for q in w.queues}
-    missing = {"cpu", "gpu"} - queues
+    missing = REQUIRED_QUEUES - queues
     if missing:
         return Check(status="fail", detail=f"no worker for queue {', '.join(sorted(missing))}")
+    if "gpu" not in queues:
+        # A machine without a GPU is ready; what needs one stays unavailable.
+        return Check(status="ok", detail="degraded: no worker for queue gpu")
     return Check(status="ok")
 
 
