@@ -1,7 +1,8 @@
 import { expect, test, toneWav, unique, uniqueName } from './support';
 
-test('upload a file, watch it become ready and open it', async ({ page }) => {
+test('upload a file, watch it become ready and open it', async ({ page, library }) => {
   const name = uniqueName('upload');
+  library.named('recordings', name);
   await page.goto('/library');
   await page.getByRole('button', { name: 'Upload' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Add audio' });
@@ -21,8 +22,9 @@ test('upload a file, watch it become ready and open it', async ({ page }) => {
   await expect(page).toHaveURL(/\/library$/);
 });
 
-test('record from the microphone into the library', async ({ page, request }) => {
+test('record from the microphone into the library', async ({ page, request, library }) => {
   const name = uniqueName('microphone');
+  library.named('recordings', name);
   await page.goto('/library');
   await page.getByRole('button', { name: 'Record' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Record audio' });
@@ -36,5 +38,4 @@ test('record from the microphone into the library', async ({ page, request }) =>
   await expect(page.getByRole('link', { name: new RegExp(name) }).first()).toBeVisible();
   const list = await (await request.get(`/api/v1/recordings?q=${encodeURIComponent(name)}`)).json();
   expect(list.items).toHaveLength(1);
-  await request.delete(`/api/v1/recordings/${list.items[0].id}`);
 });

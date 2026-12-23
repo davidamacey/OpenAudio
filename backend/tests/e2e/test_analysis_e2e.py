@@ -71,11 +71,7 @@ def test_the_same_voice_in_a_second_recording_ranks_its_identity_first(
     first = api.upload(sample("diarization/english_speech.wav"))
     analyze(api, first["id"], ["diarization"])
     speaker = api.get(f"/api/v1/recordings/{first['id']}/speakers")[0]
-    api.post(
-        "/api/v1/identities",
-        expect=201,
-        json={"name": f"JFK e2e {first['id'][:8]}", "speaker_ids": [speaker["id"]]},
-    )
+    api.identity(f"JFK e2e {first['id'][:8]}", [speaker["id"]])
     other = tmp_path / "jfk-again.flac"
     subprocess.run(
         [

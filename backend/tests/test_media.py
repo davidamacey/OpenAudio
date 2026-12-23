@@ -59,7 +59,7 @@ def test_audio_containers_transcode_to_canonical_flac(tmp_path: Path, ext: str) 
     src = _tone(tmp_path, f"in.{ext}", *CASES[ext])
     meta = ffmpeg.probe(src)
     out = tmp_path / "canonical.flac"
-    ffmpeg.to_flac(src, out)
+    ffmpeg.to_flac(src, out, limit_s=60)
     sr, channels, frames = audio.info(out)
     assert channels == 1
     assert abs(frames / sr - DURATION) < 0.1
@@ -70,7 +70,7 @@ def test_audio_containers_transcode_to_canonical_flac(tmp_path: Path, ext: str) 
 def test_video_files_give_their_audio_track(tmp_path: Path, ext: str) -> None:
     src = _tone(tmp_path, f"in.{ext}", *VIDEO_CASES[ext], video=True)
     out = tmp_path / "canonical.flac"
-    ffmpeg.to_flac(src, out)
+    ffmpeg.to_flac(src, out, limit_s=60)
     _, _, frames = audio.info(out)
     assert frames > 0
 

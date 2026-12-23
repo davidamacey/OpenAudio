@@ -99,7 +99,7 @@ def test_search_by_description_and_by_example(api: Api, tmp_path: Path) -> None:
     horn_at = cat_at + cat.size / SR + 5
     # Its own collection: whatever else the library holds must not outrank these.
     name = f"e2e search {time.time_ns()}"
-    collection = api.post("/api/v1/collections", expect=201, json={"name": name})["id"]
+    collection = api.collection(name)
     rec = api.upload(write(tmp_path / "scene.wav", mixed), collection_id=collection)
     other_cat = api.upload(
         padded(sample("yamnet/cat_meow.wav"), 3.0, 3.0, tmp_path / "cat.wav"),

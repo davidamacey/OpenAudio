@@ -101,11 +101,9 @@ def test_audio_speaker_and_collection_exports(api: Api) -> None:
             "clips.csv" in zf.namelist()
             and len({n.split("/")[0] for n in zf.namelist() if "/" in n}) == 2
         )
-    coll = api.post("/api/v1/collections", expect=201, json={"name": f"e2e {rec['id'][:8]}"})
-    api.post(f"/api/v1/collections/{coll['id']}/recordings", expect=200, json={"ids": [rec["id"]]})
-    job = api.run(
-        "/api/v1/exports", {"collection_id": coll["id"], "kind": "collection", "format": "zip"}
-    )
+    coll = api.collection(f"e2e {rec['id'][:8]}")
+    api.post(f"/api/v1/collections/{coll}/recordings", expect=200, json={"ids": [rec["id"]]})
+    job = api.run("/api/v1/exports", {"collection_id": coll, "kind": "collection", "format": "zip"})
     with zipfile.ZipFile(io.BytesIO(api.http.get(job["outputs"][0]["download_url"]).content)) as zf:
         names = set(zf.namelist())
     assert names == {f"{rec['id']}.flac", f"{rec['id']}.json", "collection.json"}
@@ -130,16 +128,14 @@ def test_cluster_proposes_identities_and_align_recovers_an_offset(api: Api, tmp_
     a = api.upload(sample("diarization/english_speech.wav"))
     shifted = padded(sample("diarization/english_speech.wav"), 1.5, 0.0, tmp_path / "late.wav")
     b = api.upload(shifted)
-    coll = api.post("/api/v1/collections", expect=201, json={"name": f"align {a['id'][:8]}"})
-    api.post(
-        f"/api/v1/collections/{coll['id']}/recordings", expect=200, json={"ids": [a["id"], b["id"]]}
-    )
+    coll = api.collection(f"align {a['id'][:8]}")
+    api.post(f"/api/v1/collections/{coll}/recordings", expect=200, json={"ids": [a["id"], b["id"]]})
     for rid in (a["id"], b["id"]):
         api.run(f"/api/v1/recordings/{rid}/analyze", {"steps": ["diarization"]})
-    cluster = api.run(f"/api/v1/collections/{coll['id']}/cluster", {"threshold": 0.6})
+    cluster = api.run(f"/api/v1/collections/{coll}/cluster", {"threshold": 0.6})
     assert cluster["result"]["clusters"] >= 1
     aligned = api.run(
-        f"/api/v1/collections/{coll['id']}/align",
+        f"/api/v1/collections/{coll}/align",
         {"method": "correlation", "reference_id": a["id"]},
     )
     # 1.5 s of extra lead-in means this track starts 1.5 s before the reference on the shared timeline.
@@ -168,13 +164,11 @@ def test_tool_api_with_token_off_and_on(api: Api) -> None:
         status = httpx.get(f"{BASE}/v1/jobs/{job_id}", headers=headers).json()
     assert status["status"] == "succeeded" and "Transcribed" in status["summary"]
     assert status["recording"]["url"].endswith(f"/r/{rec['id']}")
-    with open(sample("yamnet/cat_meow.wav"), "rb") as fh:
-        upload = httpx.post(
-            f"{BASE}/v1/jobs",
-            files={"file": ("cat.wav", fh)},
-            data={"operation": "clean", "params": "{}", "wait_s": "0"},
-            headers=headers,
-        )
-    assert upload.status_code == 202 and upload.json()["poll"].startswith("/v1/jobs/")
+    upload = api.tool_upload(
+        sample("yamnet/cat_meow.wav"),
+        {"operation": "clean", "params": "{}", "wait_s": "0"},
+        headers,
+    )
+    assert upload["poll"].startswith("/v1/jobs/")
     feed = httpx.get(f"{BASE}/v1/status", headers=headers).json()
     assert all(m["kind"] == "audio-processing" for m in feed["models"])

@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from typing import Any, BinaryIO, Literal, cast
 from uuid import UUID
 
-import anyio
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
@@ -55,6 +54,7 @@ from app.schemas.tool import (
 from app.schemas.understanding import AskParams, FindClipParams
 from app.services import ask as ask_service
 from app.services import ingest
+from app.services.polling import poll_until
 from app.services.work import build_analyze_chain
 from app.sound.fetch import FetchError, check_url
 from app.storage.base import Storage
@@ -505,18 +505,15 @@ def status(db: Session, settings: Settings, job_id: UUID) -> ToolJob:
 
 async def wait_for(db: Session, settings: Settings, job_id: UUID, wait_s: float) -> ToolJob | None:
     """Poll the job without blocking the event loop; the finished body, or None at the deadline."""
-    deadline = time.monotonic() + min(wait_s, settings.tool_max_wait_s)
 
-    def poll() -> ToolJob:
+    def poll() -> ToolJob | None:
         db.rollback()  # end the snapshot so this read sees the workers' commits
-        return status(db, settings, job_id)
+        current = status(db, settings, job_id)
+        return current if current.status in ("succeeded", "failed", "cancelled") else None
 
-    while time.monotonic() < deadline:
-        await anyio.sleep(POLL_S)
-        current = await anyio.to_thread.run_sync(poll)
-        if current.status in ("succeeded", "failed", "cancelled"):
-            return current
-    return None
+    return await poll_until(
+        poll, timeout_s=min(wait_s, settings.tool_max_wait_s), interval_s=POLL_S
+    )
 
 
 def status_feed(settings: Settings) -> StatusFeed:

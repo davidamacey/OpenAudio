@@ -1,11 +1,11 @@
-import { expect, succeeded, test, toneWav, upload, remove } from './support';
+import { expect, succeeded, test, toneWav } from './support';
 
 test('library selection: batch clean, batch analyze, export and delete', async ({
   page,
-  request,
+  library,
 }) => {
-  const a = await upload(request, toneWav(6), 'batch');
-  const b = await upload(request, toneWav(7), 'batch');
+  const a = await library.upload(toneWav(6), 'batch');
+  const b = await library.upload(toneWav(7), 'batch');
   await page.goto('/library');
   await page.getByLabel('Search recordings').fill('e2e batch');
   await page.getByRole('checkbox', { name: `Select ${a.name}` }).check();
@@ -36,5 +36,4 @@ test('library selection: batch clean, batch analyze, export and delete', async (
   const confirm = page.getByRole('dialog', { name: 'Delete 2 recordings?' });
   await confirm.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByRole('checkbox', { name: `Select ${a.name}` })).toHaveCount(0);
-  await remove(request, a.id, b.id);
 });

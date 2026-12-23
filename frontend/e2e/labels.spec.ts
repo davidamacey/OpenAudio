@@ -3,6 +3,7 @@ import { expect, labels, openRecording, test } from './support';
 test('label by keyboard: add, edit, split, merge, bulk relabel, delete and undo', async ({
   page,
   request,
+  library,
   tone,
 }) => {
   await openRecording(page, tone);
@@ -49,6 +50,7 @@ test('label by keyboard: add, edit, split, merge, bulk relabel, delete and undo'
 
   // A class with a key, then a bulk relabel.
   const className = `e2e ${Date.now()}`;
+  library.named('label-classes', className);
   await panel.getByRole('button', { name: 'Classes' }).click();
   const dialog = page.getByRole('dialog', { name: 'Label classes' });
   await dialog.getByLabel('New class name').fill(className);
@@ -81,10 +83,6 @@ test('label by keyboard: add, edit, split, merge, bulk relabel, delete and undo'
   await page.keyboard.press('?');
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
   await page.keyboard.press('Escape');
-
-  const classes = await (await request.get('/api/v1/label-classes')).json();
-  const made = classes.find((c: { name: string }) => c.name === className);
-  await request.delete(`/api/v1/label-classes/${made.id}`);
 });
 
 test('import a label file', async ({ page, tone }) => {

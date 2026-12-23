@@ -9,6 +9,7 @@ Derived recordings (cleaned, stems, excerpts) are not indexed: they would match 
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from app.analysis import matches
@@ -84,18 +85,31 @@ def run_fingerprint(ctx: JobContext) -> None:
     ctx.result = {"matches": len(found), "duplicates": dupes}
 
 
+def uploaded_clip(ctx: JobContext, key: str) -> tuple[Path, float]:
+    """The uploaded clip decoded to FLAC in scratch, and its length. Olaf gets this copy: its own
+    decoder has no length cap, and a header can understate what a file holds."""
+    too_long = f"a clip is at most {MAX_CLIP_S:.0f} s"
+    source = ctx.store.local_path(key)
+    flac = ctx.scratch / "clip.flac"
+    try:
+        stated = ffmpeg.probe(source).duration_s
+        if stated is None or stated > MAX_CLIP_S + 0.5:
+            raise JobFailed(too_long)
+        ffmpeg.to_flac(source, flac, limit_s=MAX_CLIP_S)
+    except ffmpeg.MediaError as exc:
+        raise JobFailed(str(exc)) from exc
+    sr, _channels, frames = media_audio.info(flac)
+    if frames / sr > MAX_CLIP_S + 0.5:
+        raise JobFailed(too_long)
+    return flac, frames / sr
+
+
 def run_find_clip(ctx: JobContext) -> None:
     params = FindClipParams.model_validate(ctx.params)
     exclude: set[str] = set()
     try:
         if params.upload_key is not None:
-            clip = ctx.store.local_path(params.upload_key)
-            try:
-                duration = ffmpeg.probe(clip).duration_s
-            except ffmpeg.MediaError as exc:
-                raise JobFailed(str(exc)) from exc
-            if duration is None or duration > MAX_CLIP_S + 0.5:
-                raise JobFailed(f"a clip is at most {MAX_CLIP_S:.0f} s")
+            clip, duration = uploaded_clip(ctx, params.upload_key)
             source = "the uploaded clip"
         else:
             rec = ctx.require_recording()
