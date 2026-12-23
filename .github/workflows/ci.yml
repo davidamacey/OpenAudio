@@ -106,7 +106,7 @@ jobs:
       - name: Types match the API contract
         run: npm run gen:api && git diff --exit-code -- src/lib/api/types.ts
       - run: npm test
-      - run: npm run build
+      # The images job builds the bundle (frontend/Dockerfile.prod), so it is not built here too.
       - run: npm audit --audit-level=high
 
   compose:

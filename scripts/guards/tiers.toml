@@ -3,44 +3,51 @@
 
 [tier.unit]
 description = "Pure backend tests: no database, Redis, Docker or GPU (lane checks and CI)"
-runs = "cd backend && ../.venv/bin/pytest -m 'not (db or gpu or e2e)'"
+runs = ".venv/bin/pytest -m 'not (db or gpu or e2e)' backend/tests tests/scripts integrations/openwebui/tests"
 needs = []
 paths = ["backend/tests/*.py"]
 markers = []
 
 [tier.db]
 description = "Schema, migrations, repositories and query plans against PostgreSQL 18 + VectorChord"
-runs = "docker compose exec backend pytest -m db --timeout=300"
+runs = "COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml docker compose run --rm --no-deps backend pytest -m db --timeout=300"
 needs = ["postgres (openaudio_test database)"]
 paths = ["backend/tests/db/**"]
 markers = ["db"]
 
 [tier.gpu]
 description = "Model runners on real weights: diarization, events, emotion, transcription, separation"
-runs = "docker compose exec celery-gpu-worker pytest -m gpu --timeout=900"
+runs = "COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml docker compose run --rm --no-deps celery-gpu-worker pytest -m gpu --timeout=900"
 needs = ["gpu worker image", "model store at /models", "a GPU granted over relay"]
 paths = ["backend/tests/gpu/**"]
 markers = ["gpu"]
 
 [tier.e2e]
 description = "Acceptance rows of plan section 6 through the running stack"
-runs = "docker compose exec backend pytest -m e2e --timeout=900"
+runs = "COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml docker compose run --rm --no-deps -e OPENAUDIO_E2E_URL=http://backend:8080 backend pytest -m e2e --timeout=900"
 needs = ["the full compose stack", "samples/ from scripts/download-samples.py"]
 paths = ["backend/tests/e2e/**"]
 markers = ["e2e"]
 
 [tier.scripts]
 description = "Model and sample downloaders (scripts/*.py); no network, Docker or GPU."
-runs = "pytest tests/scripts"
+runs = ".venv/bin/pytest -m 'not (db or gpu or e2e)' backend/tests tests/scripts integrations/openwebui/tests"
 needs = []
 paths = ["tests/scripts/**"]
 markers = []
 
 [tier.openwebui]
 description = "The Open WebUI tool against a fake OpenAudio server; no Open WebUI install."
-runs = "pytest integrations/openwebui/tests"
+runs = ".venv/bin/pytest -m 'not (db or gpu or e2e)' backend/tests tests/scripts integrations/openwebui/tests"
 needs = []
 paths = ["integrations/openwebui/tests/**"]
+markers = []
+
+[tier.shell]
+description = "Setup, management and release scripts, against stubbed docker, curl and nvidia-smi."
+runs = "for t in tests/shell/test_*.sh; do timeout 300 \"$t\"; done"
+needs = []
+paths = ["tests/shell/**"]
 markers = []
 
 [tier.frontend-unit]
