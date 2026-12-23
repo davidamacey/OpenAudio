@@ -5,6 +5,7 @@ name: ci
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -23,8 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # Both run from the wrong folder in .pre-commit-config.yaml; the python and frontend jobs run them.
-      SKIP: mypy,ts-typecheck
+      # Run once each in the python and frontend jobs; the frontend ones need that job's npm ci.
+      SKIP: mypy,ts-typecheck,frontend-lint,api-types-current
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,6 +103,8 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run lint
+      - name: Types match the API contract
+        run: npm run gen:api && git diff --exit-code -- src/lib/api/types.ts
       - run: npm test
       - run: npm run build
       - run: npm audit --audit-level=high
