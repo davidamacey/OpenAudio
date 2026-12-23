@@ -25,12 +25,15 @@ x-env: &env
   MAX_AUDIO_SECONDS: ${MAX_AUDIO_SECONDS:-14400}
   TOOL_MAX_WAIT_S: ${TOOL_MAX_WAIT_S:-120}
   JOB_MAX_DELIVERIES: ${JOB_MAX_DELIVERIES:-2}
+  # The host card, as the status feed reports it; inside the container it is always device 0.
+  GPU_DEVICE_ID: ${GPU_DEVICE_ID:-0}
   GPU_MEMORY_LIMIT_GB: ${GPU_MEMORY_LIMIT_GB:-}
   MODEL_IDLE_TIMEOUT: ${MODEL_IDLE_TIMEOUT:-300}
   # No value: passed only when set, so the application's own default applies otherwise.
   TRANSCRIPTION_PROVIDER:
   OPENTRANSCRIBE_URL:
   OPENTRANSCRIBE_API_TOKEN:
+  OPENTRANSCRIBE_TIMEOUT_S:
   TEXT_LLM_URL:
   TEXT_LLM_MODEL:
   TEXT_LLM_API_KEY:
