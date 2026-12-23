@@ -4,7 +4,6 @@ runs (BE M6); every task has its own temporary directory (BE M5)."""
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import tempfile
 import time
@@ -18,6 +17,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.hashing import sha256_file
 from app.db.enums import (
     TERMINAL_STATUSES,
     Derivation,
@@ -203,14 +203,6 @@ class JobContext:
             )
             db.flush()
             return RecordingRef.of(child)
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 Handler = Callable[[JobContext], None]

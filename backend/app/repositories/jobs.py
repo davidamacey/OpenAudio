@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import and_, insert, literal, or_, select, update
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.db.enums import JobKind, JobStatus, RecordingStatus
@@ -233,7 +234,7 @@ def latest_results(
         select(Job.collection_id, Job.result)
         .where(Job.collection_id.in_(collection_ids), Job.kind == kind, Job.status == status)
         .order_by(Job.collection_id, Job.created_at.desc())
-        .distinct(Job.collection_id)
+        .ext(distinct_on(Job.collection_id))
     )
     return {int(cid): dict(result) for cid, result in rows if cid is not None}
 
