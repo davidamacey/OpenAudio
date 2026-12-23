@@ -193,8 +193,9 @@ def stale_ids(
     """ix_jobs_status_created_at: sent jobs never picked up (a job not yet sent has no celery_id,
     so a batch's waiting jobs are never here), and running jobs past the time limit (their worker
     died without a redelivery; `untimed` kinds, the parents, run as long as their children). No
-    lock: the reaper locks each one after its parents."""
-    return list(
+    lock: the reaper locks each one after its parents. Sorted here, not in SQL: ORDER BY id with a
+    LIMIT makes the planner walk the primary key through every job instead of using the index."""
+    return sorted(
         db.scalars(
             select(Job.id)
             .where(
@@ -211,7 +212,6 @@ def stale_ids(
                     ),
                 )
             )
-            .order_by(Job.id)
             .limit(limit)
         )
     )
