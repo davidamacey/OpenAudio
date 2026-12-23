@@ -4,7 +4,7 @@ sidebar_position: 1
 
 # Models
 
-This page is generated from `models/manifest.yaml` by `docs-site/scripts/gen-reference.mjs`. Do not edit it by hand.
+This page is generated from `models/manifest.yaml` by `scripts/docs_reference.py`. Do not edit it by hand.
 
 The default download is 36.0 GB. See [Download the models](../installation/download-models.md).
 
@@ -25,7 +25,7 @@ commercially.
 | [sam-audio-base](https://github.com/davidamacey/OpenAudio/blob/main/models/cards/sam-audio-base.md) | separation | Extract by description (finer) | 7.7 GB | SAM License | yes | GPU |
 | [t5-base](https://github.com/davidamacey/OpenAudio/blob/main/models/cards/t5-base.md) | separation | Text encoder of SAM Audio | 894 MB | Apache-2.0 | no | GPU |
 | [speechbrain-lid-voxlingua107](https://github.com/davidamacey/OpenAudio/blob/main/models/cards/speechbrain-lid-voxlingua107.md) | language | Language of each turn | 85 MB | Apache-2.0 | no | GPU |
-| [clap2-large](https://github.com/davidamacey/OpenAudio/blob/main/models/cards/clap2-large.md) | audio_embedding | Search by description | 1.4 GB | Apache-2.0 | no | GPU; query text on CPU |
+| [clap2-large](https://github.com/davidamacey/OpenAudio/blob/main/models/cards/clap2-large.md) | audio_embedding | Search by description (query text runs on the CPU) | 1.4 GB | Apache-2.0 | no | GPU |
 | [audiobox-aesthetics](https://github.com/davidamacey/OpenAudio/blob/main/models/cards/audiobox-aesthetics.md) | quality | Quality scores | 415 MB | CC-BY-4.0 | no | GPU |
 | [df-arena-1b](https://github.com/davidamacey/OpenAudio/blob/main/models/cards/df-arena-1b.md) | antispoof | Synthetic voice hint | 4.6 GB | Non-commercial (LICENSE.txt in the repository) | no | GPU |
 | [wav2vec2-xls-r-1b-config](https://github.com/davidamacey/OpenAudio/blob/main/models/cards/wav2vec2-xls-r-1b-config.md) | antispoof | Configuration for DF Arena | under 1 MB | Apache-2.0 | no | data file |

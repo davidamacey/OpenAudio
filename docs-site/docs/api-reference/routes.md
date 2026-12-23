@@ -4,7 +4,7 @@ sidebar_position: 2
 
 # Route table
 
-This page is generated from `backend/openapi.json` by `docs-site/scripts/gen-reference.mjs`. Do not edit it by hand.
+This page is generated from `backend/openapi.json` by `scripts/docs_reference.py`. Do not edit it by hand.
 
 Every route of API version 0.2.0. Request and response fields are in the interactive
 reference of a running instance at `http://localhost:5474/docs`. See the [overview](./overview.md) for

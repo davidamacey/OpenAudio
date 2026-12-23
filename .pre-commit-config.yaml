@@ -193,6 +193,14 @@ repos:
         language: system
         pass_filenames: false
         files: ^(backend/openapi\.json|frontend/src/lib/api/types\.ts|frontend/scripts/gen-api\.mjs)$
+      # The docs site's route and model tables are generated from the contract and the model manifest; a
+      # stale copy fails here (and is rewritten, so the fix is to stage it). Needs the project venv.
+      - id: docs-reference-current
+        name: docs reference pages match openapi.json and the model manifest
+        entry: bash -c '.venv/bin/python -B scripts/docs_reference.py && git diff --exit-code -- docs-site/docs/api-reference/routes.md docs-site/docs/models/overview.md'
+        language: system
+        pass_filenames: false
+        files: ^(backend/openapi\.json|models/manifest\.yaml|scripts/(docs_reference|model_store)\.py|docs-site/docs/(api-reference/routes|models/overview)\.md)$
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.12.0.1
