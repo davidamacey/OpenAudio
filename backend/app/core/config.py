@@ -80,6 +80,8 @@ class Settings(BaseSettings):
     max_audio_seconds: int = 14400
     tool_max_wait_s: int = 120
     job_max_deliveries: int = 2
+    # A batch keeps at most this many of its jobs or chains queued or running at once.
+    batch_wave_size: int = Field(default=8, ge=1, le=500)
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod

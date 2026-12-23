@@ -17,14 +17,13 @@ from app.repositories import recordings as rec_repo
 from app.repositories.paging import decode_cursor, encode_cursor, split_page
 from app.schemas.common import Page
 from app.schemas.jobs import Job as JobOut
-from app.schemas.recordings import BatchRequest
 from app.services import views
 
 RETRYABLE = frozenset({JobStatus.failed, JobStatus.cancelled, JobStatus.skipped})
 
 
-def get_row(db: Session, job_id: UUID, *, for_update: bool = False) -> Job:
-    job = repo.by_public_id(db, job_id, for_update=for_update)
+def get_row(db: Session, job_id: UUID) -> Job:
+    job = repo.by_public_id(db, job_id)
     if job is None:
         raise NotFound("job not found")
     return job
@@ -66,7 +65,10 @@ def get_job(db: Session, job_id: UUID) -> JobOut:
 
 
 def cancel_job(db: Session, job_id: UUID) -> JobOut:
-    job = get_row(db, job_id, for_update=True)
+    """Lock the job's parents, then the job (one lock order with the workers), then cancel."""
+    job = flow.lock_lineage(db, get_row(db, job_id).id)
+    if job is None:
+        raise NotFound("job not found")
     flow.cancel(db, job)
     db.commit()
     return views.job(db, job)
@@ -83,16 +85,14 @@ def retry_job(db: Session, job_id: UUID) -> JobOut:
         from app.services import work
 
         batch_params = BatchParams.model_validate(old.params)
-        kids = repo.children(db, old.id)
-        rec_ids = [k.recording_id for k in kids if k.recording_id]
-        publics = [r.public_id for r in rec_repo.by_ids(db, rec_ids)]
-        return work.batch(
-            db,
-            BatchRequest(
-                recording_ids=publics, operation=batch_params.operation, params=batch_params.params
-            ),
-            via=RequestedVia.retry,
-        )
+        if batch_params.recordings == "listed" and not batch_params.recording_ids:
+            # A batch queued before batches stored their recordings: take its children's.
+            kids = repo.children(db, old.id)
+            rows = rec_repo.by_ids(db, [k.recording_id for k in kids if k.recording_id])
+            batch_params.recording_ids = [r.public_id for r in rows]
+        parent = work.queue_batch(db, batch_params, via=RequestedVia.retry)
+        db.commit()
+        return views.job(db, parent)
     if old.kind == JobKind.analyze:
         from app.services.work import build_analyze_chain
 

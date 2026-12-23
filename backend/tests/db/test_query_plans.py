@@ -168,5 +168,10 @@ def test_stale_job_reaper_uses_the_status_index(db: Session) -> None:
     )
     db.flush()
     now = datetime.now(UTC)
-    plan = plan_of(db, lambda: jobs_repo.stale(db, queued_before=now, running_before=now))
+    plan = plan_of(
+        db,
+        lambda: jobs_repo.stale_ids(
+            db, queued_before=now, running_before=now, untimed=[JobKind.batch], limit=10
+        ),
+    )
     assert "ix_jobs_status_created_at" in plan

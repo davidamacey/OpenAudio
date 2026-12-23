@@ -15,7 +15,7 @@ from celery.signals import worker_ready
 
 from app.core.celery import EMBED_TEXT_TASK, TASK_TIME_LIMIT_S, celery_app, task_name
 from app.core.config import get_settings
-from app.db.enums import JobKind
+from app.db.enums import TERMINAL_STATUSES, JobKind, JobStatus
 from app.db.session import session_scope
 from app.jobs import flow
 from app.jobs.params import PARENT_KINDS
@@ -52,6 +52,8 @@ HANDLERS: dict[JobKind, str] = {
 }
 RUNNABLE = frozenset(JobKind) - PARENT_KINDS
 assert set(HANDLERS) == RUNNABLE, "every runnable job kind needs a handler"
+
+log = logging.getLogger(__name__)
 
 # A job enqueued this long ago and still queued was lost (broker down, no worker for its queue).
 QUEUED_GRACE = timedelta(hours=12)
@@ -92,7 +94,24 @@ def preload_query_model(**_: object) -> None:
     try:
         embed("warm up")
     except MissingModel as exc:
-        logging.getLogger(__name__).warning("search is unavailable: %s", exc)
+        log.warning("search is unavailable: %s", exc)
+
+
+@celery_app.task(name=flow.FAN_OUT_TASK, acks_late=True, reject_on_worker_lost=True)
+def fan_out_batch(job_id: int) -> None:
+    """Create a batch's children and start its first wave (`work.expand_batch`). A failure ends
+    the batch with its message instead of leaving it queued for the reaper."""
+    from app.services.work import expand_batch
+
+    try:
+        with session_scope() as db:
+            expand_batch(db, job_id)
+    except Exception as exc:  # any failure must end the batch, with its message
+        log.exception("batch job %s could not start", job_id)
+        with session_scope() as db:
+            job = flow.lock_lineage(db, job_id)
+            if job is not None and job.status not in TERMINAL_STATUSES:
+                flow.finish(db, job, JobStatus.failed, error=f"{type(exc).__name__}: {exc}")
 
 
 @celery_app.task(name="openaudio.reap_stale_jobs")

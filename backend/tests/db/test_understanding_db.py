@@ -22,7 +22,7 @@ from app.repositories import quality as quality_repo
 from app.repositories import questions as questions_repo
 from app.repositories import search as search_repo
 from app.schemas.understanding import AskRequest, SimilarRequest
-from app.services import ask, matches, quality, search, views
+from app.services import ask, matches, quality, search, views, work
 from app.workers.handlers.editing import _queue_quality
 from tests.db import factories
 from tests.db.test_query_plans import plan_of
@@ -203,10 +203,14 @@ def test_backfill_queues_one_batch_with_a_chain_per_recording(db: Session, sent:
     job_id, count = queue(db, ["fingerprint", "quality"], originals_only=True)
     db.commit()
     assert count >= 3
+    assert [name for name, *_ in sent] == ["openaudio.fan_out_batch"]
     batch = db.scalars(select(Job).where(Job.public_id == uuid.UUID(job_id))).one()
+    work.expand_batch(db, batch.id)
+    db.commit()
     chains = db.scalars(select(Job).where(Job.parent_job_id == batch.id)).all()
     assert len(chains) == count and all(c.kind == JobKind.analyze for c in chains)
-    assert {name for name, *_ in sent} == {"openaudio.vad"}
+    assert {name for name, *_ in sent[1:]} == {"openaudio.vad"}
+    assert len(sent) - 1 == min(count, get_settings().batch_wave_size)
 
 
 @pytest.fixture
