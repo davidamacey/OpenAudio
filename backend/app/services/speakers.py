@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -52,6 +52,13 @@ def refresh_centroid(db: Session, identity: Identity) -> None:
     identity.centroid = centroid(repo.embeddings_of_identity(db, identity.id))
 
 
+def refresh_centroids(db: Session, identity_ids: Iterable[int | None]) -> None:
+    """For every identity that gained or lost speakers; `None` (no identity) is skipped."""
+    ids = sorted({i for i in identity_ids if i is not None})
+    for identity in repo.identities_by_ids(db, ids).values():
+        refresh_centroid(db, identity)
+
+
 def list_speakers(db: Session, recording_id: UUID) -> list[SpeakerOut]:
     rec = get_recording_row(db, recording_id)
     return to_wire(db, repo.of_recording(db, rec.id))
@@ -72,11 +79,7 @@ def update_speaker(db: Session, speaker_id: UUID, body: SpeakerUpdate) -> Speake
                 raise NotFound("identity not found")
             spk.identity_id = ident.id
         db.flush()
-        for iid in {old, spk.identity_id} - {None}:
-            assert iid is not None
-            ident_row = db.get(Identity, iid)
-            if ident_row is not None:
-                refresh_centroid(db, ident_row)
+        refresh_centroids(db, [old, spk.identity_id])
     db.commit()
     return to_wire(db, [spk])[0]
 
@@ -98,15 +101,13 @@ def merge_speakers(db: Session, body: SpeakerMerge) -> SpeakerOut:
         [list(map(float, s.embedding)) for s in with_vectors if s.embedding is not None],
         [s.speech_s for s in with_vectors],
     )
+    identity_ids = [s.identity_id for s in group]
     repo.reassign_annotations(db, [s.id for s in sources], target.id)
     for s in sources:
         db.delete(s)
     db.flush()
     target.speech_s, target.segment_count = repo.turn_stats(db, target.id)
-    if target.identity_id is not None:
-        ident = db.get(Identity, target.identity_id)
-        if ident is not None:
-            refresh_centroid(db, ident)
+    refresh_centroids(db, identity_ids)
     db.commit()
     return to_wire(db, [target])[0]
 

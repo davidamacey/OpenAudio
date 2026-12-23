@@ -66,10 +66,11 @@ def create_identity(db: Session, body: IdentityCreate) -> Identity:
         speakers = repo.by_public_ids(db, list(dict.fromkeys(body.speaker_ids)))
         if len(speakers) != len(set(body.speaker_ids)):
             raise NotFound("some speakers were not found")
+        old = [s.identity_id for s in speakers]
         for s in speakers:
             s.identity_id = ident.id
         db.flush()
-        speakers_service.refresh_centroid(db, ident)
+        speakers_service.refresh_centroids(db, [*old, ident.id])
     db.commit()
     return _wire(db, [ident])[0]
 
