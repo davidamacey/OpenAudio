@@ -295,7 +295,7 @@ def _split_words(db: Session, first: Annotation, second: Annotation, at_s: float
     words = repo.words_of(db, [first.id]).get(first.id, [])
     left = [w for w in words if (w.start_s + w.end_s) / 2 < at_s]
     right = [w for w in words if (w.start_s + w.end_s) / 2 >= at_s]
-    repo.delete_words(db, first.id)
+    repo.delete_words(db, [first.id])
     _write_words(db, first.id, left)
     _write_words(db, second.id, right)
     first.label = " ".join(w.word for w in left) or first.label
@@ -340,8 +340,7 @@ def merge_annotations(db: Session, ids: list[UUID]) -> wire.Annotation:
             )
             for w in sorted(merged, key=lambda w: w.start_s)
         ]
-        for r in rows:
-            repo.delete_words(db, r.id)
+        repo.delete_words(db, [r.id for r in rows])
         _write_words(db, keep.id, detached)
         keep.label = " ".join(r.label or "" for r in rows).strip()
     keep.start_s = min(r.start_s for r in rows)

@@ -165,8 +165,9 @@ def words_of(db: Session, annotation_ids: Sequence[int]) -> dict[int, list[Trans
     return out
 
 
-def delete_words(db: Session, annotation_id: int) -> None:
-    db.execute(delete(TranscriptWord).where(TranscriptWord.annotation_id == annotation_id))
+def delete_words(db: Session, annotation_ids: Sequence[int]) -> None:
+    """uq_transcript_words_annotation_id."""
+    db.execute(delete(TranscriptWord).where(TranscriptWord.annotation_id.in_(annotation_ids)))
 
 
 def bulk_delete(db: Session, ids: Sequence[int]) -> int:
