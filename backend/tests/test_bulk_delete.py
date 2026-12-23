@@ -296,7 +296,8 @@ def test_the_request_queues_the_delete_and_deletes_nothing(
     [(name, options)] = sent
     assert name == "openaudio.delete_recordings" and options["queue"] == "cpu"
     assert options["task_id"] == body["delete_id"] and options["kwargs"] == {"recording_ids": ids}
-    assert options["expires"] > 0 and options["ignore_result"] is False
+    # No expiry: a delete the page stopped waiting for still happens, as the page then says.
+    assert options["expires"] is None and options["ignore_result"] is False
 
 
 def test_a_delete_that_cannot_be_queued_is_503(

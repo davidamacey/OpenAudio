@@ -77,14 +77,34 @@ describe('bulk delete of recordings', () => {
     await expect(deleteRecordings(['a'], 500)).rejects.toThrow('the delete failed');
   });
 
-  it('gives up on a delete that stays pending', async () => {
+  it('stops waiting on a delete that stays pending and says it will still happen', async () => {
+    // The server keeps a queued delete until a worker runs it (no expiry), so the page must not
+    // say it did not happen: it is still queued or running and finishes without the page.
     const sent = serve(() => pending);
-    const result = expect(deleteRecordings(['a'], 500)).rejects.toThrow('did not finish');
+    const result = expect(deleteRecordings(['a'], 500)).rejects.toThrow(
+      'still queued or running and will finish'
+    );
     await vi.advanceTimersByTimeAsync(11 * 60_000);
     await result;
     const asked = sent.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sent.length).toBe(asked);
+  });
+
+  it('queues every run before it waits, so a wait that runs out leaves nothing unsent', async () => {
+    let n = 0;
+    const sent = serve((r) =>
+      r.method === 'post' ? { ...pending, delete_id: `d${++n}` } : pending
+    );
+    const result = expect(deleteRecordings(['a', 'b', 'c'], 1)).rejects.toThrow('will finish');
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+    await result;
+    expect(sent.filter((r) => r.method === 'post').map((r) => r.data)).toEqual([
+      { ids: ['a'] },
+      { ids: ['b'] },
+      { ids: ['c'] },
+    ]);
+    expect(sent.findIndex((r) => r.method === 'get')).toBe(3);
   });
 
   it('stops asking when the caller leaves', async () => {

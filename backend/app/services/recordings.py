@@ -33,7 +33,10 @@ from app.services.served import ServedFile
 from app.storage.base import Storage, recording_prefix
 
 ORIGINAL_MEDIA_TYPE = "application/octet-stream"
-# A check or delete no worker has picked up after this long is dropped, and then reads as failed.
+# A check no worker has picked up after this long is dropped, and then reads as failed. A bulk
+# delete is sent without `expires` (optional in Celery "Calling Tasks", Expiration; a worker that
+# receives an expired task marks it REVOKED): the page may stop waiting for it and says it will
+# still finish, so it must not be dropped later. It waits in Redis (append-only) for a worker.
 TASK_EXPIRES_S = 3600
 # The `kind` of a bulk delete's result, so another task's result is never shown as one.
 DELETE_RESULT_KIND = "recordings_deleted"
@@ -166,6 +169,7 @@ def start_bulk_delete(recording_ids: list[UUID]) -> BulkDelete:
         {"recording_ids": [str(i) for i in recording_ids]},
         delete_id,
         "the delete could not be queued; retry shortly",
+        expires=None,
     )
     return BulkDelete(delete_id=delete_id, status="pending")
 
@@ -184,7 +188,8 @@ def bulk_delete_status(delete_id: UUID) -> BulkDelete:
             or None
         )
     elif state == states.REVOKED:
-        run.status, run.error = "failed", "no worker picked the delete up; check the workers"
+        # A delete never expires, so only someone revoking it by hand ends it here.
+        run.status, run.error = "failed", "the delete was revoked; reload to see what is left"
     elif state == states.FAILURE:
         run.status, run.error = "failed", "the delete failed; see the worker log"
     return run
@@ -323,8 +328,16 @@ def verify_status(db: Session, recording_id: UUID, check_id: UUID) -> IntegrityC
     return check
 
 
-def _queue(task: str, kwargs: dict[str, Any], task_id: UUID, unavailable: str) -> None:
-    """Send a task whose result the API polls; dropped if no worker takes it within the hour."""
+def _queue(
+    task: str,
+    kwargs: dict[str, Any],
+    task_id: UUID,
+    unavailable: str,
+    *,
+    expires: int | None = TASK_EXPIRES_S,
+) -> None:
+    """Send a task whose result the API polls; dropped if no worker takes it within `expires`
+    seconds (None: kept until one does)."""
     from app.core.celery import celery_app
 
     try:
@@ -333,7 +346,7 @@ def _queue(task: str, kwargs: dict[str, Any], task_id: UUID, unavailable: str) -
             kwargs=kwargs,
             task_id=str(task_id),
             queue="cpu",
-            expires=TASK_EXPIRES_S,
+            expires=expires,
             ignore_result=False,
         )
     except QUEUE_ERRORS as exc:

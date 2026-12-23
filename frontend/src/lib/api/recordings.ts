@@ -49,10 +49,14 @@ export const deleteRecording = async (id: string): Promise<void> => {
   await http.delete(`/recordings/${id}`);
 };
 
+/** The server keeps a queued delete until a worker runs it (it never expires), so when the page
+ * stops waiting the delete has not failed: it is still queued or running and finishes on its own. */
 const DELETE_POLL = {
   everyMs: 1000,
   deadlineMs: 10 * 60_000,
-  late: 'The delete did not finish; reload the list to see what is left.',
+  late:
+    'The delete is still queued or running and will finish without this page; the list shows ' +
+    'what is left when you come back to it.',
 };
 
 export interface RecordingsDeleted {
@@ -61,23 +65,29 @@ export interface RecordingsDeleted {
   notes: string[];
 }
 
-/** Queues one delete per `perRequest` ids (the server's bound) and waits for each in turn; the
- * server deletes one family at a time in a worker. */
+/** Queues one delete per `perRequest` ids (the server's bound), all of them before waiting, then
+ * waits for each in turn; the server deletes one family at a time in a worker. A wait that runs
+ * out or is left therefore never leaves part of the selection unsent. */
 export async function deleteRecordings(
   ids: string[],
   perRequest: number,
   signal?: AbortSignal
 ): Promise<RecordingsDeleted> {
-  const notes: string[] = [];
-  const deleted = await inBatches(ids, perRequest, async (run) => {
+  const queued: api.BulkDelete[] = [];
+  await inBatches(ids, perRequest, async (run) => {
     const body = { ids: run } satisfies api.DeleteIds;
-    const queued = (await http.post<api.BulkDelete>('/recordings/bulk-delete', body)).data;
-    const url = `/recordings/bulk-delete/${queued.delete_id}`;
-    const settled = await pollUntilSettled(queued, url, { ...DELETE_POLL, signal });
+    queued.push((await http.post<api.BulkDelete>('/recordings/bulk-delete', body)).data);
+    return run.length;
+  });
+  const notes: string[] = [];
+  let deleted = 0;
+  for (const first of queued) {
+    const url = `/recordings/bulk-delete/${first.delete_id}`;
+    const settled = await pollUntilSettled(first, url, { ...DELETE_POLL, signal });
     if (settled.status === 'failed') throw new Error(settled.error ?? 'The delete failed.');
     if (settled.error) notes.push(settled.error);
-    return settled.count ?? 0;
-  });
+    deleted += settled.count ?? 0;
+  }
   return { deleted, notes };
 }
 
