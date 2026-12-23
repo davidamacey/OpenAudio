@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from app.core.config import get_settings
-from app.db.session import session_scope
+from app.db.session import get_direct_engine, session_scope
 from app.repositories import matches as matches_repo
 from app.repositories import recordings as rec_repo
 from app.sound import olaf
@@ -50,12 +50,16 @@ def rebuild() -> int:
     count = 0
     with (
         tempfile.TemporaryDirectory(dir=settings.scratch_dir, prefix="olaf-home-") as home,
-        session_scope() as db,
+        matches_repo.lock_index(get_direct_engine()),
     ):
-        matches_repo.lock_index(db)
         index = olaf.Olaf.for_folder(fresh, Path(home))
         after = 0
-        while page := rec_repo.ready_page(db, after_id=after, limit=PAGE, originals_only=True):
+        while True:
+            # One short session per page: none is open while Olaf runs.
+            with session_scope() as db:
+                page = rec_repo.ready_page(db, after_id=after, limit=PAGE, originals_only=True)
+            if not page:
+                break
             for rec in page:
                 if rec.canonical_key is not None:
                     index.store(store.local_path(rec.canonical_key), str(rec.public_id))

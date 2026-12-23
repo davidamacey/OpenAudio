@@ -14,6 +14,7 @@ from typing import Any
 from app.analysis import matches
 from app.analysis.ask_context import clock
 from app.db.enums import ModelTask, OutputKind
+from app.db.session import get_direct_engine
 from app.ml import catalog
 from app.repositories import matches as matches_repo
 from app.repositories import speakers as speakers_repo
@@ -37,8 +38,7 @@ def run_fingerprint(ctx: JobContext) -> None:
     with model_run(ctx, ModelTask.fingerprint, catalog.OLAF_KEY, {}) as (_runner, run_id):
         try:
             ctx.settings.fingerprint_dir.mkdir(parents=True, exist_ok=True)
-            with ctx.session() as db:
-                matches_repo.lock_index(db)
+            with matches_repo.lock_index(get_direct_engine()):
                 olaf.store(path, me)
             ctx.progress(0.5, force=True)
             results = olaf.query(path)
