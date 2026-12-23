@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import uuid
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from app.db.enums import Derivation, JobStatus, RequestedVia
-from app.db.models import Job
+from app.db.enums import Derivation, JobKind, JobStatus, RecordingStatus, RequestedVia
+from app.db.models import Job, Recording
 from app.jobs import flow
 from app.repositories import jobs as jobs_repo
 from app.repositories import recordings as recordings_repo
@@ -92,3 +97,63 @@ def test_deleting_every_recording_of_a_batch_finishes_it(
     assert recordings.delete_recordings(db, LocalStorage(tmp_path), named).deleted == 3
     db.refresh(batch)
     assert batch.status == JobStatus.failed and "the recording was deleted" in (batch.error or "")
+
+
+# --- review I1: a delete takes every job lock before it changes a recording -------------------
+
+
+def _waiting_on_a_lock(engine: Engine, deadline_s: float = 10.0) -> bool:
+    """True once some session of this database waits for a row lock (bounded)."""
+    end = time.monotonic() + deadline_s
+    while time.monotonic() < end:
+        with engine.connect() as conn:
+            waiting = conn.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                    "AND wait_event_type = 'Lock'"
+                )
+            ).scalar_one()
+        if waiting:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_a_delete_and_the_worker_of_its_second_ingest_do_not_deadlock(
+    committed: Callable[[], Session], engine: Engine, sent: list, tmp_path: Path
+) -> None:
+    """Recording X has ingest jobs 40 (queued) and 41 (running). The worker of 41 holds its row
+    and is about to fail it, which UPDATEs X. The delete must wait for 41 without holding X: it
+    locks every job before it touches a recording, and fails no ingest of a recording it
+    deletes. Before the fix it ended 40 (UPDATE X) and then waited on 41 while the worker waited
+    on X, and PostgreSQL killed one of them."""
+    setup = committed()
+    rec = factories.recording(setup, status=RecordingStatus.ingesting, canonical_key=None)
+    first = flow.create(setup, JobKind.ingest, {}, via=UI, recording_id=rec.id)
+    second = flow.create(setup, JobKind.ingest, {}, via=UI, recording_id=rec.id)
+    first.celery_id, second.celery_id = "c40", "c41"
+    second.status = JobStatus.running
+    setup.commit()
+    rec_id, rec_public, second_id = rec.id, rec.public_id, second.id
+
+    worker = committed()
+    job = flow.lock_lineage(worker, second_id)
+    assert job is not None
+    started = threading.Event()
+
+    def delete() -> int:
+        started.set()
+        return recordings.delete_recordings(
+            committed(), LocalStorage(tmp_path), [rec_public]
+        ).deleted
+
+    with ThreadPoolExecutor(1) as pool:
+        deleting = pool.submit(delete)
+        assert started.wait(timeout=10)
+        assert _waiting_on_a_lock(engine), "the delete waits on job 41"
+        flow.finish(worker, job, JobStatus.failed, error="decoder crashed")
+        worker.commit()  # raises a deadlock error if the delete held X
+        assert deleting.result(timeout=30) == 1
+    check = committed()
+    assert check.get(Recording, rec_id) is None
+    assert check.get(Job, second_id) is None

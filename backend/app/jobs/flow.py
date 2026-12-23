@@ -231,8 +231,11 @@ def finish(
     error: str | None = None,
     summary: str | None = None,
     result: dict[str, Any] | None = None,
+    fail_ingest: bool = True,
 ) -> None:
-    """End a job and tell its parent. The caller holds the job's lineage (`lock_lineage`)."""
+    """End a job and tell its parent. The caller holds the job's lineage (`lock_lineage`). An
+    ingest that ends without success fails its recording, unless `fail_ingest` is False (the
+    recording is being deleted)."""
     job.status = status
     job.finished_at = now()
     if status == JobStatus.succeeded:
@@ -244,7 +247,7 @@ def finish(
     if result is not None:
         job.result = result
     db.flush()
-    if status != JobStatus.succeeded:
+    if status != JobStatus.succeeded and fail_ingest:
         _fail_ingests(db, [job], status, job.error)
     if job.parent_job_id is not None:
         parent = jobs_repo.lock(db, job.parent_job_id)
@@ -356,27 +359,44 @@ def cancel(db: Session, job: Job) -> None:
 
 def end_before_delete(db: Session, job_ids: Sequence[int]) -> None:
     """End jobs whose recording is about to be deleted (their rows go with it, by cascade) and
-    everything below them, all `cancelled` at once, through `finish`: a parent that is not deleted
-    (a batch over many recordings) goes on to its next chain or finishes, instead of waiting for
-    children that no longer exist. A running step's worker finds its row gone at its next progress
-    report and stops. Each job is locked after its parents, in id order; the caller locks the
-    recordings after this, so jobs are always locked before recordings."""
+    everything below them, all `cancelled`, through `finish`: a parent that is not deleted (a batch
+    over many recordings) goes on to its next chain or finishes, instead of waiting for children
+    that no longer exist. A running step's worker finds its row gone at its next progress report
+    and stops.
+
+    Every job is locked first (each after its parents, in id order, then the jobs below it), and
+    only then is any ended: ending one changes rows a worker on the next one also changes, so a
+    lock taken after that would wait on the worker while the worker waits on this transaction.
+    Their ingests do not fail their recordings (an UPDATE of a row about to be deleted, and a
+    recording locked before a job). The caller locks the recordings after this, so jobs are always
+    locked before recordings."""
+    held: list[tuple[Job, list[Job]]] = []
     for job_id in sorted(job_ids):
         job = lock_lineage(db, job_id)
         if job is None or job.status in TERMINAL_STATUSES:
             continue
+        below = jobs_repo.lock_subtree(db, job.id) if job.kind in job_params.PARENT_KINDS else []
+        held.append((job, below))
+    for job, below in held:
+        if job.status in TERMINAL_STATUSES:
+            continue  # ended meanwhile by its parent's advance
         if job.kind in job_params.PARENT_KINDS:
-            _stop_below(db, job, ask_running=False)
+            _stop(db, below, ask_running=False, fail_ingest=False)
         else:
             _revoke_after_commit(db, [job])
-        finish(db, job, JobStatus.cancelled, error="the recording was deleted")
+        finish(db, job, JobStatus.cancelled, error="the recording was deleted", fail_ingest=False)
 
 
 def _stop_below(db: Session, job: Job, *, ask_running: bool) -> None:
-    """Every open job below a parent: parents and queued jobs end `cancelled` in one statement (a
-    sent one is revoked after commit); running ones are asked to stop (`cancelling`), or with
-    `ask_running` False end `cancelled` too."""
-    below = [k for k in jobs_repo.lock_subtree(db, job.id) if k.status not in TERMINAL_STATUSES]
+    """Lock every job below a parent and stop the open ones (`_stop`)."""
+    _stop(db, jobs_repo.lock_subtree(db, job.id), ask_running=ask_running, fail_ingest=True)
+
+
+def _stop(db: Session, locked: Sequence[Job], *, ask_running: bool, fail_ingest: bool) -> None:
+    """Of jobs below a parent, already locked: parents and queued jobs end `cancelled` in one
+    statement (a sent one is revoked after commit); running ones are asked to stop (`cancelling`),
+    or with `ask_running` False end `cancelled` too."""
+    below = [k for k in locked if k.status not in TERMINAL_STATUSES]
     stop = [
         k
         for k in below
@@ -385,7 +405,8 @@ def _stop_below(db: Session, job: Job, *, ask_running: bool) -> None:
     asked = [k for k in below if k not in stop]
     _revoke_after_commit(db, [k for k in stop if k.celery_id is not None])
     jobs_repo.set_status(db, [k.id for k in stop], JobStatus.cancelled, finished_at=now())
-    _fail_ingests(db, stop, JobStatus.cancelled)
+    if fail_ingest:
+        _fail_ingests(db, stop, JobStatus.cancelled)
     jobs_repo.set_status(db, [k.id for k in asked], JobStatus.cancelling, finished_at=None)
 
 

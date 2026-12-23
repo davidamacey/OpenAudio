@@ -158,6 +158,63 @@ def test_deleting_the_last_recordings_of_a_batch_finishes_it(
     assert batch.status == JobStatus.failed and "the recording was deleted" in (batch.error or "")
 
 
+def _two_ingests(fake: FakeJobs) -> tuple[Any, list[Any]]:
+    """Recording X with two ingest jobs, one queued and one running (a retry and a re-upload)."""
+    rec = fake.recording(RecordingStatus.ingesting)
+    jobs = [
+        fake.new(JobKind.ingest, recording_id=rec.id, celery_id="a"),
+        fake.new(JobKind.ingest, status=JobStatus.running, recording_id=rec.id, celery_id="b"),
+    ]
+    return rec, jobs
+
+
+def test_a_delete_fails_no_ingest_of_the_recordings_it_deletes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Failing the ingest UPDATEs the recording; inside the delete that locks a recording before
+    the next job (a deadlock with that job's worker), and the row is deleted anyway."""
+    fake = FakeJobs().install(monkeypatch)
+    db = FakeDb(fake)
+    rec, jobs = _two_ingests(fake)
+    chain = fake.new(JobKind.analyze, status=JobStatus.running, recording_id=rec.id)
+    fake.new(JobKind.url_import, status=JobStatus.running, parent=chain, recording_id=rec.id)
+    failed: list[list[int]] = []
+    monkeypatch.setattr(
+        flow, "_fail_ingests", lambda _db, js, *_a: failed.append([j.id for j in js])
+    )
+    flow.end_before_delete(cast(Any, db), [jobs[0].id, jobs[1].id, chain.id])
+    assert failed == []
+    assert all(j.status == JobStatus.cancelled for j in fake.rows.values())
+    assert rec.status == RecordingStatus.ingesting
+
+
+def test_a_delete_locks_every_job_before_it_ends_any(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Lock order: all the family's jobs (parents first, in id order), then anything else."""
+    fake = FakeJobs().install(monkeypatch)
+    db = FakeDb(fake)
+    _rec, jobs = _two_ingests(fake)
+    events: list[tuple[str, int]] = []
+    lock, finish = fake.lock, flow.finish
+
+    def locking(_db: Any, job_id: int, **kw: Any) -> Any:
+        events.append(("lock", job_id))
+        return lock(_db, job_id, **kw)
+
+    def ending(_db: Any, job: Any, *a: Any, **kw: Any) -> None:
+        events.append(("end", job.id))
+        finish(_db, job, *a, **kw)
+
+    monkeypatch.setattr(flow.jobs_repo, "lock", locking)
+    monkeypatch.setattr(flow, "finish", ending)
+    flow.end_before_delete(cast(Any, db), [jobs[1].id, jobs[0].id])
+    first_end = events.index(("end", jobs[0].id))
+    assert [e for e in events[:first_end] if e[0] == "lock"] == [
+        ("lock", jobs[0].id),
+        ("lock", jobs[1].id),
+    ]
+    assert all(kind == "end" for kind, _ in events[first_end:])
+
+
 # --- review item 5: a bulk delete runs as a task the page polls --------------------------------
 
 
