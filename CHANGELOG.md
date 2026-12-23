@@ -23,6 +23,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ships orjson (both carried unfixed HIGH or CRITICAL findings). Every remaining unfixed finding in the
   images is listed with its reason in `scripts/release/trivy-allowlist.txt`, and the release gate fails
   on any other.
+- Uploads are read only as audio or video containers from local files: FFmpeg refuses playlists and
+  manifests (HLS, DASH, IMF), concat scripts, images and the SVG decoder, so an upload can neither reach
+  libxml2 nor pull in another file. Formats now refused include MXF, DV, RealMedia, raw DTS, TrueHD,
+  TTA, TAK, Musepack, SPHERE, DSF and tracker modules; convert them to WAV or FLAC first.
+- The backend image no longer ships curl; its healthchecks use Python.
 
 ### Added
 
