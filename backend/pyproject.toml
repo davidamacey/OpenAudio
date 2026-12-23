@@ -1,5 +1,6 @@
-# Backend type-check settings: run `mypy app` from backend/. Lint, format and pytest settings live in the
-# root pyproject.toml (the tier-matrix guard reads its markers).
+# Backend type-check and pytest settings: run `mypy app` and `pytest` from backend/ or in a container, which
+# sees only this folder. Lint and format settings live in the root pyproject.toml, whose pytest section (read by
+# the tier-matrix guard) must match this one: tests/scripts/test_pytest_config.py checks that.
 
 [tool.mypy]
 python_version = "3.13"
@@ -52,3 +53,14 @@ ignore_missing_imports = true
 # Celery's task decorator and SQLAlchemy's column expressions are untyped at the edges.
 module = ["app.workers.*"]
 disallow_untyped_decorators = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-ra --strict-markers --strict-config"
+timeout = 120
+markers = [
+    "db: needs the PostgreSQL test database (openaudio_test) with vchord; runs in the integration wave",
+    "gpu: needs the GPU worker image, the model store and a GPU; runs in the integration wave",
+    "e2e: needs the running stack (API, workers, Redis, database); runs in the integration wave",
+]
