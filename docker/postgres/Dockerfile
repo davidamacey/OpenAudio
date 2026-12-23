@@ -36,11 +36,13 @@ RUN tar -xzf /tmp/gosu.tar.gz --strip-components=1 \
 FROM ${BASE}
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Debian security fixes the pinned base predates. Packages from the PostgreSQL apt repository are held, so
-# the server VectorChord was built for is not replaced.
+# the server VectorChord was built for is not replaced. GnuPG only verified the base's own apt setup and
+# nothing runs it, so it goes (with what only it needed) instead of carrying its CVEs.
 RUN dpkg-query -W -f='${Package} ${Version}\n' | awk '$2 ~ /pgdg/ {print $1}' | xargs -r apt-mark hold \
     && apt-mark showhold | grep -qx postgresql-18 \
     && apt-get update \
     && apt-get upgrade -y --no-install-recommends \
+    && apt-get purge -y --auto-remove gnupg dirmngr gpg gpg-agent gpgsm gpgconf gnupg-l10n \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=gosu /out/gosu /usr/local/bin/gosu
 COPY --from=vchord /out/usr/lib/postgresql/18/lib/ /usr/lib/postgresql/18/lib/
