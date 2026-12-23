@@ -49,7 +49,7 @@ change the web port, change `PUBLIC_BASE_URL` and `CORS_ALLOW_ORIGINS` to match.
 
 ## The disk is full
 
-The images take about 11 GB and the full model set about 56 GB, plus your audio.
+The images take about 11 GB and the full model set about 36 GB, plus your audio.
 
 - Delete recordings you no longer need. This also deletes their derived versions.
 - `./openaudio.sh clean` removes stopped containers and dangling images.

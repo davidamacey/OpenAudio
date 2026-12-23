@@ -5,7 +5,7 @@ sidebar_position: 2
 # Quick start
 
 Read [Requirements](../installation/requirements.md) first. In short: Linux on x86_64, Docker Engine with the
-Compose plugin 2.24.4 or newer, `curl`, and about 67 GB of disk for images and all models. An NVIDIA GPU is
+Compose plugin 2.24.4 or newer, `curl`, and about 47 GB of disk for images and all models. An NVIDIA GPU is
 optional.
 
 ## One-line install

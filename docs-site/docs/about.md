@@ -14,8 +14,8 @@ is on [GitHub](https://github.com/davidamacey/OpenAudio).
 ## Models
 
 Model weights are third-party and are not covered by OpenAudio's licence. Each keeps its own. Some are
-non-commercial, among them DF Arena 1B (synthetic voice hint) and ImageBind (part of the SAM Audio download
-set). SAM Audio has its own SAM License, which forbids some uses. See [Models](./models/overview.md).
+non-commercial, among them DF Arena 1B (synthetic voice hint). SAM Audio has its own SAM License, which forbids
+some uses. See [Models](./models/overview.md).
 
 ## Other parts
 
