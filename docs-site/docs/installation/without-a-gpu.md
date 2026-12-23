@@ -1,0 +1,40 @@
+---
+sidebar_position: 4
+---
+
+# Without a GPU
+
+`./openaudio.sh start` leaves the GPU worker out when Docker has no NVIDIA GPU. `./openaudio.sh health` says so.
+
+## What works
+
+- Upload and import.
+- Noise removal.
+- Speech detection.
+- Trim, split and redact.
+- Spectrogram and voice measurements.
+- Manual labelling and export.
+- Collections.
+- Clip finding and duplicates.
+- "Read" questions, with `TEXT_LLM_URL` set.
+
+## What needs the GPU
+
+- Who spoke when.
+- Sound events.
+- Emotion.
+- Transcription, also through OpenTranscribe.
+- Extract by description.
+- Language of each turn.
+- Quality scores.
+- Search by description.
+- The synthetic-voice hint.
+- "Listen" questions and captions.
+
+A job of this kind stays queued and is marked failed after 12 hours.
+
+Cleaning asks for quality scores by default, so those wait too. Untick **Score quality before and after** in the
+Clean tab.
+
+Uploads are analysed automatically with speech detection, speakers, measurements, quality and search. On a
+machine without a GPU, choose the steps on the Settings page. See [App settings](../configuration/app-settings.md).
