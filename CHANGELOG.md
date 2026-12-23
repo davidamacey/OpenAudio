@@ -2,6 +2,31 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- `setup-openaudio.sh --dev`, `--build` and `--no-models`; `OPENAUDIO_DIR` for the one-line installer.
+- A second instance beside the first, named by `COMPOSE_PROJECT_NAME`.
+- README sections for installing, updating, backup and restore, uninstalling and running without a GPU.
+
+### Changed
+
+- A new `.env` uses the published images, also in a clone. An existing `.env` keeps its mode.
+- Setup pulls only images that are missing, so a local image is not replaced.
+- `openaudio.sh update` rebuilds a build from a checkout instead of pulling the published images over it.
+- The one-line installer also fetches `setup-openaudio.sh`.
+
+### Fixed
+
+- `openaudio.sh health` no longer fails on a machine without a GPU.
+- The one-line installer no longer mistakes the folder it is run from for a clone.
+- A model that fails to download (a gated one without `HF_TOKEN`) no longer stops setup.
+- A build from a checkout is no longer replaced by a registry image on the first start.
+- `setup-openaudio.sh --help` works when the script is piped to `bash`.
+
+<!-- coordinator: add the fixes of the other lanes (jobs, bounds, backend, frontend, cursors) here. -->
+
 ## [0.2.0]
 
 ### Added
