@@ -97,6 +97,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The scripts read `.env` values the way Compose does (single quotes, escapes, inline comments).
 - A first start on a slow or busy disk no longer fails: PostgreSQL and Redis get a start period before
   failed health checks count.
+- A library with many copies of one file finds every match: Olaf answers up to 500 matches per query
+  instead of its default 50. `GET /api/v1/recordings/{id}/matches` returns at most `limit` (default
+  200), duplicates first, and `omitted` says how many were left out; the Find tab says so.
+- Deleting a recording while another recording's fingerprint job runs no longer fails that job.
+- Cancelling a job stops a step that is waiting on OpenTranscribe.
 
 ## [0.2.0]
 
