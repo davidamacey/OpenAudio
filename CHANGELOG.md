@@ -6,12 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A documentation site (`docs-site/`, published to GitHub Pages).
 - `setup-openaudio.sh --dev`, `--build` and `--no-models`; `OPENAUDIO_DIR` for the one-line installer.
 - A second instance beside the first, named by `COMPOSE_PROJECT_NAME`.
 - README sections for installing, updating, backup and restore, uninstalling and running without a GPU.
 
 ### Changed
 
+- The model download is 36 GB instead of 56 GB: models the code never loads are no longer in the manifest
+  (the SAM Audio judge, which also needed a Hugging Face access request, its ImageBind, PE-A-Frame and
+  LAION CLAP rankers with their text models, AST, WeSpeaker, CLAP2-small and Gemma). A store filled
+  earlier keeps them; `scripts/download-models.sh --list-extra` names them.
+- Each model's card says what OpenAudio uses it for and whether it runs on the CPU or the GPU.
 - A new `.env` uses the published images, also in a clone. An existing `.env` keeps its mode.
 - Setup pulls only images that are missing, so a local image is not replaced.
 - `openaudio.sh update` rebuilds a build from a checkout instead of pulling the published images over it.
