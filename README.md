@@ -2,6 +2,8 @@
 
 Clean, extract, analyse and label audio on your own machine, with no cloud service.
 
+Documentation: <https://davidamacey.github.io/OpenAudio/> (source in [`docs-site/`](docs-site/README.md)).
+
 ## What it does
 
 - **Clean:** remove background noise, set loudness, compare before and after.
