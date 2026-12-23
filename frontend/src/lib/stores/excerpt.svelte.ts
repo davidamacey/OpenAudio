@@ -1,7 +1,7 @@
 /** Plays one stretch of any recording at a time, outside the workbench player. */
 import { excerptUrl } from '#lib/api/recordings.js';
-import { MAX_EXCERPT_S } from '#lib/workbench/measure.js';
 import type { Region } from '#lib/workbench/region.js';
+import { limitsStore } from './limits.svelte';
 import { toast } from './toast.svelte';
 
 class ExcerptPlayer {
@@ -36,7 +36,10 @@ class ExcerptPlayer {
   }
 
   #url(recordingId: string, { start, end }: Region): string {
-    return excerptUrl(recordingId, { start, end: Math.min(end, start + MAX_EXCERPT_S) });
+    return excerptUrl(recordingId, {
+      start,
+      end: Math.min(end, start + limitsStore.current.max_excerpt_s),
+    });
   }
 }
 

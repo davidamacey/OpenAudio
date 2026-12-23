@@ -1,4 +1,5 @@
 import type * as api from './types';
+import { inBatches } from './batches';
 import { API_BASE, http, query } from './client';
 import type {
   AnalysisStep,
@@ -47,10 +48,12 @@ export const deleteRecording = async (id: string): Promise<void> => {
   await http.delete(`/recordings/${id}`);
 };
 
-/** Deletes many in one request; answers how many of them were deleted. */
-export const deleteRecordings = async (ids: string[]): Promise<number> =>
-  (await http.post<api.Count>('/recordings/bulk-delete', { ids } satisfies api.DeleteIds)).data
-    .count;
+/** One request per `perRequest` ids; answers how many recordings were deleted. */
+export const deleteRecordings = (ids: string[], perRequest: number): Promise<number> =>
+  inBatches(ids, perRequest, async (run) => {
+    const body = { ids: run } satisfies api.DeleteIds;
+    return (await http.post<api.Count>('/recordings/bulk-delete', body)).data.count;
+  });
 
 /** The recording's family: the original and everything derived from it. */
 export const listVersions = async (id: string): Promise<Recording[]> =>

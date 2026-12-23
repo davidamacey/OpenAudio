@@ -6,8 +6,11 @@
   import AppSidebar from '#lib/components/shell/AppSidebar.svelte';
   import StatusChips from '#lib/components/shell/StatusChips.svelte';
   import Toasts from '#lib/components/Toasts.svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import { KIND_LABEL } from '#lib/jobs.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
+  import { limitsStore } from '#lib/stores/limits.svelte.js';
   import { systemStore } from '#lib/stores/system.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
 
@@ -15,6 +18,7 @@
 
   onMount(() => {
     const stop = systemStore.watch();
+    void limitsStore.load();
     // A long job ends while you are somewhere else: say so.
     const unsubscribe = jobStore.onFinished((job) => {
       const name = KIND_LABEL[job.kind];
@@ -51,7 +55,13 @@
       <StatusChips />
     </header>
     <main id="main" tabindex="-1">
-      {@render children()}
+      {#if limitsStore.value}
+        {@render children()}
+      {:else if limitsStore.error}
+        <ErrorState message={limitsStore.error} onretry={() => limitsStore.load()} />
+      {:else}
+        <Skeleton count={3} />
+      {/if}
     </main>
   </div>
 </div>

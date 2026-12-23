@@ -28,6 +28,7 @@ export type {
   LabelClass,
   LabelImportResult,
   Layer,
+  Limits,
   Matches,
   MatchKind,
   ModelInfo,

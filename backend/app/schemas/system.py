@@ -63,6 +63,17 @@ class SystemInfo(BaseModel):
     disks: list[Disk]
 
 
+class Limits(BaseModel):
+    """The request bounds a client needs before it sends; each is enforced by its route."""
+
+    max_excerpt_s: float
+    max_measure_s: float
+    max_clip_s: float
+    max_search_limit: int
+    max_question_chars: int
+    max_bulk_delete: int
+
+
 class AnalysisSettings(Wire):
     """Defaults that upload and `/analyze` read."""
 

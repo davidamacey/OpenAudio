@@ -19,7 +19,13 @@ describe('bulk delete', () => {
     ['/identities/bulk-delete', deleteIdentities],
   ])('sends one request to %s for many ids', async (url, remove) => {
     const sent = record();
-    await expect(remove(['a', 'b', 'c'])).resolves.toBe(3);
+    await expect(remove(['a', 'b', 'c'], 500)).resolves.toBe(3);
     expect(sent).toEqual([{ url, method: 'post', data: { ids: ['a', 'b', 'c'] } }]);
+  });
+
+  it('splits a selection over the server bound', async () => {
+    const sent = record();
+    await expect(deleteRecordings(['a', 'b', 'c'], 2)).resolves.toBe(6);
+    expect(sent.map((r) => r.data)).toEqual([{ ids: ['a', 'b'] }, { ids: ['c'] }]);
   });
 });

@@ -21,6 +21,7 @@
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import { plural } from '#lib/format.js';
   import { Selection } from '#lib/selection.svelte.js';
+  import { limitsStore } from '#lib/stores/limits.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
 
   const peopleCount = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
@@ -99,7 +100,10 @@
     dialog = '';
     openId = '';
     try {
-      const deleted = await deleteIdentities(list.map((p) => p.id));
+      const deleted = await deleteIdentities(
+        list.map((p) => p.id),
+        limitsStore.current.max_bulk_delete
+      );
       toast.success(`${peopleCount(deleted)} deleted`);
     } catch (err) {
       toast.error(errorText(err));

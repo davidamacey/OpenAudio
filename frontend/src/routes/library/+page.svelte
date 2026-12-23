@@ -30,6 +30,7 @@
   import { DERIVATION_LABEL } from '#lib/recordings.js';
   import { Selection } from '#lib/selection.svelte.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
+  import { limitsStore } from '#lib/stores/limits.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
 
   const PAGE = 48;
@@ -113,7 +114,7 @@
     dialog = '';
     try {
       // Deleting an original also deletes its versions, selected or not.
-      const deleted = await deleteRecordings(pickedIds);
+      const deleted = await deleteRecordings(pickedIds, limitsStore.current.max_bulk_delete);
       toast.success(`${plural(deleted, 'recording')} deleted`);
     } catch (err) {
       toast.error(errorText(err));

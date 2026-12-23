@@ -1,4 +1,5 @@
 import type * as api from './types';
+import { inBatches } from './batches';
 import { http, query } from './client';
 import { allPages } from './paging';
 import type { Appearance, Identity, Matches, Page, Speaker, SpeakerUpdate } from './models';
@@ -37,10 +38,12 @@ export const createIdentity = async (name: string): Promise<Identity> =>
 export const updateIdentity = async (id: string, body: api.IdentityUpdate): Promise<Identity> =>
   (await http.patch<api.Identity>(`/identities/${id}`, body)).data;
 
-/** Deletes many in one request; answers how many were deleted. */
-export const deleteIdentities = async (ids: string[]): Promise<number> =>
-  (await http.post<api.Count>('/identities/bulk-delete', { ids } satisfies api.DeleteIds)).data
-    .count;
+/** One request per `perRequest` ids; answers how many people were deleted. */
+export const deleteIdentities = (ids: string[], perRequest: number): Promise<number> =>
+  inBatches(ids, perRequest, async (run) => {
+    const body = { ids: run } satisfies api.DeleteIds;
+    return (await http.post<api.Count>('/identities/bulk-delete', body)).data.count;
+  });
 
 export const mergeIdentities = async (targetId: string, sourceIds: string[]): Promise<void> => {
   await http.post(`/identities/${targetId}/merge`, {

@@ -24,17 +24,20 @@ describe('spectrogramRange', () => {
   const view = { start: 0, end: 600 };
 
   it('takes the picked range over the view', () => {
-    expect(spectrogramRange({ start: 5, end: 9 }, view, 0)).toEqual({ start: 5, end: 9 });
+    expect(spectrogramRange({ start: 5, end: 9 }, view, 0, 120)).toEqual({ start: 5, end: 9 });
   });
 
   it('never asks for more than two minutes', () => {
-    expect(spectrogramRange({ start: 10, end: 400 }, view, 0)).toEqual({ start: 10, end: 130 });
-    expect(spectrogramRange(null, view, 0)).toEqual({ start: 0, end: 120 });
+    expect(spectrogramRange({ start: 10, end: 400 }, view, 0, 120)).toEqual({
+      start: 10,
+      end: 130,
+    });
+    expect(spectrogramRange(null, view, 0, 120)).toEqual({ start: 0, end: 120 });
   });
 
   it('keeps the playhead inside a long view, without leaving the view', () => {
-    expect(spectrogramRange(null, view, 300)).toEqual({ start: 240, end: 360 });
-    expect(spectrogramRange(null, view, 590)).toEqual({ start: 480, end: 600 });
+    expect(spectrogramRange(null, view, 300, 120)).toEqual({ start: 240, end: 360 });
+    expect(spectrogramRange(null, view, 590, 120)).toEqual({ start: 480, end: 600 });
   });
 });
 

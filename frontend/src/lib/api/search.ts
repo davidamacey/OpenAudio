@@ -18,9 +18,6 @@ export const searchSimilar = async (body: SimilarRequest): Promise<SearchResults
 export const listMatches = async (recordingId: string): Promise<RecordingMatches> =>
   (await http.get<api.RecordingMatches>(`/recordings/${recordingId}/matches`)).data;
 
-/** The longest clip the server looks for. */
-export const MAX_CLIP_S = 60;
-
 export const findClip = async (recordingId: string, range: Region): Promise<Job> => {
   const body: ClipRange = { start_s: toMs(range.start), end_s: toMs(range.end) };
   return (await http.post<api.Job>(`/recordings/${recordingId}/find-clip`, body)).data;

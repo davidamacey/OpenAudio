@@ -1,6 +1,6 @@
 import type * as api from './types';
 import { http } from './client';
-import type { ModelInfo, Readiness, Settings, SystemInfo } from './models';
+import type { Limits, ModelInfo, Readiness, Settings, SystemInfo } from './models';
 
 export const getHealth = async (): Promise<Readiness> =>
   (
@@ -16,6 +16,8 @@ export const getSystem = async (): Promise<SystemInfo> =>
 
 export const listModels = async (): Promise<ModelInfo[]> =>
   (await http.get<api.ModelInfo[]>('/models')).data;
+
+export const getLimits = async (): Promise<Limits> => (await http.get<api.Limits>('/limits')).data;
 
 export const getSettings = async (): Promise<Settings> =>
   (await http.get<api.AnalysisSettings>('/settings')).data;
