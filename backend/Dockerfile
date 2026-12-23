@@ -48,7 +48,11 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     NUMBA_CACHE_DIR=/tmp/numba
 WORKDIR /app
-COPY --chown=openaudio:openaudio . .
+# Only what runs. The build inputs in this context (requirements/, pyproject.toml, openapi.json) stay
+# out of the image; .dockerignore cannot drop the locks, which the stages above and below copy.
+COPY --chown=openaudio:openaudio alembic.ini ./
+COPY --chown=openaudio:openaudio alembic ./alembic
+COPY --chown=openaudio:openaudio app ./app
 EXPOSE 8080
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
 

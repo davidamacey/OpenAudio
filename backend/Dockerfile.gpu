@@ -42,7 +42,11 @@ ENV PATH=/opt/venv/bin:$PATH \
     NUMBA_CACHE_DIR=/tmp/numba \
     MPLCONFIGDIR=/tmp/matplotlib
 WORKDIR /app
-COPY --chown=openaudio:openaudio . .
+# Only what runs. The build inputs in this context (requirements/, pyproject.toml, openapi.json) stay
+# out of the image; .dockerignore cannot drop the locks, which the stages above and below copy.
+COPY --chown=openaudio:openaudio alembic.ini ./
+COPY --chown=openaudio:openaudio alembic ./alembic
+COPY --chown=openaudio:openaudio app ./app
 CMD ["celery", "-A", "app.core.celery", "worker", "--loglevel=info", "-Q", "gpu", "--pool=solo", "--concurrency=1", "--prefetch-multiplier=1"]
 
 # Test tools, used by docker-compose.override.yml only.
