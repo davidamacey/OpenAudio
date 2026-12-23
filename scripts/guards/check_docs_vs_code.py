@@ -73,8 +73,10 @@ def main() -> int:
     out_of_scope = tuple(p.rstrip("/") + "/" for p in cfg.get("docs_vs_code", {}).get("out_of_scope", []))
     prefixes = args.env_prefix or cfg.get("docs_vs_code", {}).get("env_prefixes", [])
     files = tracked(root, cfg)
-    tracked_set = set(files)
-    dirs = {str(Path(f).parent) for f in files} | {p for f in files for p in map(str, Path(f).parents)}
+    # The scope says which files are scanned; a link may point at any tracked file.
+    every = tracked(root)
+    tracked_set = set(every)
+    dirs = {p for f in every for p in map(str, Path(f).parents)}
     scope = [Path(d) for d in (args.docs or [])]
     docs = [
         f

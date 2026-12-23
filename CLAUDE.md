@@ -18,7 +18,7 @@ transcription provider), run_openwebui (chat tools call `/v1`).
   `.venv/bin/pytest -m 'not (db or gpu or e2e)' backend/tests tests/scripts integrations/openwebui/tests`;
   shell tests: `for t in tests/shell/test_*.sh; do timeout 300 "$t"; done`.
 - Integration tiers run in a one-off dev container beside the running stack, whatever its mode
-  (`DEV="COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml docker compose run --rm --no-deps"`):
+  (`DEV="env COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml docker compose run --rm --no-deps"`):
   `$DEV backend pytest -m db`, `$DEV -e OPENAUDIO_E2E_URL=http://backend:8080 backend pytest -m e2e`,
   `$DEV celery-gpu-worker pytest -m gpu` (a free GPU). Database tests use `openaudio_test` and refuse any
   other name. Every tier and its command: `scripts/guards/tiers.toml`.
