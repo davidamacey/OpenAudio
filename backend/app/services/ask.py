@@ -7,7 +7,6 @@ the audio and answers from the analysis alone. Every answer carries a label sayi
 
 from __future__ import annotations
 
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -117,9 +116,7 @@ def ask(
 
 def questions(db: Session, recording_id: UUID, *, cursor: str | None, limit: int) -> Page[Question]:
     rec = get_row(db, recording_id)
-    after = decode_cursor(cursor, (datetime, int))
-    rows, more = split_page(
-        repo.page(db, rec.id, after=(after[0], after[1]) if after else None, limit=limit), limit
-    )
-    nxt = encode_cursor(rows[-1][0].created_at, rows[-1][0].id) if more else None
+    after = decode_cursor(cursor)
+    rows, more = split_page(repo.page(db, rec.id, after=after, limit=limit), limit)
+    nxt = encode_cursor(rows[-1][0].public_id) if more else None
     return Page(items=[to_wire(q, j, k) for q, j, k in rows], next_cursor=nxt)

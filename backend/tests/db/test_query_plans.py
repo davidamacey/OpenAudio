@@ -14,15 +14,26 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 
+from app.core.errors import Invalid
 from app.db.enums import JobKind, JobStatus, Layer, ModelTask, Source
-from app.db.models import Job
+from app.db.models import (
+    Annotation,
+    Collection,
+    Identity,
+    Job,
+    Recording,
+    RecordingQuestion,
+    Speaker,
+)
 from app.repositories import jobs as jobs_repo
 from app.repositories import labels as labels_repo
+from app.repositories import paging
 from app.repositories import recordings as rec_repo
 from app.repositories import speakers as speakers_repo
 from tests.db import factories
@@ -91,7 +102,7 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
             status=None,
             derivation=None,
             q=None,
-            after=(datetime.now(UTC), 10**9),
+            after=uuid4(),
             limit=50,
         ),
     ),
@@ -132,7 +143,7 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
             status=None,
             recording_id=None,
             kind=None,
-            after=(datetime.now(UTC), 10**9),
+            after=uuid4(),
             limit=50,
         ),
     ),
@@ -158,7 +169,13 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_query_uses_its_index(db: Session, seeded: dict[str, Any], name: str) -> None:
+def test_query_uses_its_index(
+    db: Session, seeded: dict[str, Any], name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A cursor standing before every row, without adding rows that would change the planner's
+    # statistics; the lookup of the cursor's row has its own plan test below.
+    for repo in (rec_repo, jobs_repo):
+        monkeypatch.setattr(repo, "cursor_row", lambda *_: (datetime.now(UTC), 10**9))
     index, call = CASES[name]
     plan = plan_of(db, lambda: call(db, seeded))
     assert "Seq Scan" not in plan, f"{name}: sequential scan in {plan}"
@@ -179,3 +196,16 @@ def test_stale_job_reaper_uses_the_status_index(db: Session) -> None:
         ),
     )
     assert "ix_jobs_status_created_at" in plan
+
+
+@pytest.mark.parametrize(
+    "model",
+    [Annotation, Collection, Identity, Job, Recording, RecordingQuestion, Speaker],
+    ids=lambda m: m.__tablename__,
+)
+def test_the_cursor_lookup_uses_the_public_id_index(db: Session, model: type[Any]) -> None:
+    def lookup() -> None:
+        with pytest.raises(Invalid):
+            paging.cursor_row(db, model, uuid4(), model.id)
+
+    assert f"uq_{model.__tablename__}_public_id" in plan_of(db, lookup)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select, update
@@ -18,6 +17,7 @@ from app.db.models import (
     Speaker,
     TranscriptWord,
 )
+from app.repositories.paging import cursor_row, escape_like
 
 
 def by_public_id(db: Session, public_id: UUID, *, for_update: bool = False) -> Speaker | None:
@@ -163,16 +163,14 @@ def identity_name_taken(db: Session, name: str, *, exclude_id: int | None = None
 
 
 def identities_page(
-    db: Session, *, q: str | None, after: tuple[datetime, int] | None, limit: int
+    db: Session, *, q: str | None, after: UUID | None, limit: int
 ) -> list[Identity]:
     """ix_identities_created_at_id."""
-    from app.repositories.paging import escape_like
-
     stmt = select(Identity)
     if q:
         stmt = stmt.where(Identity.name.ilike(f"%{escape_like(q)}%", escape="\\"))
     if after is not None:
-        created, iid = after
+        created, iid = cursor_row(db, Identity, after, Identity.created_at, Identity.id)
         stmt = stmt.where(
             or_(
                 Identity.created_at < created,
@@ -197,12 +195,13 @@ def appearance_counts(db: Session, identity_ids: Sequence[int]) -> dict[int, int
 
 
 def speakers_of_identity(
-    db: Session, identity_id: int, *, after: int | None, limit: int
+    db: Session, identity_id: int, *, after: UUID | None, limit: int
 ) -> list[Speaker]:
     """ix_speakers_identity_id, cursor on id."""
     stmt = select(Speaker).where(Speaker.identity_id == identity_id)
     if after is not None:
-        stmt = stmt.where(Speaker.id > after)
+        (speaker_id,) = cursor_row(db, Speaker, after, Speaker.id)
+        stmt = stmt.where(Speaker.id > speaker_id)
     return list(db.scalars(stmt.order_by(Speaker.id).limit(limit + 1)))
 
 

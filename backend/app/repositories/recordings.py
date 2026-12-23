@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import Select, and_, delete, func, literal, or_, select, update
@@ -13,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.db.enums import Derivation, ModelTask, RecordingStatus, RunStatus
 from app.db.models import AnalysisRun, Collection, CollectionRecording, Recording
-from app.repositories.paging import escape_like
+from app.repositories.paging import cursor_row, escape_like
 
 
 def by_public_id(db: Session, public_id: UUID, *, for_update: bool = False) -> Recording | None:
@@ -58,7 +57,7 @@ def list_page(
     status: RecordingStatus | None,
     derivation: Derivation | None,
     q: str | None,
-    after: tuple[datetime, int] | None,
+    after: UUID | None,
     limit: int,
 ) -> list[Recording]:
     """ix_recordings_created_at_id for the order; ix_recordings_status, ix_recordings_name_trgm and
@@ -79,7 +78,7 @@ def list_page(
     if q:
         stmt = stmt.where(Recording.name.ilike(f"%{escape_like(q)}%", escape="\\"))
     if after is not None:
-        created, rid = after
+        created, rid = cursor_row(db, Recording, after, Recording.created_at, Recording.id)
         stmt = stmt.where(
             or_(
                 Recording.created_at < created,

@@ -18,7 +18,7 @@ from app.db.models import (
     Speaker,
     TranscriptWord,
 )
-from app.repositories.paging import escape_like
+from app.repositories.paging import cursor_row, escape_like
 
 
 def by_public_id(db: Session, public_id: UUID, *, for_update: bool = False) -> Annotation | None:
@@ -49,7 +49,7 @@ def list_page(
     recording_id: int,
     *,
     layer: Layer | None,
-    after: tuple[float, int] | None,
+    after: UUID | None,
     limit: int,
 ) -> list[Annotation]:
     """ix_annotations_recording_layer_start, cursor (start_s, id)."""
@@ -57,7 +57,7 @@ def list_page(
     if layer is not None:
         stmt = stmt.where(Annotation.layer == layer)
     if after is not None:
-        start, aid = after
+        start, aid = cursor_row(db, Annotation, after, Annotation.start_s, Annotation.id)
         stmt = stmt.where(
             or_(Annotation.start_s > start, and_(Annotation.start_s == start, Annotation.id > aid))
         )
@@ -87,7 +87,7 @@ def review_page(
     *,
     layer: Layer | None,
     max_confidence: float,
-    after: tuple[float, int] | None,
+    after: UUID | None,
     limit: int,
 ) -> list[Annotation]:
     """ix_annotations_review (layer, confidence, id) WHERE source = 'model'."""
@@ -101,7 +101,8 @@ def review_page(
     if after is not None:
         # The column is REAL: compared in double precision, the last row's own value would not equal
         # itself and the next page would repeat it.
-        conf, aid = cast(after[0], REAL), after[1]
+        last, aid = cursor_row(db, Annotation, after, Annotation.confidence, Annotation.id)
+        conf = cast(last, REAL)
         stmt = stmt.where(
             or_(
                 Annotation.confidence > conf,
@@ -112,14 +113,15 @@ def review_page(
 
 
 def search_page(
-    db: Session, q: str, *, layer: Layer | None, after: int | None, limit: int
+    db: Session, q: str, *, layer: Layer | None, after: UUID | None, limit: int
 ) -> list[Annotation]:
     """ix_annotations_label_trgm (ILIKE with escaped input, BE M12); newest rows first by id."""
     stmt = select(Annotation).where(Annotation.label.ilike(f"%{escape_like(q)}%", escape="\\"))
     if layer is not None:
         stmt = stmt.where(Annotation.layer == layer)
     if after is not None:
-        stmt = stmt.where(Annotation.id < after)
+        (aid,) = cursor_row(db, Annotation, after, Annotation.id)
+        stmt = stmt.where(Annotation.id < aid)
     return list(db.scalars(stmt.order_by(Annotation.id.desc()).limit(limit + 1)))
 
 
