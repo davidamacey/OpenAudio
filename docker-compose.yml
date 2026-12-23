@@ -175,7 +175,12 @@ services:
     ports:
       - "${API_BIND_ADDRESS:-0.0.0.0}:${BACKEND_PORT:-5474}:8080"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      # urlopen raises on a 4xx or 5xx status; the image has no curl.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=4)"
       interval: 10s
       timeout: 5s
       retries: 5
@@ -287,7 +292,12 @@ services:
     ports:
       - "127.0.0.1:${FLOWER_PORT:-5475}:5555"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:5555/healthcheck"]
+      # urlopen raises on a 4xx or 5xx status; the image has no curl.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:5555/healthcheck', timeout=8)"
       interval: 30s
       timeout: 10s
       retries: 3
