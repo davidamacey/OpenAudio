@@ -3,7 +3,7 @@ limits, and a lock or statement timeout on a request answers 503.
 
 No database is needed: SQLAlchemy's `do_connect` event shows the arguments the driver would get and
 stops the connection there.
-https://docs.sqlalchemy.org/en/20/core/events.html#sqlalchemy.events.DialectEvents.do_connect
+https://docs.sqlalchemy.org/en/21/core/events.html#sqlalchemy.events.DialectEvents.do_connect
 """
 
 from __future__ import annotations
