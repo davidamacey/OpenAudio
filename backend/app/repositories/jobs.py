@@ -251,14 +251,16 @@ def stale_ids(
     *,
     queued_before: datetime,
     running_before: datetime,
+    queued_kinds: Sequence[JobKind],
     untimed: Sequence[JobKind],
     limit: int,
 ) -> list[int]:
-    """ix_jobs_status_created_at: sent jobs never picked up (a job not yet sent has no celery_id,
-    so a batch's waiting jobs are never here), and running jobs past the time limit (their worker
-    died without a redelivery; `untimed` kinds, the parents, run as long as their children). No
-    lock: the reaper locks each one after its parents. Sorted here, not in SQL: ORDER BY id with a
-    LIMIT makes the planner walk the primary key through every job instead of using the index."""
+    """ix_jobs_status_created_at: sent jobs of `queued_kinds` (those whose queue is idle) never
+    picked up (a job not yet sent has no celery_id, so a batch's waiting jobs are never here), and
+    running jobs past the time limit (their worker died without a redelivery; `untimed` kinds, the
+    parents, run as long as their children). No lock: the reaper locks each one after its parents.
+    Sorted here, not in SQL: ORDER BY id with a LIMIT makes the planner walk the primary key
+    through every job instead of using the index."""
     return sorted(
         db.scalars(
             select(Job.id)
@@ -268,6 +270,7 @@ def stale_ids(
                         Job.status == JobStatus.queued,
                         Job.celery_id.is_not(None),
                         Job.updated_at < queued_before,
+                        Job.kind.in_(queued_kinds),
                     ),
                     and_(
                         Job.status.in_([JobStatus.running, JobStatus.cancelling]),

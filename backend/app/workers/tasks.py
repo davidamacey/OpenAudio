@@ -17,7 +17,7 @@ from app.core.celery import EMBED_TEXT_TASK, TASK_TIME_LIMIT_S, celery_app, task
 from app.core.config import get_settings
 from app.db.enums import TERMINAL_STATUSES, JobKind, JobStatus
 from app.db.session import session_scope
-from app.jobs import flow
+from app.jobs import claims, flow
 from app.jobs.params import PARENT_KINDS
 from app.workers.context import Handler, execute
 
@@ -55,7 +55,8 @@ assert set(HANDLERS) == RUNNABLE, "every runnable job kind needs a handler"
 
 log = logging.getLogger(__name__)
 
-# A job enqueued this long ago and still queued was lost (broker down, no worker for its queue).
+# A job enqueued this long ago and still queued, on a queue no worker has taken a job from for as
+# long, was lost (broker down, no worker for its queue).
 QUEUED_GRACE = timedelta(hours=12)
 
 
@@ -103,6 +104,7 @@ def fan_out_batch(job_id: int) -> None:
     the batch with its message instead of leaving it queued for the reaper."""
     from app.services.work import expand_batch
 
+    claims.record(flow.FAN_OUT_QUEUE)
     try:
         with session_scope() as db:
             expand_batch(db, job_id)
@@ -116,9 +118,17 @@ def fan_out_batch(job_id: int) -> None:
 
 @celery_app.task(name="openaudio.reap_stale_jobs")
 def reap_stale_jobs() -> int:
+    """Fail lost jobs. Whether a queue is being worked is read from Redis first; when it cannot be
+    read, nothing is reaped this run (a lost job waits for the next run, a live one is never
+    failed on a guess)."""
+    idle = claims.idle_queues(flow.queues(), QUEUED_GRACE)
+    if idle is None:
+        log.warning("the reaper could not read the queue claims from Redis; reaping nothing")
+        return 0
     with session_scope() as db:
         return flow.reap_stale(
             db,
             queued_for=QUEUED_GRACE,
             running_for=timedelta(seconds=TASK_TIME_LIMIT_S + 600),
+            idle_queues=idle,
         )

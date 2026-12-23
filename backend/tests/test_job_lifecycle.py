@@ -23,6 +23,7 @@ from tests.job_fakes import FakeDb, FakeJobs, scope
 
 WAVE = 8
 FAN_OUT = "openaudio.fan_out_batch"
+ALL_IDLE = frozenset(flow.queues())
 
 
 @pytest.fixture
@@ -132,7 +133,10 @@ def test_the_reaper_locks_parents_before_the_stale_step(fake: FakeJobs, db: Fake
     step.updated_at = datetime.now(UTC) - timedelta(days=2)
     fake.stale_rows = [step.id]
     reaped = flow.reap_stale(
-        _session(db), queued_for=timedelta(hours=1), running_for=timedelta(hours=1)
+        _session(db),
+        queued_for=timedelta(hours=1),
+        running_for=timedelta(hours=1),
+        idle_queues=ALL_IDLE,
     )
     assert reaped == 1 and step.status == JobStatus.failed
     fake.assert_parents_locked_first()

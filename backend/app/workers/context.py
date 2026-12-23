@@ -29,7 +29,7 @@ from app.db.enums import (
 )
 from app.db.models import Job, JobOutput, Recording
 from app.db.session import session_scope
-from app.jobs import flow
+from app.jobs import claims, flow
 from app.ml import catalog
 from app.repositories import jobs as jobs_repo
 from app.sound import audio as media_audio
@@ -209,15 +209,30 @@ Handler = Callable[[JobContext], None]
 
 
 def _claim(job_id: int, settings: Settings) -> tuple[Job, RecordingRef | None] | None:
+    """Take the job (`_take`), then note that its queue is being worked (`claims`), after the
+    transaction so no row lock is held while Redis answers."""
+    kind, claimed = _take(job_id, settings)
+    if kind is not None:
+        claims.record(flow.queue_of(kind))
+    return claimed
+
+
+def _take(
+    job_id: int, settings: Settings
+) -> tuple[JobKind | None, tuple[Job, RecordingRef | None] | None]:
     """Mark the job running, counting deliveries (poison files fail after JOB_MAX_DELIVERIES).
-    Its parents are locked first: ending the job here also updates them."""
+    Its parents are locked first: ending the job here also updates them. Answers the job's kind
+    (None when the row is gone) and the job to run, if any."""
     with session_scope() as db:
         job = flow.lock_lineage(db, job_id)
-        if job is None or job.status in TERMINAL_STATUSES:
-            return None
+        if job is None:
+            return None, None
+        kind = job.kind
+        if job.status in TERMINAL_STATUSES:
+            return kind, None
         if job.status == JobStatus.cancelling:
             flow.finish(db, job, JobStatus.cancelled)
-            return None
+            return kind, None
         job.deliveries += 1
         if job.deliveries > settings.job_max_deliveries:
             flow.finish(
@@ -229,13 +244,13 @@ def _claim(job_id: int, settings: Settings) -> tuple[Job, RecordingRef | None] |
                     "a crash on this file); not retrying"
                 ),
             )
-            return None
+            return kind, None
         job.status = JobStatus.running
         job.started_at = flow.now()
         rec = db.get(Recording, job.recording_id) if job.recording_id else None
         db.flush()
         db.expunge(job)
-        return job, (RecordingRef.of(rec) if rec else None)
+        return kind, (job, RecordingRef.of(rec) if rec else None)
 
 
 def _end(job_id: int, status: JobStatus, **fields: Any) -> None:

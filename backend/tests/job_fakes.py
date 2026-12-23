@@ -305,3 +305,26 @@ def scope(db: FakeDb) -> Iterator[FakeDb]:
     """`session_scope` for one fake session."""
     yield db
     db.commit()
+
+
+class FakeRedis:
+    """The two Redis calls the claim clock makes, in memory; `down` makes every call fail."""
+
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+        self.down = False
+
+    def _check(self) -> None:
+        if self.down:
+            from redis.exceptions import ConnectionError as RedisConnectionError
+
+            raise RedisConnectionError("Redis is down")
+
+    def set(self, name: str, value: str) -> bool:
+        self._check()
+        self.values[name] = value
+        return True
+
+    def mget(self, keys: Sequence[str]) -> list[str | None]:
+        self._check()
+        return [self.values.get(k) for k in keys]

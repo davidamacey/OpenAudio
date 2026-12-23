@@ -15,7 +15,7 @@ other instead of deadlocking (PostgreSQL manual, "Deadlocks": take locks in a co
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -395,15 +395,41 @@ def _revoke_after_commit(db: Session, jobs: Sequence[Job]) -> None:
         db.info.setdefault(_REVOKE, []).extend(ids)
 
 
-def reap_stale(db: Session, *, queued_for: timedelta, running_for: timedelta) -> int:
-    """Fail jobs that were sent but never picked up, and running ones whose worker died. Each one
-    is locked after its parents and committed on its own, so the reaper holds one tree at a time."""
+def queue_of(kind: JobKind) -> str:
+    """The queue a job's task is sent to: a batch's fan-out, or the router's queue for its kind."""
+    from app.core.celery import queue_for
+
+    return FAN_OUT_QUEUE if kind == JobKind.batch else queue_for(kind)
+
+
+def queues() -> list[str]:
+    """Every queue a job's task can wait in."""
+    return sorted({queue_of(kind) for kind in JobKind if kind not in _UNSENT_KINDS})
+
+
+# Parents that own no task of their own: their children are sent, never they.
+_UNSENT_KINDS = job_params.PARENT_KINDS - {JobKind.batch}
+
+
+def reap_stale(
+    db: Session,
+    *,
+    queued_for: timedelta,
+    running_for: timedelta,
+    idle_queues: Collection[str],
+) -> int:
+    """Fail jobs that were sent but never picked up, and running ones whose worker died. A queued
+    job is lost only when its queue is idle (`claims.idle_queues`: no worker took a job from it for
+    the grace); one waiting behind a busy queue is left alone. Each one is locked after its parents
+    and committed on its own, so the reaper holds one tree at a time."""
     queued_before, running_before = now() - queued_for, now() - running_for
+    lost_kinds = sorted(k for k in JobKind if k not in _UNSENT_KINDS and queue_of(k) in idle_queues)
     reaped = 0
     for job_id in jobs_repo.stale_ids(
         db,
         queued_before=queued_before,
         running_before=running_before,
+        queued_kinds=lost_kinds,
         untimed=sorted(job_params.PARENT_KINDS),
         limit=REAP_LIMIT,
     ):
@@ -411,7 +437,12 @@ def reap_stale(db: Session, *, queued_for: timedelta, running_for: timedelta) ->
         if job is None:
             db.rollback()
             continue
-        if job.status == JobStatus.queued and job.celery_id and job.updated_at < queued_before:
+        if (
+            job.status == JobStatus.queued
+            and job.celery_id
+            and job.updated_at < queued_before
+            and job.kind in lost_kinds
+        ):
             finish(
                 db, job, JobStatus.failed, error="no worker picked the job up; check the workers"
             )

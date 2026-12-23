@@ -39,6 +39,8 @@ from tests.db import factories
 
 pytestmark = pytest.mark.db
 UI = RequestedVia.ui
+# No worker has taken a job from any queue for the grace: every sent, unclaimed job is lost.
+ALL_IDLE = frozenset(flow.queues())
 
 
 def kinds(sent: list[tuple[str, str, int]]) -> list[str]:
@@ -155,10 +157,29 @@ def test_reaper_fails_lost_jobs_only(db: Session) -> None:
     waiting = flow.create(db, JobKind.vad, StepParams(), via=UI, recording_id=rec.id)
     db.flush()
     db.execute(Job.__table__.update().where(Job.id == lost.id).values(updated_at=old))
-    assert flow.reap_stale(db, queued_for=timedelta(hours=1), running_for=timedelta(hours=1)) == 1
+    assert (
+        flow.reap_stale(
+            db, queued_for=timedelta(hours=1), running_for=timedelta(hours=1), idle_queues=ALL_IDLE
+        )
+        == 1
+    )
     db.refresh(lost)
     db.refresh(waiting)
     assert lost.status == JobStatus.failed and waiting.status == JobStatus.queued
+
+
+def test_the_reaper_leaves_a_job_waiting_on_a_busy_queue(db: Session) -> None:
+    rec = factories.recording(db)
+    behind = flow.create(db, JobKind.diarization, StepParams(), via=UI, recording_id=rec.id)
+    behind.celery_id = "x"
+    db.flush()
+    old = datetime.now(UTC) - timedelta(days=2)
+    db.execute(Job.__table__.update().where(Job.id == behind.id).values(updated_at=old))
+    reaped = flow.reap_stale(
+        db, queued_for=timedelta(hours=1), running_for=timedelta(hours=1), idle_queues={"cpu"}
+    )
+    db.refresh(behind)
+    assert reaped == 0 and behind.status == JobStatus.queued
 
 
 def _model_rows(db: Session, recording_id: int, layer: Layer) -> int:
@@ -290,7 +311,12 @@ def test_a_lost_fan_out_send_is_reaped(db: Session) -> None:
     assert parent is not None and parent.status == JobStatus.queued and parent.celery_id
     old = datetime.now(UTC) - timedelta(days=2)
     db.execute(Job.__table__.update().where(Job.id == parent.id).values(updated_at=old))
-    assert flow.reap_stale(db, queued_for=timedelta(hours=1), running_for=timedelta(hours=1)) == 1
+    assert (
+        flow.reap_stale(
+            db, queued_for=timedelta(hours=1), running_for=timedelta(hours=1), idle_queues=ALL_IDLE
+        )
+        == 1
+    )
     db.refresh(parent)
     assert parent.status == JobStatus.failed and "no worker" in (parent.error or "")
 

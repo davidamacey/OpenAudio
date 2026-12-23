@@ -29,6 +29,7 @@ from app.workers.handlers import ingest as ingest_handler
 from tests.job_fakes import FakeDb, FakeJobs, scope
 
 UI = RequestedVia.ui
+ALL_IDLE = frozenset(flow.queues())
 
 
 class Store:
@@ -126,7 +127,12 @@ def test_a_reaped_ingest_fails_its_recording(fake: FakeJobs, db: FakeDb) -> None
     job = fake.new(JobKind.ingest, recording_id=rec.id, celery_id="lost")
     job.updated_at = datetime.now(UTC) - timedelta(days=2)
     fake.stale_rows = [job.id]
-    flow.reap_stale(_session(db), queued_for=timedelta(hours=1), running_for=timedelta(hours=1))
+    flow.reap_stale(
+        _session(db),
+        queued_for=timedelta(hours=1),
+        running_for=timedelta(hours=1),
+        idle_queues=ALL_IDLE,
+    )
     assert job.status == JobStatus.failed and rec.status == RecordingStatus.failed
 
 
