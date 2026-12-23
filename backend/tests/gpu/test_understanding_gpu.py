@@ -120,13 +120,24 @@ def test_spoof_scores_rank_the_synthetic_clip_above_real_speech(key: str) -> Non
 
 
 def test_voxtral_captions_and_counts_speakers() -> None:
-    for runner in within_budget(catalog.VOXTRAL_KEY):
-        assert isinstance(runner, AudioLanguageModel)
-        caption = runner.generate(speech("diarization/english_speech.wav"), "Describe this.", "")
-        assert any(w in caption.lower() for w in ("speech", "speak", "man", "country"))
-        answer = runner.generate(
-            speech("diarization/two_speakers.wav"),
-            "How many people speak? Answer with a number.",
-            "",
-        )
-        assert "2" in answer or "two" in answer.lower()
+    """On a card whose budget is below Voxtral's size, what the worker does is refuse to load it,
+    and that is what is checked there."""
+    spec = catalog.BY_KEY[catalog.VOXTRAL_KEY]
+    registry = catalog.registry()
+    if catalog.vram_shortfall(spec, {"budget_mb": int(registry.budget_gb * 1024)}):
+        refusal = rf"{spec.vram_gb:.1f} GB needed but only .* GB budget is free"
+        with pytest.raises(MemoryError, match=refusal), registry.use(spec.key):
+            pytest.fail("the registry loaded a model above its budget")
+    else:
+        for runner in within_budget(spec.key):
+            assert isinstance(runner, AudioLanguageModel)
+            caption = runner.generate(
+                speech("diarization/english_speech.wav"), "Describe this.", ""
+            )
+            assert any(w in caption.lower() for w in ("speech", "speak", "man", "country"))
+            answer = runner.generate(
+                speech("diarization/two_speakers.wav"),
+                "How many people speak? Answer with a number.",
+                "",
+            )
+            assert "2" in answer or "two" in answer.lower()

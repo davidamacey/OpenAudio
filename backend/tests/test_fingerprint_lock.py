@@ -68,6 +68,7 @@ def _job(world: _World, tmp_path: Path) -> Any:
         require_recording=lambda: rec,
         canonical_path=lambda: tmp_path / "a.flac",
         settings=SimpleNamespace(fingerprint_dir=tmp_path / "index"),
+        scratch=tmp_path / "scratch",
         session=world.session,
         progress=lambda *_, **__: None,
     )
@@ -75,7 +76,7 @@ def _job(world: _World, tmp_path: Path) -> Any:
 
 @pytest.fixture
 def olaf_job(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(handler, "Olaf", lambda: world)
+    monkeypatch.setattr(handler, "Olaf", SimpleNamespace(for_library=lambda _home: world))
     monkeypatch.setattr(handler, "model_run", lambda *_: nullcontext((None, 7)))
     monkeypatch.setattr(handler, "finish_run", lambda *_: None)
 
@@ -110,10 +111,10 @@ def test_a_rebuild_indexes_under_the_lock_with_no_session_open(
         cli.rec_repo, "ready_page", lambda _db, *, after_id, **_: [] if after_id else [rec]
     )
 
-    def for_folder(folder: Path, _home: Path) -> _World:
+    def for_library(_home: Path, folder: Path) -> _World:
         folder.mkdir()
         return world
 
-    monkeypatch.setattr(cli.olaf.Olaf, "for_folder", for_folder)
+    monkeypatch.setattr(cli.olaf.Olaf, "for_library", for_library)
     assert cli.rebuild() == 0
     assert world.writes == [(0, True)] and not world.locked

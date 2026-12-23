@@ -52,7 +52,7 @@ def rebuild() -> int:
         tempfile.TemporaryDirectory(dir=settings.scratch_dir, prefix="olaf-home-") as home,
         matches_repo.lock_index(get_direct_engine()),
     ):
-        index = olaf.Olaf.for_folder(fresh, Path(home))
+        index = olaf.Olaf.for_library(Path(home), fresh)
         after = 0
         while True:
             # One short session per page: none is open while Olaf runs.

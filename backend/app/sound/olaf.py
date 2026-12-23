@@ -5,8 +5,9 @@ and configuration.md).
 id); `olaf query --fragmented --format json FILE` prints one JSON object per 30 s query fragment. Olaf
 decodes audio itself (libav is linked in). Its config is `~/.olaf/olaf_config.json` when present,
 else `olaf_config.json` beside the binary, whose `db_folder` the image points under FINGERPRINT_DIR.
-A rebuild writes a copy of that config with another `db_folder` under a private HOME, indexes into
-the fresh folder and then swaps it in.
+Every call here writes a copy of that config, sized for a library (FINGERPRINT_MAX_RESULTS), under a
+private HOME; a rebuild also gives it another `db_folder`, indexes into the fresh folder and then
+swaps it in.
 """
 
 from __future__ import annotations
@@ -22,6 +23,10 @@ from app.analysis.matches import parse
 
 QUERY_TIMEOUT_S = 1800  # a 4 h recording, fragment by fragment
 STORE_TIMEOUT_S = 3600
+# Matches Olaf returns per query (per 30 s fragment with --fragmented); its own default is 50
+# (targets/cli/olaf_cli_config.zig). Each stored recording takes one per time offset, and a deleted one
+# keeps its own until a rebuild, so a library with many copies of one file needs far more.
+FINGERPRINT_MAX_RESULTS = 500
 
 
 class OlafError(RuntimeError):
@@ -46,24 +51,25 @@ def image_config() -> dict[str, Any]:
 
 
 class Olaf:
-    def __init__(self, home: Path | None = None) -> None:
+    def __init__(self, home: Path) -> None:
         """`home`: a private HOME whose `.olaf/olaf_config.json` overrides the image's config."""
         self.home = home
 
     @classmethod
-    def for_folder(cls, db_folder: Path, home: Path) -> Olaf:
-        """An Olaf that reads and writes the index in `db_folder` (rebuilds)."""
+    def for_library(cls, home: Path, db_folder: Path | None = None) -> Olaf:
+        """An Olaf with the image's config, sized for a library, written under `home`; it reads
+        and writes the index in `db_folder` when given (rebuilds), else the image's."""
         config = image_config()
-        config["db_folder"] = f"{db_folder}/"
+        config["max_results"] = FINGERPRINT_MAX_RESULTS
+        if db_folder is not None:
+            db_folder.mkdir(parents=True, exist_ok=True)
+            config["db_folder"] = f"{db_folder}/"
         (home / ".olaf").mkdir(parents=True, exist_ok=True)
         (home / ".olaf" / "olaf_config.json").write_text(json.dumps(config), encoding="utf-8")
-        db_folder.mkdir(parents=True, exist_ok=True)
         return cls(home)
 
     def _run(self, args: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ)
-        if self.home is not None:
-            env["HOME"] = str(self.home)
+        env = {**os.environ, "HOME": str(self.home)}
         try:
             proc = subprocess.run(
                 [str(binary()), *args],

@@ -87,11 +87,13 @@ class Transcript:
 @dataclass(frozen=True)
 class AudioInput:
     """Mono float32 audio at the runner's rate, the canonical file it came from, and a language
-    hint (None: detect). Local runners read `audio`; a remote service uploads `path`."""
+    hint (None: detect). Local runners read `audio`; a remote service uploads `path` and calls
+    `check` while it waits, which raises to stop the job (a cancel)."""
 
     audio: np.ndarray
     path: Path
     language: str | None
+    check: Callable[[], None] = lambda: None
 
 
 @dataclass(frozen=True)

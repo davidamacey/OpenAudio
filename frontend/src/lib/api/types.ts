@@ -709,6 +709,7 @@ export type RecordingMatch = {
 
 export type RecordingMatches = {
   items: Array<RecordingMatch>;
+  omitted: number;
 };
 
 export type RecordingQuality = {

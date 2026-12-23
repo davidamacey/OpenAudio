@@ -133,13 +133,35 @@ def test_matches_replace_both_directions_and_count_duplicates(db: Session) -> No
     run_c = factories.run(db, c, ModelTask.fingerprint)
     matches_repo.replace_for(db, c.id, run_c.id, [])
     db.flush()
-    listed = matches.recording_matches(db, a.public_id)
+    listed = matches.recording_matches(db, a.public_id, limit=10)
     assert [(m.other.id, m.kind) for m in listed.items] == [(b.public_id, MatchKind.duplicate)]
     assert views.recording(db, a).duplicate_count == 1
     db.refresh(b)
     assert b.fingerprinted_at is not None
     matches_repo.replace_for(db, a.id, factories.run(db, a, ModelTask.fingerprint).id, [])
     assert db.scalars(select(RecordingMatch)).all() == []
+
+
+def test_a_long_match_list_keeps_the_duplicates_and_counts_the_rest(db: Session) -> None:
+    rec, dup, near, far = (factories.recording(db) for _ in range(4))
+    run = factories.run(db, rec, ModelTask.fingerprint)
+    row = {"start_s": 0.0, "end_s": 12.0, "other_start_s": 0.0, "other_end_s": 12.0}
+    matches_repo.replace_for(
+        db,
+        rec.id,
+        run.id,
+        [
+            {**row, "recording_id": rec.id, "other_recording_id": o.id, "kind": k, "score": s}
+            for o, k, s in (
+                (near, MatchKind.overlap, 0.9),
+                (far, MatchKind.overlap, 0.8),
+                (dup, MatchKind.duplicate, 0.5),
+            )
+        ],
+    )
+    listed = matches.recording_matches(db, rec.public_id, limit=2)
+    assert [m.other.id for m in listed.items] == [dup.public_id, near.public_id]
+    assert listed.omitted == 1
 
 
 def test_unknown_or_unready_ids_are_not_indexed_originals(db: Session) -> None:
@@ -253,7 +275,11 @@ PLANS = {
     ),
     "matches of a recording": (
         "ix_recording_matches_recording_id_kind",
-        lambda db, s: matches_repo.of_recording(db, s["rec"]),
+        lambda db, s: matches_repo.of_recording(db, s["rec"], limit=50),
+    ),
+    "recordings a run's matches name": (
+        "pk_recordings",
+        lambda db, s: matches_repo.lock_existing(db, [s["rec"]]),
     ),
     "duplicate counts": (
         "ix_recording_matches_recording_id_kind",

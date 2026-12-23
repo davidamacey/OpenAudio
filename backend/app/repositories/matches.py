@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -34,11 +34,34 @@ def lock_index(engine: Engine) -> Iterator[None]:
             conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": FINGERPRINT_LOCK})
 
 
+def lock_existing(db: Session, recording_ids: Collection[int]) -> set[int]:
+    """pk_recordings. Which of these recordings still exist, each locked until commit against a
+    delete and against another writer of its matches (FOR NO KEY UPDATE, so rows that only
+    reference it are still written). Id order, the order a delete locks a family."""
+    return set(
+        db.scalars(
+            select(Recording.id)
+            .where(Recording.id.in_(recording_ids))
+            .order_by(Recording.id)
+            .with_for_update(key_share=True)
+        )
+    )
+
+
 def replace_for(
     db: Session, recording_id: int, run_id: int, rows: Sequence[dict[str, Any]]
 ) -> None:
-    """Every match of the recording, both directions, replaced by this run's. Deletes use
-    ix_recording_matches_recording_id_kind and ix_recording_matches_other_recording_id."""
+    """Every match of the recording, both directions, replaced by this run's; rows naming a
+    recording deleted since the query are dropped. The recordings are locked before any match row
+    (parent before child). Deletes use ix_recording_matches_recording_id_kind and
+    ix_recording_matches_other_recording_id."""
+    named = {recording_id}.union(*({r["recording_id"], r["other_recording_id"]} for r in rows))
+    present = lock_existing(db, named)
+    kept = [
+        {**r, "run_id": run_id}
+        for r in rows
+        if r["recording_id"] in present and r["other_recording_id"] in present
+    ]
     db.execute(
         delete(RecordingMatch).where(
             or_(
@@ -47,8 +70,8 @@ def replace_for(
             )
         )
     )
-    if rows:
-        db.execute(insert(RecordingMatch), [{**r, "run_id": run_id} for r in rows])
+    if kept:
+        db.execute(insert(RecordingMatch), kept)
     db.execute(
         update(Recording)
         .where(Recording.id == recording_id)
@@ -56,15 +79,16 @@ def replace_for(
     )
 
 
-def of_recording(db: Session, recording_id: int) -> list[RecordingMatch]:
-    """ix_recording_matches_recording_id_kind; duplicates first, then by score."""
-    return list(
-        db.scalars(
-            select(RecordingMatch)
-            .where(RecordingMatch.recording_id == recording_id)
-            .order_by(RecordingMatch.kind, RecordingMatch.score.desc(), RecordingMatch.id)
-        )
-    )
+def of_recording(db: Session, recording_id: int, *, limit: int) -> tuple[list[RecordingMatch], int]:
+    """ix_recording_matches_recording_id_kind; duplicates first, then by score: at most `limit`
+    of the recording's matches, and how many it has (counted before the limit, one query)."""
+    rows = db.execute(
+        select(RecordingMatch, func.count().over())
+        .where(RecordingMatch.recording_id == recording_id)
+        .order_by(RecordingMatch.kind, RecordingMatch.score.desc(), RecordingMatch.id)
+        .limit(limit)
+    ).all()
+    return [row[0] for row in rows], int(rows[0][1]) if rows else 0
 
 
 def duplicate_counts(db: Session, recording_ids: Sequence[int]) -> dict[int, int]:

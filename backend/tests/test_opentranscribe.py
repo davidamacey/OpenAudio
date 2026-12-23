@@ -2,16 +2,31 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
+from uuid import uuid4
 
 import httpx
 import numpy as np
 import pytest
 
 from app.core.config import Settings
-from app.ml.runners.opentranscribe import OpenTranscribeClient, OpenTranscribeError, to_segments
+from app.db.enums import JobKind, JobStatus
+from app.ml.runners.opentranscribe import (
+    POLL_S,
+    OpenTranscribeClient,
+    OpenTranscribeError,
+    to_segments,
+)
 from app.ml.runtime import AudioInput
+from app.storage.local import LocalStorage
+from app.workers import context
+from app.workers.context import JobCancelled
+from app.workers.handlers import language
 
 TOKEN = "otst_" + "0" * 32 + "_" + "x" * 43
 
@@ -75,13 +90,16 @@ class FakeOpenTranscribe:
         return httpx.Response(404)
 
 
-def client_for(fake: FakeOpenTranscribe) -> OpenTranscribeClient:
+def client_for(
+    fake: Callable[[httpx.Request], httpx.Response],
+    sleep: Callable[[float], None] = lambda _s: None,
+) -> OpenTranscribeClient:
     http = httpx.Client(
         base_url="http://ot.test",
         transport=httpx.MockTransport(fake),
         headers={"Authorization": f"Bearer {TOKEN}"},
     )
-    return OpenTranscribeClient(settings(), client=http, sleep=lambda _s: None)
+    return OpenTranscribeClient(settings(), client=http, sleep=sleep)
 
 
 def _input(tmp_path: Path) -> AudioInput:
@@ -126,3 +144,77 @@ def test_settings_refuse_the_provider_without_url_and_token() -> None:
                 "transcription_provider": "opentranscribe",
             }
         )
+
+
+class _Cancel:
+    """A job cancelled while the client first sleeps; `check` then raises, as ctx.progress does."""
+
+    def __init__(self) -> None:
+        self.asked = False
+        self.sleeps: list[float] = []
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.asked = True
+
+    def check(self) -> None:
+        if self.asked:
+            raise JobCancelled("cancelled")
+
+
+def test_a_cancel_during_the_wait_stops_within_one_poll_and_deletes_the_remote_file(
+    tmp_path: Path,
+) -> None:
+    fake, cancel = FakeOpenTranscribe(["processing"]), _Cancel()
+    fake.throttled = True
+    client = client_for(fake, sleep=cancel.sleep)
+    with pytest.raises(JobCancelled):
+        client.transcribe(replace(_input(tmp_path), check=cancel.check))
+    assert cancel.sleeps == [POLL_S]
+    # OpenTranscribe cancels a file's running task when the file is deleted.
+    assert fake.calls[-2:] == [("DELETE", "/api/files/f-1"), ("DELETE", "/api/files/f-1/purge")]
+
+
+def test_a_cancel_during_a_long_rate_limit_is_seen_within_one_poll(tmp_path: Path) -> None:
+    cancel = _Cancel()
+    client = client_for(
+        lambda _r: httpx.Response(429, headers={"Retry-After": "600"}), sleep=cancel.sleep
+    )
+    with pytest.raises(JobCancelled):
+        client.transcribe(replace(_input(tmp_path), check=cancel.check))
+    assert cancel.sleeps == [POLL_S]
+
+
+def test_cancelling_the_job_stops_its_transcription(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The transcription step hands the runner the job's own cancel check (JobContext.progress)."""
+    fake = FakeOpenTranscribe(["processing"])
+    fake.throttled = True
+    job = SimpleNamespace(status=JobStatus.running, progress=0.0)
+
+    def cancelled_while_asleep(_seconds: float) -> None:
+        assert job.status == JobStatus.running, "the client slept again after the cancel"
+        job.status = JobStatus.cancelling
+
+    runner = client_for(fake, sleep=cancelled_while_asleep)
+    ctx = context.JobContext(
+        job_id=1,
+        public_id=uuid4(),
+        kind=JobKind.transcription,
+        params={"options": {}},
+        recording=None,
+        collection_id=None,
+        scratch=tmp_path,
+        settings=settings(),
+        store=cast(LocalStorage, None),
+    )
+    monkeypatch.setattr(context.JobContext, "session", lambda _self: nullcontext(None))
+    monkeypatch.setattr(context.JobContext, "require_recording", lambda _self: None)
+    monkeypatch.setattr(context.JobContext, "canonical_path", lambda _self: _input(tmp_path).path)
+    monkeypatch.setattr(context.jobs_repo, "lock", lambda *_: job)
+    monkeypatch.setattr(language, "model_run", lambda *_: nullcontext((runner, 7)))
+    monkeypatch.setattr(language.media_audio, "read_mono", lambda *_: np.zeros(16000, np.float32))
+    with pytest.raises(JobCancelled):
+        language.run_transcription(ctx)
+    assert ("DELETE", "/api/files/f-1") in fake.calls

@@ -3506,10 +3506,16 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "omitted": {
+            "description": "Matches past `limit`, which are not in `items`.",
+            "title": "Omitted",
+            "type": "integer"
           }
         },
         "required": [
-          "items"
+          "items",
+          "omitted"
         ],
         "title": "RecordingMatches",
         "type": "object"
@@ -10755,7 +10761,7 @@
     },
     "/api/v1/recordings/{recording_id}/matches": {
       "get": {
-        "description": "Other recordings that share audio with this one (duplicates, excerpts, overlaps).",
+        "description": "Other recordings that share audio with this one (duplicates, excerpts, overlaps),\nduplicates first.",
         "operationId": "recording_matches_api_v1_recordings__recording_id__matches_get",
         "parameters": [
           {
@@ -10766,6 +10772,18 @@
               "format": "uuid",
               "title": "Recording Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           }
         ],

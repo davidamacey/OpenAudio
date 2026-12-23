@@ -12,6 +12,9 @@ Client of OpenTranscribe's public API (transcribe-app `backend/app`, read at HEA
   `[start_s, end_s, char_start, char_end, score]` tuples into `text` (`schemas/transcript.py`,
   `services/transcripts/segment_words.py`); an empty page with `redaction_pending` is retried;
 * `DELETE /api/files/{uuid}` then `DELETE /api/files/{uuid}/purge` (`cancel_upload.py`, `trash.py`).
+  The first cancels a running task (`trash_service._after_trash`), so a cancelled job stops the remote
+  work too; `POST /api/files/{uuid}/cancel` takes a signed-in session, not a service token.
+Every wait calls `AudioInput.check` at least each POLL_S, which raises when the job is cancelled.
 Rate limits answer 429 with Retry-After, honoured here. The upload takes no language option: the
 service's account setting decides it.
 """
@@ -120,7 +123,16 @@ class OpenTranscribeClient:
             )
         return self._client
 
-    def _call(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+    def _pause(self, seconds: float, check: Callable[[], None]) -> None:
+        """Sleep, calling `check` after at most POLL_S at a time."""
+        while seconds > 0:
+            self._sleep(min(seconds, POLL_S))
+            seconds -= POLL_S
+            check()
+
+    def _call(
+        self, method: str, url: str, *, check: Callable[[], None] = lambda: None, **kwargs: Any
+    ) -> httpx.Response:
         for _ in range(5):
             try:
                 resp = self._http().request(method, url, **kwargs)
@@ -128,7 +140,7 @@ class OpenTranscribeClient:
                 raise OpenTranscribeError(f"OpenTranscribe is unreachable: {exc}") from exc
             if resp.status_code != 429:
                 return resp
-            self._sleep(float(resp.headers.get("Retry-After", "5")))
+            self._pause(float(resp.headers.get("Retry-After", "5")), check)
         raise OpenTranscribeError("OpenTranscribe kept answering 429 (rate limit)")
 
     @staticmethod
@@ -139,7 +151,7 @@ class OpenTranscribeClient:
         except ValueError:
             return resp.text[:300]
 
-    def submit(self, path: Path) -> str:
+    def submit(self, path: Path, check: Callable[[], None]) -> str:
         with path.open("rb") as fh:
             resp = self._call(
                 "POST",
@@ -147,6 +159,7 @@ class OpenTranscribeClient:
                 files={"file": (path.name, fh, "audio/flac")},
                 headers={"X-Skip-Summary": "true"},
                 timeout=UPLOAD_TIMEOUT,
+                check=check,
             )
         if resp.status_code not in (200, 201, 202):
             raise OpenTranscribeError(
@@ -157,10 +170,12 @@ class OpenTranscribeClient:
             raise OpenTranscribeError("OpenTranscribe returned no file id")
         return str(file_id)
 
-    def wait(self, file_id: str) -> None:
+    def wait(self, file_id: str, check: Callable[[], None]) -> None:
         started = time.monotonic()
         while True:
-            resp = self._call("GET", f"/api/files/{file_id}", params={"segment_limit": 1})
+            resp = self._call(
+                "GET", f"/api/files/{file_id}", params={"segment_limit": 1}, check=check
+            )
             if resp.status_code != 200:
                 raise OpenTranscribeError(
                     f"status check failed ({resp.status_code}): {self._detail(resp)}"
@@ -176,23 +191,23 @@ class OpenTranscribeClient:
                 raise OpenTranscribeError(
                     "OpenTranscribe did not finish in OPENTRANSCRIBE_TIMEOUT_S"
                 )
-            self._sleep(POLL_S)
+            self._pause(POLL_S, check)
 
-    def segments(self, file_id: str) -> list[dict[str, Any]]:
+    def segments(self, file_id: str, check: Callable[[], None]) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         cursor: str | None = None
         for _attempt in range(60):
             params: dict[str, Any] = {"include": "words", "segment_limit": PAGE}
             if cursor:
                 params["segment_cursor"] = cursor
-            resp = self._call("GET", f"/api/files/{file_id}/segments", params=params)
+            resp = self._call("GET", f"/api/files/{file_id}/segments", params=params, check=check)
             if resp.status_code != 200:
                 raise OpenTranscribeError(
                     f"could not read the transcript ({resp.status_code}): {self._detail(resp)}"
                 )
             page = resp.json()
             if page.get("redaction_pending") and not page.get("transcript_segments"):
-                self._sleep(POLL_S)
+                self._pause(POLL_S, check)
                 continue
             out.extend(page.get("transcript_segments") or [])
             cursor = page.get("next_segment_cursor")
@@ -210,10 +225,10 @@ class OpenTranscribeClient:
 
     def transcribe(self, item: AudioInput) -> Transcript:
         self.load()
-        file_id = self.submit(item.path)
+        file_id = self.submit(item.path, item.check)
         try:
-            self.wait(file_id)
-            segments = to_segments(self.segments(file_id))
+            self.wait(file_id, item.check)
+            segments = to_segments(self.segments(file_id, item.check))
         finally:
             self.delete(file_id)
         return Transcript(language=item.language, segments=segments, model_key=KEY)

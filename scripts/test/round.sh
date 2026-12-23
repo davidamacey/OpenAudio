@@ -10,7 +10,10 @@
 #
 # The stack tiers (stack, e2e, browser) replace the running instance's containers with the images the
 # images tier built. The gpu tier uses GPU_DEVICE_ID (default 0); check that the GPU is free first.
-# A red tier is never retried into green. Exit 0 only when every tier that ran passed.
+# The images tier tags each image with the commit. A tier that starts the stack (stack, e2e, browser,
+# gpu, fresh) is `blocked`, not run, unless every image was built from this commit; a red image scan
+# alone does not block it. A red tier is never retried into green. Exit 0 only when every tier asked
+# for ran and passed.
 set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 2
@@ -24,7 +27,7 @@ declare -A TIER_CMD=(
     [unit]="$UNIT"
     [shell]='for t in tests/shell/test_*.sh; do timeout 300 "$t" || exit 1; done'
     [frontend]="cd frontend && npm ci && npm run check && npm run lint && npm test && npm run build"
-    [images]="scripts/build-push.sh --no-push"
+    [images]="build_images"
     [db]="$DEV backend pytest -m db -p no:cacheprovider --timeout=300"
     [stack]="./openaudio.sh start && ./openaudio.sh health"
     [e2e]="$DEV -e OPENAUDIO_E2E_URL=http://backend:8080 backend pytest -m e2e -p no:cacheprovider --timeout=900"
@@ -33,6 +36,7 @@ declare -A TIER_CMD=(
     [fresh]="scripts/test/fresh_install.sh"
 )
 ORDER=(precommit unit shell frontend images db stack e2e browser gpu fresh)
+NEEDS_IMAGES=(stack e2e browser gpu fresh)
 REQUIRED_TOOLS=(git bash docker npm trivy curl)
 MIN_FREE_GB=60
 TIER_TIMEOUT="${TIER_TIMEOUT:-5400}"
@@ -65,6 +69,45 @@ done
 
 head="$(git rev-parse HEAD)" || exit 2
 fail=0
+
+export REPOSITORY="${OPENAUDIO_REPOSITORY:-davidamacey}" # as scripts/build-push.sh names them
+export IMAGES="backend gpu frontend postgres"
+# The tag of an image built from this tree; a changed tree is not the commit.
+ROUND_TAG="$(< VERSION)-g${head:0:12}"
+[[ -z "$(git status --porcelain)" ]] || ROUND_TAG+="-dirty"
+export ROUND_TAG
+
+# One image at a time, so a failed build or scan leaves the others built. build-push.sh tags a build
+# with --version before it scans it, so an image carrying ROUND_TAG was built from this commit
+# whether or not its scan passed.
+build_images() {
+    local name image rc=0
+    for name in $IMAGES; do
+        image="$REPOSITORY/openaudio-$name"
+        scripts/build-push.sh --no-push --only "$name" --version="$ROUND_TAG" || rc=1
+        if docker image inspect "$image:$ROUND_TAG" > /dev/null 2>&1; then
+            # The tags the stack and the fresh install run.
+            docker tag "$image:$ROUND_TAG" "$image:$(< VERSION)" || rc=1
+            docker tag "$image:$ROUND_TAG" "$image:latest" || rc=1
+        fi
+    done
+    return "$rc"
+}
+export -f build_images
+
+image_id() { docker image inspect --format '{{.Id}}' "$1" 2> /dev/null; }
+
+# The images the stack would run that were not built from this commit; nothing when all were.
+stale_images() {
+    local name image built stale=()
+    for name in $IMAGES; do
+        image="$REPOSITORY/openaudio-$name"
+        built="$(image_id "$image:$ROUND_TAG")"
+        [[ -n "$built" && "$(image_id "$image:latest")" == "$built"
+            && "$(image_id "$image:$(< VERSION)")" == "$built" ]] || stale+=("openaudio-$name")
+    done
+    echo "${stale[*]}"
+}
 
 check_preflight() {
     for tool in "${REQUIRED_TOOLS[@]}"; do
@@ -117,11 +160,24 @@ for tier in "${wanted[@]}"; do
         exit 2
     }
 done
-ran=() skipped=() red=()
+record() { # tier status seconds
+    printf '%s\t%s\t%d\t%s\n' "$1" "$2" "$3" "$out/$1.log" >> "$out/status.tsv"
+}
+
+ran=() skipped=() red=() blocked=()
 for tier in "${ORDER[@]}"; do
     if [[ ! " ${wanted[*]} " =~ \ ${tier}\  ]]; then
         skipped+=("$tier")
         continue
+    fi
+    if [[ " ${NEEDS_IMAGES[*]} " =~ \ ${tier}\  ]]; then
+        unbuilt="$(stale_images)"
+        if [[ -n "$unbuilt" ]]; then
+            echo "blocked: not built from $head: $unbuilt (run the images tier)" > "$out/$tier.log"
+            record "$tier" blocked 0
+            blocked+=("$tier")
+            continue
+        fi
     fi
     start=$SECONDS
     timeout "$TIER_TIMEOUT" bash -c "${TIER_CMD[$tier]}" > "$out/$tier.log" 2>&1
@@ -131,7 +187,7 @@ for tier in "${ORDER[@]}"; do
         status=FAIL
         red+=("$tier")
     fi
-    printf '%s\t%s\t%d\t%s\n' "$tier" "$status" "$((SECONDS - start))" "$out/$tier.log" >> "$out/status.tsv"
+    record "$tier" "$status" "$((SECONDS - start))"
     ran+=("$tier")
 done
 
@@ -140,15 +196,15 @@ done
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "tiers run: ${ran[*]:-none}"
     echo "tiers not run: ${skipped[*]:-none}"
-    if [[ ${#red[@]} -eq 0 ]]; then
+    if [[ ${#red[@]} -eq 0 && ${#blocked[@]} -eq 0 ]]; then
         if [[ ${#skipped[@]} -eq 0 ]]; then
             echo "verdict: PASS"
         else
             echo "verdict: PASS (partial)"
         fi
     else
-        echo "verdict: FAIL (${red[*]})"
+        echo "verdict: FAIL (${red[*]:-none red}${blocked[*]:+; blocked: ${blocked[*]}})"
     fi
 } > "$out/verdict.txt"
 cat "$out/verdict.txt"
-[[ ${#red[@]} -eq 0 ]]
+[[ ${#red[@]} -eq 0 && ${#blocked[@]} -eq 0 ]]

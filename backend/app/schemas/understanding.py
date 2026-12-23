@@ -15,6 +15,7 @@ MAX_EXCERPT_S = 120.0
 MAX_MEASURE_S = 30.0
 MAX_CLIP_S = 60.0
 MAX_SEARCH_LIMIT = 50
+MAX_MATCHES = 500
 MAX_QUESTION_CHARS = 2000
 
 
@@ -157,6 +158,7 @@ class RecordingMatch(BaseModel):
 
 class RecordingMatches(BaseModel):
     items: list[RecordingMatch]
+    omitted: int = Field(description="Matches past `limit`, which are not in `items`.")
 
 
 class ClipRange(Wire):

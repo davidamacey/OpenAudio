@@ -35,7 +35,7 @@ def run_fingerprint(ctx: JobContext) -> None:
         return
     path = ctx.canonical_path()
     me = str(rec.public_id)
-    olaf = Olaf()
+    olaf = Olaf.for_library(ctx.scratch / "olaf-home")
     with model_run(ctx, ModelTask.fingerprint, catalog.OLAF_KEY, {}) as (_runner, run_id):
         try:
             ctx.settings.fingerprint_dir.mkdir(parents=True, exist_ok=True)
@@ -126,7 +126,7 @@ def run_find_clip(ctx: JobContext) -> None:
             exclude.add(str(rec.public_id))
             source = f"{clock(start)}-{clock(end)} of {rec.name!r}"
         try:
-            results = Olaf().query(clip)
+            results = Olaf.for_library(ctx.scratch / "olaf-home").query(clip)
         except OlafError as exc:
             raise JobFailed(str(exc)) from exc
     finally:
