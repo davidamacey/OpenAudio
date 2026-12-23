@@ -3,14 +3,19 @@
 Ordering lives in the database, not in Celery chains: a parent `analyze` job owns one child per
 step and the next child is enqueued only when the previous one succeeds; a failed or cancelled step
 marks the rest `skipped` and fails the parent (BE M2, M3). A `batch` parent runs its children side
-by side and finishes when all of them have. Tasks are sent from an `after_commit` hook, so a worker
-never sees a job whose row is not committed, and a rolled-back request sends nothing.
+by side, at most BATCH_WAVE_SIZE at a time, and finishes when all of them have. Tasks are sent (and
+revoked) from an `after_commit` hook, so a worker never sees a job whose row is not committed, and a
+rolled-back request sends nothing.
+
+Lock order: a job's parents are locked before the job (`lock_lineage`), and a job before the jobs
+below it (`jobs_repo.lock_subtree`), on every path, so two transactions on one tree wait for each
+other instead of deadlocking (PostgreSQL manual, "Deadlocks": take locks in a consistent order).
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -18,6 +23,7 @@ from pydantic import BaseModel
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import Conflict
 from app.db.enums import TERMINAL_STATUSES, JobKind, JobStatus, RequestedVia
 from app.db.models import Job
@@ -27,6 +33,11 @@ from app.repositories import jobs as jobs_repo
 log = logging.getLogger(__name__)
 
 _PENDING = "openaudio_enqueue"
+_REVOKE = "openaudio_revoke"
+# The one task a parent has: a batch's children are created by a worker, not in the request.
+FAN_OUT_TASK = "openaudio.fan_out_batch"
+FAN_OUT_QUEUE = "cpu"
+REAP_LIMIT = 500
 Sender = Callable[[str, str, int, str], None]
 
 
@@ -34,6 +45,13 @@ def _celery_send(name: str, queue: str, job_id: int, task_id: str) -> None:
     from app.core.celery import celery_app
 
     celery_app.send_task(name, kwargs={"job_id": job_id}, queue=queue, task_id=task_id)
+
+
+def _celery_revoke(task_ids: list[str]) -> None:
+    from app.core.celery import celery_app
+
+    # revoke takes a list of ids (Celery user guide, Workers: Revoking multiple tasks).
+    celery_app.control.revoke(task_ids)
 
 
 _sender: list[Sender] = [_celery_send]
@@ -59,11 +77,47 @@ def _send_pending(session: Session) -> None:
         except Exception:
             # The row stays queued with celery_id set; the reaper fails it with a clear message.
             log.exception("could not send job %s to the broker", job_id)
+    revoked: list[str] = session.info.pop(_REVOKE, [])
+    if revoked:
+        from kombu.exceptions import OperationalError
+
+        try:
+            _celery_revoke(revoked)
+        except (OperationalError, OSError):
+            # The worker also checks the row before running, so a lost revoke is harmless.
+            log.warning(
+                "revoke of %d cancelled jobs failed; the worker will skip them", len(revoked)
+            )
 
 
 @event.listens_for(Session, "after_rollback")
 def _drop_pending(session: Session) -> None:
     session.info.pop(_PENDING, None)
+    session.info.pop(_REVOKE, None)
+
+
+def new_row(
+    kind: JobKind,
+    params: BaseModel | dict[str, Any],
+    *,
+    via: RequestedVia,
+    recording_id: int | None = None,
+    collection_id: int | None = None,
+    parent_id: int | None = None,
+) -> dict[str, Any]:
+    """The column values of a new queued job, its params validated for its kind."""
+    return {
+        "kind": kind,
+        "status": JobStatus.queued,
+        "params": job_params.validate(kind, params),
+        "result": {},
+        "recording_id": recording_id,
+        "collection_id": collection_id,
+        "parent_job_id": parent_id,
+        "requested_via": via,
+        "progress": 0.0,
+        "deliveries": 0,
+    }
 
 
 def create(
@@ -77,20 +131,23 @@ def create(
     parent: Job | None = None,
 ) -> Job:
     job = Job(
-        kind=kind,
-        status=JobStatus.queued,
-        params=job_params.validate(kind, params),
-        result={},
-        recording_id=recording_id,
-        collection_id=collection_id,
-        parent_job_id=parent.id if parent is not None else None,
-        requested_via=via,
-        progress=0.0,
-        deliveries=0,
+        **new_row(
+            kind,
+            params,
+            via=via,
+            recording_id=recording_id,
+            collection_id=collection_id,
+            parent_id=parent.id if parent is not None else None,
+        )
     )
     db.add(job)
     db.flush()
     return job
+
+
+def create_many(db: Session, rows: list[dict[str, Any]]) -> list[Job]:
+    """Many jobs from `new_row` values in one bulk insert, in the order given."""
+    return jobs_repo.insert_many(db, rows)
 
 
 def enqueue(db: Session, job: Job) -> None:
@@ -99,36 +156,72 @@ def enqueue(db: Session, job: Job) -> None:
 
     if job.kind in job_params.PARENT_KINDS:
         raise ValueError(f"{job.kind} jobs have no task; enqueue their children")
+    _send_after_commit(db, job, task_name(job.kind), queue_for(job.kind))
+
+
+def enqueue_fan_out(db: Session, batch: Job) -> None:
+    """Send the task that creates a batch's children; the reaper fails the batch if it is lost."""
+    if batch.kind != JobKind.batch:
+        raise ValueError(f"only a batch fans out, not {batch.kind}")
+    _send_after_commit(db, batch, FAN_OUT_TASK, FAN_OUT_QUEUE)
+
+
+def _send_after_commit(db: Session, job: Job, name: str, queue: str) -> None:
     job.celery_id = str(job.public_id)
-    db.info.setdefault(_PENDING, []).append(
-        (task_name(job.kind), queue_for(job.kind), job.id, job.celery_id)
-    )
+    db.info.setdefault(_PENDING, []).append((name, queue, job.id, job.celery_id))
 
 
-def start_children(db: Session, parent: Job) -> None:
-    """Sequential parents start their first child; batches start every child."""
+def lock_lineage(db: Session, job_id: int, *, skip_locked: bool = False) -> Job | None:
+    """Lock the job's parents, root first, then the job (None when it is gone, or locked by
+    someone else with `skip_locked`). Every path that changes a job and then its parent starts here."""
+    job: Job | None = None
+    ids = jobs_repo.lineage_ids(db, job_id)
+    for i, row_id in enumerate(ids):
+        job = jobs_repo.lock(db, row_id, skip_locked=skip_locked and i == len(ids) - 1)
+    return job
+
+
+def start_children(db: Session, parent: Job, kids: Sequence[Job] | None = None) -> None:
+    """Sequential parents start their first child; a batch starts its first wave."""
     if parent.status == JobStatus.queued:
         parent.status = JobStatus.running
         parent.started_at = now()
-    kids = jobs_repo.children(db, parent.id)
+    kids = jobs_repo.children(db, parent.id) if kids is None else list(kids)
     if parent.kind in job_params.SEQUENTIAL_KINDS:
-        kids = kids[:1]
-    for kid in kids:
-        _start(db, kid, parent.recording_id)
-
-
-def _start(db: Session, job: Job, recording_id: int | None = None) -> None:
-    """Enqueue a job, or start a parent's children; a job created before its recording existed
-    (a step after a URL import) takes the recording found by the step before it."""
-    if job.recording_id is None and recording_id is not None:
-        job.recording_id = recording_id
-        for kid in jobs_repo.children(db, job.id):
-            if kid.recording_id is None:
-                kid.recording_id = recording_id
-    if job.kind in job_params.PARENT_KINDS:
-        start_children(db, job)
+        _start_all(db, kids[:1], parent.recording_id)
     else:
-        enqueue(db, job)
+        _start_wave(db, kids)
+
+
+def _started(job: Job) -> bool:
+    """Sent, running or ended; a waiting job is queued with no task sent."""
+    return job.status != JobStatus.queued or job.celery_id is not None
+
+
+def _start_wave(db: Session, kids: Sequence[Job]) -> None:
+    """Top a batch up to BATCH_WAVE_SIZE jobs or chains queued or running."""
+    active = sum(1 for k in kids if _started(k) and k.status not in TERMINAL_STATUSES)
+    room = get_settings().batch_wave_size - active
+    if room > 0:
+        _start_all(db, [k for k in kids if not _started(k)][:room], None)
+
+
+def _start_all(db: Session, jobs: Sequence[Job], recording_id: int | None) -> None:
+    """Enqueue jobs, or start parents' children (read once for all of them); a job created before
+    its recording existed (a step after a URL import) takes the recording found by the step before."""
+    nested = [j.id for j in jobs if j.kind in job_params.PARENT_KINDS]
+    below = jobs_repo.children_of(db, nested) if nested else {}
+    for job in jobs:
+        kids = below.get(job.id, [])
+        if job.recording_id is None and recording_id is not None:
+            job.recording_id = recording_id
+            for kid in kids:
+                if kid.recording_id is None:
+                    kid.recording_id = recording_id
+        if job.kind in job_params.PARENT_KINDS:
+            start_children(db, job, kids)
+        else:
+            enqueue(db, job)
 
 
 def finish(
@@ -140,6 +233,7 @@ def finish(
     summary: str | None = None,
     result: dict[str, Any] | None = None,
 ) -> None:
+    """End a job and tell its parent. The caller holds the job's lineage (`lock_lineage`)."""
     job.status = status
     job.finished_at = now()
     if status == JobStatus.succeeded:
@@ -151,6 +245,14 @@ def finish(
     if result is not None:
         job.result = result
     db.flush()
+    if (
+        status != JobStatus.succeeded
+        and job.kind in jobs_repo.INGEST_KINDS
+        and job.recording_id is not None
+    ):
+        jobs_repo.fail_ingesting_recording(
+            db, job.recording_id, job.error or f"the ingest was {status.value}"
+        )
     if job.parent_job_id is not None:
         parent = jobs_repo.lock(db, job.parent_job_id)
         if parent is not None:
@@ -158,7 +260,8 @@ def finish(
 
 
 def on_child_finished(db: Session, parent: Job) -> None:
-    if parent.status in TERMINAL_STATUSES:
+    # A parent being cancelled is finished by `cancel` itself; it starts nothing new meanwhile.
+    if parent.status in TERMINAL_STATUSES or parent.status == JobStatus.cancelling:
         return
     kids = jobs_repo.children(db, parent.id)
     parent.progress = sum(k.progress for k in kids) / max(1, len(kids))
@@ -193,13 +296,14 @@ def _advance_sequence(db: Session, parent: Job, kids: list[Job]) -> None:
         parent.recording_id = found
     if waiting:
         if waiting[0].celery_id is None:
-            _start(db, waiting[0], found or parent.recording_id)
+            _start_all(db, waiting[:1], found or parent.recording_id)
         return
     finish(db, parent, JobStatus.succeeded, summary=_join_summaries(kids))
 
 
 def _advance_batch(db: Session, parent: Job, kids: list[Job]) -> None:
     if not all(k.status in TERMINAL_STATUSES for k in kids):
+        _start_wave(db, kids)
         return
     ok = sum(1 for k in kids if k.status == JobStatus.succeeded)
     summary = f"{ok} of {len(kids)} recordings done."
@@ -221,56 +325,66 @@ def _join_summaries(kids: list[Job]) -> str:
 
 
 def cancel(db: Session, job: Job) -> None:
-    """Queued jobs stop at once; running ones are asked to stop between chunks (cooperative)."""
+    """Stop the job and everything below it. The caller holds the job's lineage (`lock_lineage`).
+
+    Queued jobs end `cancelled` at once (a sent one is revoked after commit); running ones are
+    asked to stop between chunks (`cancelling`, cooperative); parents below end `cancelled` in the
+    same statement. The job itself ends through `finish`, so its own parent goes on (a batch starts
+    its next chain, a chain skips its remaining steps)."""
     if job.status in TERMINAL_STATUSES:
         raise Conflict(f"the job is already {job.status.value}")
-    if job.kind in job_params.PARENT_KINDS:
-        for kid in jobs_repo.children(db, job.id):
-            locked = jobs_repo.lock(db, kid.id)
-            if locked is not None and locked.status not in TERMINAL_STATUSES:
-                _cancel_one(locked)
-        finish(db, job, JobStatus.cancelled)
+    if job.kind not in job_params.PARENT_KINDS:
+        if job.status == JobStatus.queued:
+            _revoke_after_commit(db, [job])
+            finish(db, job, JobStatus.cancelled)
+        else:
+            job.status = JobStatus.cancelling
+            db.flush()
         return
-    if job.status == JobStatus.queued:
-        _revoke(job)
-        finish(db, job, JobStatus.cancelled)
-    else:
-        job.status = JobStatus.cancelling
-        db.flush()
+    job.status = JobStatus.cancelling
+    db.flush()
+    below = [k for k in jobs_repo.lock_subtree(db, job.id) if k.status not in TERMINAL_STATUSES]
+    stop = [k for k in below if k.kind in job_params.PARENT_KINDS or k.status == JobStatus.queued]
+    asked = [k for k in below if k not in stop]
+    _revoke_after_commit(db, [k for k in stop if k.celery_id is not None])
+    jobs_repo.set_status(db, [k.id for k in stop], JobStatus.cancelled, finished_at=now())
+    jobs_repo.set_status(db, [k.id for k in asked], JobStatus.cancelling, finished_at=None)
+    finish(db, job, JobStatus.cancelled)
 
 
-def _cancel_one(job: Job) -> None:
-    if job.kind in job_params.PARENT_KINDS or job.status == JobStatus.queued:
-        _revoke(job)
-        job.status = JobStatus.cancelled
-        job.finished_at = now()
-    else:
-        job.status = JobStatus.cancelling
-
-
-def _revoke(job: Job) -> None:
-    if job.celery_id is None:
-        return
-    from kombu.exceptions import OperationalError
-
-    from app.core.celery import celery_app
-
-    try:
-        celery_app.control.revoke(job.celery_id)
-    except (OperationalError, OSError):
-        # The worker also checks the row before running, so a lost revoke is harmless.
-        log.warning("revoke of job %s failed; the worker will skip it", job.public_id)
+def _revoke_after_commit(db: Session, jobs: Sequence[Job]) -> None:
+    ids = [j.celery_id for j in jobs if j.celery_id is not None]
+    if ids:
+        db.info.setdefault(_REVOKE, []).extend(ids)
 
 
 def reap_stale(db: Session, *, queued_for: timedelta, running_for: timedelta) -> int:
-    stale = jobs_repo.stale(
-        db, queued_before=now() - queued_for, running_before=now() - running_for
-    )
-    for job in stale:
-        if job.status == JobStatus.queued:
+    """Fail jobs that were sent but never picked up, and running ones whose worker died. Each one
+    is locked after its parents and committed on its own, so the reaper holds one tree at a time."""
+    queued_before, running_before = now() - queued_for, now() - running_for
+    reaped = 0
+    for job_id in jobs_repo.stale_ids(
+        db,
+        queued_before=queued_before,
+        running_before=running_before,
+        untimed=sorted(job_params.PARENT_KINDS),
+        limit=REAP_LIMIT,
+    ):
+        job = lock_lineage(db, job_id, skip_locked=True)
+        if job is None:
+            db.rollback()
+            continue
+        if job.status == JobStatus.queued and job.celery_id and job.updated_at < queued_before:
             finish(
                 db, job, JobStatus.failed, error="no worker picked the job up; check the workers"
             )
-        else:
+        elif job.status in (JobStatus.running, JobStatus.cancelling) and (
+            job.started_at is not None and job.started_at < running_before
+        ):
             finish(db, job, JobStatus.failed, error="the worker stopped without reporting back")
-    return len(stale)
+        else:
+            db.rollback()
+            continue
+        db.commit()
+        reaped += 1
+    return reaped

@@ -8,24 +8,74 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, insert, literal, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.db.enums import JobKind, JobStatus
+from app.db.enums import JobKind, JobStatus, RecordingStatus
 from app.db.models import Collection, Job, JobOutput, Recording
 
-
-def by_public_id(db: Session, public_id: UUID, *, for_update: bool = False) -> Job | None:
-    """uq_jobs_public_id."""
-    stmt = select(Job).where(Job.public_id == public_id)
-    if for_update:
-        stmt = stmt.with_for_update()
-    return db.scalars(stmt).one_or_none()
+INGEST_KINDS = (JobKind.ingest, JobKind.url_import)
 
 
-def lock(db: Session, job_id: int) -> Job | None:
-    """Primary key, row lock: one writer per job (worker start, finish, cancel)."""
-    return db.scalars(select(Job).where(Job.id == job_id).with_for_update()).one_or_none()
+def by_public_id(db: Session, public_id: UUID) -> Job | None:
+    """uq_jobs_public_id. To change the job, lock it with its parents (`flow.lock_lineage`)."""
+    return db.scalars(select(Job).where(Job.public_id == public_id)).one_or_none()
+
+
+def lock(db: Session, job_id: int, *, skip_locked: bool = False) -> Job | None:
+    """Primary key, row lock: one writer per job (worker start, finish, cancel). The locked row
+    replaces what the session held (populate_existing), so a decision is never made on a stale read.
+    Lock a job's parents first (`lineage_ids`): one lock order, parent before child."""
+    stmt = select(Job).where(Job.id == job_id).with_for_update(skip_locked=skip_locked)
+    return db.scalars(stmt.execution_options(populate_existing=True)).one_or_none()
+
+
+def lineage_ids(db: Session, job_id: int) -> list[int]:
+    """The job's ancestors and the job, root first (recursive over the primary key)."""
+    up = (
+        select(Job.id, Job.parent_job_id, literal(0).label("depth"))
+        .where(Job.id == job_id)
+        .cte("up", recursive=True)
+    )
+    up = up.union_all(
+        select(Job.id, Job.parent_job_id, up.c.depth + 1).where(Job.id == up.c.parent_job_id)
+    )
+    return list(db.scalars(select(up.c.id).order_by(up.c.depth.desc())))
+
+
+def lock_subtree(db: Session, job_id: int) -> list[Job]:
+    """Every job below this one, locked in id order, which is creation order, so a parent is
+    locked before its children (recursive over ix_jobs_parent_job_id). Lock the job itself first."""
+    tree = select(Job.id).where(Job.parent_job_id == job_id).cte("below", recursive=True)
+    tree = tree.union_all(select(Job.id).where(Job.parent_job_id == tree.c.id))
+    stmt = (
+        select(Job)
+        .where(Job.id.in_(select(tree.c.id)))
+        .order_by(Job.id)
+        .with_for_update(of=Job)
+        .execution_options(populate_existing=True)
+    )
+    return list(db.scalars(stmt))
+
+
+def set_status(
+    db: Session, ids: Sequence[int], status: JobStatus, *, finished_at: datetime | None
+) -> None:
+    """One UPDATE for many jobs (cancel); the session's copies are updated too."""
+    if not ids:
+        return
+    values: dict[str, Any] = {"status": status}
+    if finished_at is not None:
+        values["finished_at"] = finished_at
+    db.execute(update(Job).where(Job.id.in_(ids)).values(**values))
+
+
+def insert_many(db: Session, rows: list[dict[str, Any]]) -> list[Job]:
+    """One bulk INSERT ... RETURNING for many jobs, returned in the order of `rows`."""
+    if not rows:
+        return []
+    stmt = insert(Job).returning(Job, sort_by_parameter_order=True)
+    return list(db.scalars(stmt, rows))
 
 
 def children(db: Session, parent_id: int) -> list[Job]:
@@ -70,11 +120,24 @@ def list_page(
     return list(db.scalars(stmt))
 
 
-def latest_for_recording(db: Session, recording_id: int) -> Job | None:
-    """ix_jobs_recording_created_at."""
+def ingest_job_of(db: Session, recording_id: int) -> Job | None:
+    """The recording's newest ingest or URL import job; ix_jobs_recording_created_at."""
     return db.scalars(
-        select(Job).where(Job.recording_id == recording_id).order_by(Job.created_at.desc()).limit(1)
+        select(Job)
+        .where(Job.recording_id == recording_id, Job.kind.in_(INGEST_KINDS))
+        .order_by(Job.created_at.desc())
+        .limit(1)
     ).one_or_none()
+
+
+def fail_ingesting_recording(db: Session, recording_id: int, error: str) -> None:
+    """An ingest that ended without success fails its recording, if it is still ingesting (a
+    re-upload then ingests it again). Primary key."""
+    db.execute(
+        update(Recording)
+        .where(Recording.id == recording_id, Recording.status == RecordingStatus.ingesting)
+        .values(status=RecordingStatus.failed, error=error[:4000])
+    )
 
 
 def outputs_of(db: Session, job_ids: Sequence[int]) -> dict[int, list[JobOutput]]:
@@ -118,12 +181,21 @@ def public_ids(
     )
 
 
-def stale(db: Session, *, queued_before: datetime, running_before: datetime) -> list[Job]:
-    """ix_jobs_status_created_at: enqueued jobs never picked up, and running jobs past the time
-    limit (their worker died without a redelivery)."""
+def stale_ids(
+    db: Session,
+    *,
+    queued_before: datetime,
+    running_before: datetime,
+    untimed: Sequence[JobKind],
+    limit: int,
+) -> list[int]:
+    """ix_jobs_status_created_at: sent jobs never picked up (a job not yet sent has no celery_id,
+    so a batch's waiting jobs are never here), and running jobs past the time limit (their worker
+    died without a redelivery; `untimed` kinds, the parents, run as long as their children). No
+    lock: the reaper locks each one after its parents."""
     return list(
         db.scalars(
-            select(Job)
+            select(Job.id)
             .where(
                 or_(
                     and_(
@@ -134,12 +206,12 @@ def stale(db: Session, *, queued_before: datetime, running_before: datetime) -> 
                     and_(
                         Job.status.in_([JobStatus.running, JobStatus.cancelling]),
                         Job.started_at < running_before,
-                        # Parents run as long as their children; only tasks have a time limit.
-                        Job.kind.not_in([JobKind.analyze, JobKind.batch, JobKind.pipeline]),
+                        Job.kind.not_in(untimed),
                     ),
                 )
             )
-            .with_for_update(skip_locked=True)
+            .order_by(Job.id)
+            .limit(limit)
         )
     )
 

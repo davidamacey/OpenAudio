@@ -1,16 +1,32 @@
 """Job flow against the real schema: chains, skips, batches, cancel, retry, delivery limit, reaper
-(plan 6: Jobs) and the re-run rule (plan 6: VAD, Diarization)."""
+(plan 6: Jobs), the re-run rule (plan 6: VAD, Diarization), and the hardening plan's lane A: cancel
+of a whole tree, one lock order, batches in waves. The same rules without a database are in
+tests/test_job_lifecycle.py."""
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.enums import JobKind, JobStatus, Layer, ModelTask, RequestedVia, Source
+from app.core.config import get_settings
+from app.db.enums import (
+    TERMINAL_STATUSES,
+    JobKind,
+    JobStatus,
+    Layer,
+    ModelTask,
+    RequestedVia,
+    Source,
+)
 from app.db.models import Annotation, Job
+from app.db.session import session_scope
 from app.jobs import flow
 from app.jobs.params import StepParams
 from app.repositories import analysis as analysis_repo
@@ -73,9 +89,12 @@ def test_batch_runs_children_side_by_side_and_counts(db: Session, sent: list) ->
         ),
         via=UI,
     )
-    assert kinds(sent) == ["enhance"] * 3
+    assert kinds(sent) == ["fan_out_batch"] and job.steps == []
     parent = jobs_repo.by_public_id(db, job.id)
     assert parent is not None
+    work.expand_batch(db, parent.id)
+    db.commit()
+    assert kinds(sent) == ["fan_out_batch"] + ["enhance"] * 3
     kids = jobs_repo.children(db, parent.id)
     for kid in kids[:2]:
         flow.finish(db, kid, JobStatus.succeeded)
@@ -187,3 +206,125 @@ def test_rerun_replaces_model_rows_and_keeps_edited_ones(db: Session) -> None:
     assert _model_rows(db, rec.id, Layer.speech) == 6
     current = analysis_repo.current_run(db, rec.id, ModelTask.vad)
     assert current is not None and current.id != first
+
+
+# --- hardening plan, lane A ---------------------------------------------------------------------
+
+
+def _analyze_batch(db: Session, n: int, steps: list[str]) -> Job:
+    recs = [factories.recording(db) for _ in range(n)]
+    out = work.batch(
+        db,
+        BatchRequest(
+            recording_ids=[r.public_id for r in recs], operation="analyze", params={"steps": steps}
+        ),
+        via=UI,
+    )
+    parent = jobs_repo.by_public_id(db, out.id)
+    assert parent is not None
+    work.expand_batch(db, parent.id)
+    db.commit()
+    return parent
+
+
+def _leaves(db: Session, top: Job) -> list[Job]:
+    ids = jobs_repo.descendant_ids(db, top.id)
+    rows = db.scalars(select(Job).where(Job.id.in_(ids)).execution_options(populate_existing=True))
+    return [j for j in rows if j.kind not in (JobKind.analyze, JobKind.batch)]
+
+
+def test_cancelling_a_batch_of_two_chains_leaves_no_step_queued(db: Session, sent: list) -> None:
+    batch = _analyze_batch(db, 2, ["vad", "diarization"])
+    first = jobs_repo.children(db, jobs_repo.children(db, batch.id)[0].id)[0]
+    first.status = JobStatus.running
+    db.commit()
+    jobs_service.cancel_job(db, batch.public_id)
+    leaves = _leaves(db, batch)
+    assert len(leaves) == 4
+    assert all(j.status in (JobStatus.cancelled, JobStatus.cancelling) for j in leaves)
+    db.refresh(batch)
+    assert batch.status == JobStatus.cancelled
+
+
+def test_a_batch_queues_at_most_a_wave(db: Session, sent: list) -> None:
+    wave = get_settings().batch_wave_size
+    batch = _analyze_batch(db, wave + 4, ["vad"])
+    queued = [j for j in _leaves(db, batch) if j.celery_id is not None]
+    assert len(queued) == wave and kinds(sent) == ["fan_out_batch"] + ["vad"] * wave
+    flow.finish(db, queued[0], JobStatus.succeeded)
+    db.commit()
+    assert len([j for j in _leaves(db, batch) if j.celery_id is not None]) == wave + 1
+
+
+def test_a_batch_request_does_not_grow_with_its_recordings(
+    db: Session, sent: list, queries: Callable[[], AbstractContextManager[list[str]]]
+) -> None:
+    def statements(n: int) -> int:
+        recs = [factories.recording(db) for _ in range(n)]
+        body = BatchRequest(
+            recording_ids=[r.public_id for r in recs],
+            operation="analyze",
+            params={"steps": ["vad", "diarization"]},
+        )
+        with queries() as seen:
+            work.batch(db, body, via=UI)
+        return len(seen)
+
+    assert statements(50) == statements(5)
+
+
+def test_a_lost_fan_out_send_is_reaped(db: Session) -> None:
+    def broker_down(*_: object) -> None:
+        raise OSError("broker down")
+
+    previous = flow.set_sender(broker_down)
+    try:
+        out = work.batch(
+            db,
+            BatchRequest(recording_ids=[factories.recording(db).public_id], operation="clean"),
+            via=UI,
+        )
+    finally:
+        flow.set_sender(previous)
+    parent = jobs_repo.by_public_id(db, out.id)
+    assert parent is not None and parent.status == JobStatus.queued and parent.celery_id
+    old = datetime.now(UTC) - timedelta(days=2)
+    db.execute(Job.__table__.update().where(Job.id == parent.id).values(updated_at=old))
+    assert flow.reap_stale(db, queued_for=timedelta(hours=1), running_for=timedelta(hours=1)) == 1
+    db.refresh(parent)
+    assert parent.status == JobStatus.failed and "no worker" in (parent.error or "")
+
+
+def test_a_cancel_and_a_step_ending_at_once_both_finish(
+    committed: Callable[[], Session], sent: list
+) -> None:
+    """Real transactions: a user cancels a batch while a worker ends one of its steps. With one
+    lock order (parent first) one waits for the other; neither is chosen as a deadlock victim."""
+    db = committed()
+    batch = _analyze_batch(db, 2, ["vad", "diarization"])
+    chains = jobs_repo.children(db, batch.id)
+    step = jobs_repo.children(db, chains[0].id)[0]
+    step.status = JobStatus.running
+    db.commit()
+    batch_public, step_id = batch.public_id, step.id
+    start = threading.Barrier(2)
+
+    def cancel() -> None:
+        with session_scope() as s:
+            start.wait(timeout=10)
+            jobs_service.cancel_job(s, batch_public)
+
+    def end_step() -> None:
+        start.wait(timeout=10)
+        context._end(step_id, JobStatus.succeeded, summary="VAD done.")
+
+    with ThreadPoolExecutor(2) as pool:
+        done = [pool.submit(cancel), pool.submit(end_step)]
+        for future in done:
+            future.result(timeout=30)  # raises a deadlock error if one happened
+    check = committed()
+    final = jobs_repo.by_public_id(check, batch_public)
+    assert final is not None and final.status == JobStatus.cancelled
+    assert all(
+        j.status in TERMINAL_STATUSES | {JobStatus.cancelling} for j in _leaves(check, final)
+    )

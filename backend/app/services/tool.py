@@ -20,9 +20,9 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.errors import Conflict, Invalid, NotFound
 from app.db.enums import AskEngine, JobKind, JobStatus, RecordingStatus, RequestedVia
-from app.db.models import Job, Recording
+from app.db.models import Job
 from app.jobs import flow
-from app.jobs.params import IngestParams, PipelineParams, UrlImportParams
+from app.jobs.params import PipelineParams, UrlImportParams
 from app.ml import catalog
 from app.repositories import jobs as jobs_repo
 from app.repositories import recordings as rec_repo
@@ -55,7 +55,6 @@ from app.schemas.tool import (
 from app.schemas.understanding import AskParams, FindClipParams
 from app.services import ask as ask_service
 from app.services import ingest
-from app.services.served import ServedFile
 from app.services.work import build_analyze_chain
 from app.sound.fetch import FetchError, check_url
 from app.storage.base import Storage
@@ -424,30 +423,33 @@ def submit_upload(
     fileobj: BinaryIO,
     filename: str | None,
 ) -> ToolJobAccepted:
+    """The upload goes through the library's dedupe rule (`ingest.admit_upload`): a new or failed
+    file is ingested as the pipeline's first step; a ready one is used as it is."""
     spec, params = _validate(settings, body.operation, body.params, body.wait_s)
+    parent = _pipeline(db, body.operation, params, None)
     staged, sha, size = ingest.stage_upload(
         fileobj, settings.scratch_dir, settings.max_upload_bytes
     )
-    existing = rec_repo.original_by_sha(db, sha)
-    if existing is not None and existing.status == RecordingStatus.ready:
-        staged.unlink(missing_ok=True)
-        parent = _pipeline(db, body.operation, params, existing.id)
-    else:
-        if existing is not None:
-            staged.unlink(missing_ok=True)
-            rec: Recording = existing
-        else:
-            rec = ingest.create_original(db, store, staged, sha, size, filename or "upload", None)
-        parent = _pipeline(db, body.operation, params, rec.id)
-        flow.create(
-            db,
-            JobKind.ingest,
-            IngestParams(analyze=False),
-            via=VIA,
-            recording_id=rec.id,
-            parent=parent,
+    admitted = ingest.admit_upload(
+        db,
+        store,
+        staged,
+        sha,
+        size,
+        filename or "upload",
+        collection=None,
+        analyze=False,
+        via=VIA,
+        parent=parent,
+    )
+    rec = admitted.recording
+    if not admitted.new and rec.status != RecordingStatus.ready:
+        raise Conflict(
+            "the same file is still being ingested; send it again when it is ready",
+            code="not_ready",
         )
-    spec.build(db, params, parent.recording_id, parent)
+    parent.recording_id = rec.id
+    spec.build(db, params, rec.id, parent)
     flow.start_children(db, parent)
     db.commit()
     return _accepted(parent)
@@ -520,13 +522,6 @@ async def wait_for(db: Session, settings: Settings, job_id: UUID, wait_s: float)
         if current.status in ("succeeded", "failed", "cancelled"):
             return current
     return None
-
-
-def output_file(db: Session, store: Storage, output_id: UUID) -> ServedFile:
-    out = jobs_repo.output_by_public_id(db, output_id)
-    if out is None or out.storage_key is None or not store.exists(out.storage_key):
-        raise NotFound("output not found")
-    return ServedFile(store.local_path(out.storage_key), out.media_type, out.name)
 
 
 def status_feed(settings: Settings) -> StatusFeed:

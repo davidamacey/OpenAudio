@@ -138,7 +138,7 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
     ),
     "jobs of a recording": (
         "ix_jobs_recording_created_at",
-        lambda db, s: jobs_repo.latest_for_recording(db, s["recs"][0].id),
+        lambda db, s: jobs_repo.ingest_job_of(db, s["recs"][0].id),
     ),
     "speaker match": (
         "ix_speakers_embedding_vchordrq",
@@ -172,5 +172,10 @@ def test_stale_job_reaper_uses_the_status_index(db: Session) -> None:
     )
     db.flush()
     now = datetime.now(UTC)
-    plan = plan_of(db, lambda: jobs_repo.stale(db, queued_before=now, running_before=now))
+    plan = plan_of(
+        db,
+        lambda: jobs_repo.stale_ids(
+            db, queued_before=now, running_before=now, untimed=[JobKind.batch], limit=10
+        ),
+    )
     assert "ix_jobs_status_created_at" in plan

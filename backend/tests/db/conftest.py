@@ -1,19 +1,23 @@
 """Database fixtures: the `_test` database is created when missing, upgraded to head, and every test
-runs inside a transaction that is rolled back."""
+runs inside a transaction that is rolled back (`db`). Tests of locking and concurrency need real
+commits on separate connections (`committed`); `queries` counts the statements a call sends."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, delete, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.db.models import Job, Recording
 
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -75,3 +79,50 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[str, str, int]]
     )
     yield calls
     flow.set_sender(previous)
+
+
+@pytest.fixture
+def committed(engine: Engine) -> Iterator[Callable[[], Session]]:
+    """Sessions that really commit, each on its own connection, so two transactions can wait on
+    each other's row locks (and the workers' `session_scope` sees their rows). Jobs and recordings
+    created during the test are deleted after it (dependent rows go with them by cascade)."""
+    with engine.connect() as conn:
+        started = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
+    sessions: list[Session] = []
+
+    def make() -> Session:
+        session = Session(engine)
+        sessions.append(session)
+        return session
+
+    try:
+        yield make
+    finally:
+        for session in sessions:
+            session.close()
+        with Session(engine) as cleanup:
+            cleanup.execute(delete(Job).where(Job.created_at >= started))
+            cleanup.execute(delete(Recording).where(Recording.created_at >= started))
+            cleanup.commit()
+
+
+@pytest.fixture
+def queries(db: Session) -> Callable[[], AbstractContextManager[list[str]]]:
+    """`with queries() as seen:` collects every statement the `db` session sends meanwhile (an
+    executemany counts once), for tests that a request's query count does not grow with its input."""
+
+    @contextmanager
+    def counting() -> Iterator[list[str]]:
+        seen: list[str] = []
+        conn = db.connection()
+
+        def grab(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+            seen.append(statement)
+
+        event.listen(conn, "before_cursor_execute", grab)
+        try:
+            yield seen
+        finally:
+            event.remove(conn, "before_cursor_execute", grab)
+
+    return counting

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import Conflict, Invalid, NotFound
-from app.db.enums import JobKind, RecordingStatus, RequestedVia
+from app.db.enums import JobKind, JobStatus, RecordingStatus, RequestedVia
 from app.db.models import Job, Recording
 from app.jobs import flow
 from app.jobs.params import STEP_KINDS, AnalyzeParams, BatchParams, StepParams, ordered_steps
@@ -31,6 +32,7 @@ from app.schemas.recordings import (
 from app.services import views
 from app.services.recordings import get_row, require_ready
 
+READY_PAGE = 500
 BATCH_KINDS: dict[str, tuple[JobKind, type[BaseModel]]] = {
     "analyze": (JobKind.analyze, AnalyzeRequest),
     "clean": (JobKind.enhance, CleanRequest),
@@ -49,29 +51,52 @@ def build_analyze_chain(
     via: RequestedVia,
     parent: Job | None = None,
 ) -> Job:
-    """A parent `analyze` job and one child per step, in dependency order (diarization before the
-    steps that read its turns). Nothing is sent until `flow.start_children` and a commit.
-    Transcription with no language given is preceded by language identification when its model is
-    in the store, so each stretch goes to the transcriber that knows its language."""
+    """One analyze chain (see `build_analyze_chains`)."""
+    return build_analyze_chains(db, [recording_id], steps, options, via=via, parent=parent)[0]
+
+
+def build_analyze_chains(
+    db: Session,
+    recording_ids: Sequence[int | None],
+    steps: Sequence[AnalysisStep],
+    options: AnalyzeOptions,
+    *,
+    via: RequestedVia,
+    parent: Job | None = None,
+) -> list[Job]:
+    """Per recording, a parent `analyze` job and one child per step, in dependency order
+    (diarization before the steps that read its turns): one bulk insert for the chains and one for
+    their steps. Nothing is sent until `flow.start_children` and a commit. Transcription with no
+    language given is preceded by language identification when its model is in the store, so each
+    stretch goes to the transcriber that knows its language."""
     ordered = ordered_steps(steps, detect_language=options.language is None and _can_detect())
-    chain = flow.create(
+    chain_params = AnalyzeParams(steps=ordered, options=options)
+    step_params = StepParams(options=options)
+    parent_id = parent.id if parent is not None else None
+    chains = flow.create_many(
         db,
-        JobKind.analyze,
-        AnalyzeParams(steps=ordered, options=options),
-        via=via,
-        recording_id=recording_id,
-        parent=parent,
+        [
+            flow.new_row(
+                JobKind.analyze, chain_params, via=via, recording_id=rec, parent_id=parent_id
+            )
+            for rec in recording_ids
+        ],
     )
-    for step in ordered:
-        flow.create(
-            db,
-            STEP_KINDS[step],
-            StepParams(options=options),
-            via=via,
-            recording_id=recording_id,
-            parent=chain,
-        )
-    return chain
+    flow.create_many(
+        db,
+        [
+            flow.new_row(
+                STEP_KINDS[step],
+                step_params,
+                via=via,
+                recording_id=chain.recording_id,
+                parent_id=chain.id,
+            )
+            for chain in chains
+            for step in ordered
+        ],
+    )
+    return chains
 
 
 def _can_detect() -> bool:
@@ -147,11 +172,9 @@ def redact(db: Session, recording_id: UUID, body: RedactRequest, *, via: Request
 
 
 def batch(db: Session, body: BatchRequest, *, via: RequestedVia) -> JobOut:
-    kind, model = BATCH_KINDS[body.operation]
-    try:
-        op_params = model.model_validate(body.params)
-    except ValidationError as exc:
-        raise Invalid(f"params for {body.operation}: {exc.errors()[0]['msg']}") from exc
+    """Check the request and queue the batch parent; a worker creates its children
+    (`expand_batch`), so the request does a fixed amount of work whatever the number of recordings."""
+    _operation_params(body.operation, body.params)
     ids = rec_repo.ids_for_public(db, body.recording_ids)
     missing = [str(p) for p in body.recording_ids if p not in ids]
     if missing:
@@ -160,16 +183,79 @@ def batch(db: Session, body: BatchRequest, *, via: RequestedVia) -> JobOut:
     not_ready = [r.name for r in rows if r.status != RecordingStatus.ready]
     if not_ready:
         raise Conflict(f"not ready yet: {', '.join(not_ready[:5])}", code="not_ready")
-    parent = flow.create(
-        db, JobKind.batch, BatchParams(operation=body.operation, params=body.params), via=via
+    params = BatchParams(
+        operation=body.operation,
+        params=body.params,
+        recording_ids=list(dict.fromkeys(body.recording_ids)),
     )
-    for rec in rows:
-        if isinstance(op_params, AnalyzeRequest):
-            build_analyze_chain(
-                db, rec.id, op_params.steps, op_params.options, via=via, parent=parent
-            )
-        else:
-            flow.create(db, kind, op_params, via=via, recording_id=rec.id, parent=parent)
-    flow.start_children(db, parent)
+    parent = queue_batch(db, params, via=via)
     db.commit()
     return views.job(db, parent)
+
+
+def _operation_params(operation: str, params: dict[str, Any]) -> BaseModel:
+    _kind, model = BATCH_KINDS[operation]
+    try:
+        return model.model_validate(params)
+    except ValidationError as exc:
+        raise Invalid(f"params for {operation}: {exc.errors()[0]['msg']}") from exc
+
+
+def queue_batch(db: Session, params: BatchParams, *, via: RequestedVia) -> Job:
+    """The batch parent and its fan-out task (sent at commit). The batch request, its retry and
+    the backfill command all start a batch here."""
+    parent = flow.create(db, JobKind.batch, params, via=via)
+    flow.enqueue_fan_out(db, parent)
+    return parent
+
+
+def batch_recordings(db: Session, params: BatchParams) -> list[int]:
+    """The ready recordings a batch runs on, in the order named (or in id order)."""
+    if params.recordings == "listed":
+        found = rec_repo.ids_for_public(db, params.recording_ids)
+        ready = {
+            r.id
+            for r in rec_repo.by_ids(db, list(found.values()))
+            if r.status == RecordingStatus.ready
+        }
+        return [found[p] for p in params.recording_ids if found.get(p) in ready]
+    ids: list[int] = []
+    after = 0
+    while page := rec_repo.ready_page(
+        db,
+        after_id=after,
+        limit=READY_PAGE,
+        originals_only=params.recordings == "ready_originals",
+    ):
+        ids += [r.id for r in page]
+        after = page[-1].id
+    return ids
+
+
+def expand_batch(db: Session, job_id: int) -> None:
+    """The fan-out task: create a queued batch's children in bulk and start the first wave
+    (BATCH_WAVE_SIZE); each finished child starts the next. A redelivery after it ran does nothing."""
+    parent = flow.lock_lineage(db, job_id)
+    if parent is None or parent.kind != JobKind.batch or parent.status != JobStatus.queued:
+        return
+    params = BatchParams.model_validate(parent.params)
+    op_params = _operation_params(params.operation, params.params)
+    rec_ids = batch_recordings(db, params)
+    if not rec_ids:
+        flow.finish(db, parent, JobStatus.failed, error="none of the recordings is ready any more")
+        return
+    via = parent.requested_via
+    if isinstance(op_params, AnalyzeRequest):
+        kids = build_analyze_chains(
+            db, rec_ids, op_params.steps, op_params.options, via=via, parent=parent
+        )
+    else:
+        kind = BATCH_KINDS[params.operation][0]
+        kids = flow.create_many(
+            db,
+            [
+                flow.new_row(kind, op_params, via=via, recording_id=rec, parent_id=parent.id)
+                for rec in rec_ids
+            ],
+        )
+    flow.start_children(db, parent, kids)

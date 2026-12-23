@@ -23,6 +23,7 @@ from app.repositories import quality as quality_repo
 from app.repositories import questions as questions_repo
 from app.repositories import speakers as speakers_repo
 from app.schemas.understanding import AskParams
+from app.services import ask as ask_service
 from app.sound import audio as media_audio
 from app.workers.context import JobContext, JobFailed, RecordingRef
 from app.workers.handlers.analysis import finish_run, model_run
@@ -133,9 +134,7 @@ def run_ask(ctx: JobContext) -> None:
     start = params.start_s
     end = params.end_s
     if engine == AskEngine.listen:
-        key = next(
-            (k for k in catalog.LISTEN_KEYS if catalog.BY_KEY[k].present(ctx.settings)), None
-        )
+        key = ask_service.listen_key(ctx.settings)
         if key is None:
             raise JobFailed("no audio-language model in the store; run download-models")
         lo, hi = start or 0.0, end if end is not None else (rec.duration_s or 0.0)

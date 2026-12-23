@@ -2,8 +2,9 @@
 
 Usage (in the backend container): `python -m app.cli.backfill --steps fingerprint,quality,embed`
 `[--originals-only] [--dry-run]`. Each ready recording gets the steps (with what they depend on,
-such as VAD for quality) as one analyze chain under a single `batch` parent, so progress and
-failures show in the Jobs page like any batch.
+such as VAD for quality) as one analyze chain under a single `batch` parent, through the same path
+as a batch from the UI: a worker creates the chains and runs BATCH_WAVE_SIZE of them at a time, so
+progress and failures show in the Jobs page like any batch.
 """
 
 from __future__ import annotations
@@ -15,15 +16,11 @@ from typing import cast, get_args
 
 from sqlalchemy.orm import Session
 
-from app.db.enums import JobKind, RequestedVia
+from app.db.enums import RequestedVia
 from app.db.session import session_scope
-from app.jobs import flow
 from app.jobs.params import BatchParams
-from app.repositories import recordings as rec_repo
-from app.schemas.recordings import AnalysisStep, AnalyzeOptions
-from app.services.work import build_analyze_chain
-
-PAGE = 500
+from app.schemas.recordings import AnalysisStep
+from app.services.work import batch_recordings, queue_batch
 
 
 def parse_steps(raw: str) -> list[AnalysisStep]:
@@ -36,27 +33,17 @@ def parse_steps(raw: str) -> list[AnalysisStep]:
 
 
 def queue(db: Session, steps: Sequence[AnalysisStep], *, originals_only: bool) -> tuple[str, int]:
-    """One batch parent with an analyze chain per ready recording; returns (job id, count)."""
-    parent = flow.create(
-        db,
-        JobKind.batch,
-        BatchParams(operation="analyze", params={"steps": list(steps)}),
-        via=RequestedVia.ui,
+    """One batch over every ready recording (or original); a worker gives each an analyze chain
+    and runs them a wave at a time. Returns (job id, count); nothing is queued for none."""
+    params = BatchParams(
+        operation="analyze",
+        params={"steps": list(steps)},
+        recordings="ready_originals" if originals_only else "ready",
     )
-    count, after = 0, 0
-    while page := rec_repo.ready_page(
-        db, after_id=after, limit=PAGE, originals_only=originals_only
-    ):
-        for rec in page:
-            build_analyze_chain(
-                db, rec.id, steps, AnalyzeOptions(), via=RequestedVia.ui, parent=parent
-            )
-        count += len(page)
-        after = page[-1].id
-    if count:
-        flow.start_children(db, parent)
-    else:
-        db.delete(parent)
+    count = len(batch_recordings(db, params))
+    if not count:
+        return "", 0
+    parent = queue_batch(db, params, via=RequestedVia.ui)
     return str(parent.public_id), count
 
 

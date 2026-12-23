@@ -217,9 +217,10 @@ Handler = Callable[[JobContext], None]
 
 
 def _claim(job_id: int, settings: Settings) -> tuple[Job, RecordingRef | None] | None:
-    """Mark the job running, counting deliveries (poison files fail after JOB_MAX_DELIVERIES)."""
+    """Mark the job running, counting deliveries (poison files fail after JOB_MAX_DELIVERIES).
+    Its parents are locked first: ending the job here also updates them."""
     with session_scope() as db:
-        job = jobs_repo.lock(db, job_id)
+        job = flow.lock_lineage(db, job_id)
         if job is None or job.status in TERMINAL_STATUSES:
             return None
         if job.status == JobStatus.cancelling:
@@ -247,7 +248,7 @@ def _claim(job_id: int, settings: Settings) -> tuple[Job, RecordingRef | None] |
 
 def _end(job_id: int, status: JobStatus, **fields: Any) -> None:
     with session_scope() as db:
-        job = jobs_repo.lock(db, job_id)
+        job = flow.lock_lineage(db, job_id)
         if job is None or job.status in TERMINAL_STATUSES:
             return
         flow.finish(db, job, status, **fields)

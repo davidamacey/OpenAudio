@@ -7,7 +7,7 @@ exactly the parameters of the original (BE H4).
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -52,8 +52,14 @@ class StepParams(_Params):
 
 
 class BatchParams(_Params):
+    """A batch names its recordings; a worker creates its children (`work.expand_batch`).
+    `recordings`: `listed` runs on `recording_ids`; `ready` and `ready_originals` (backfill) run on
+    every ready recording, or every ready original, when the batch starts."""
+
     operation: BatchOperation
     params: dict[str, Any] = Field(default_factory=dict)
+    recording_ids: list[UUID] = Field(default_factory=list)
+    recordings: Literal["listed", "ready", "ready_originals"] = "listed"
 
 
 class PipelineParams(_Params):
