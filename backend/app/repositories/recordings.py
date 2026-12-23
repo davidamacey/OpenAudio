@@ -6,7 +6,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import Select, and_, delete, func, literal, or_, select, update
+from sqlalchemy import Select, and_, delete, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -25,6 +25,13 @@ def by_public_id(db: Session, public_id: UUID, *, for_update: bool = False) -> R
 
 def by_id(db: Session, recording_id: int) -> Recording | None:
     return db.get(Recording, recording_id)
+
+
+def lock(db: Session, recording_id: int) -> Recording | None:
+    """Primary key, row lock; the locked row replaces what the session held (populate_existing).
+    Lock the recording's jobs first: jobs before recordings."""
+    stmt = select(Recording).where(Recording.id == recording_id).with_for_update()
+    return db.scalars(stmt.execution_options(populate_existing=True)).one_or_none()
 
 
 def by_ids(db: Session, ids: Sequence[int]) -> list[Recording]:
@@ -201,14 +208,6 @@ def unlink_collection(db: Session, collection_id: int, recording_ids: Sequence[i
         .returning(literal(1))
     )
     return len(result.all())
-
-
-def set_status(
-    db: Session, recording_id: int, status: RecordingStatus, error: str | None = None
-) -> None:
-    db.execute(
-        update(Recording).where(Recording.id == recording_id).values(status=status, error=error)
-    )
 
 
 def count_in_collections(db: Session, collection_ids: Sequence[int]) -> dict[int, int]:

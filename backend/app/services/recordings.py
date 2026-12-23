@@ -3,6 +3,7 @@ audio, peaks, integrity."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -11,6 +12,8 @@ from uuid import UUID, uuid4
 from celery import states
 from kombu.exceptions import OperationalError
 from redis.exceptions import RedisError
+from sqlalchemy.exc import OperationalError as DatabaseBusy
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.errors import Conflict, NotFound, Unavailable
@@ -30,13 +33,23 @@ from app.services.served import ServedFile
 from app.storage.base import Storage, recording_prefix
 
 ORIGINAL_MEDIA_TYPE = "application/octet-stream"
-# A check or delete no worker has picked up after this long is dropped, and then reads as failed.
+# A check no worker has picked up after this long is dropped, and then reads as failed. A bulk
+# delete is sent without `expires` (optional in Celery "Calling Tasks", Expiration; a worker that
+# receives an expired task marks it REVOKED): the page may stop waiting for it and says it will
+# still finish, so it must not be dropped later. It waits in Redis (append-only) for a worker.
 TASK_EXPIRES_S = 3600
 # The `kind` of a bulk delete's result, so another task's result is never shown as one.
 DELETE_RESULT_KIND = "recordings_deleted"
 QUEUE_ERRORS = (OperationalError, RedisError, OSError)
 # A delete starts again when new work starts on the recordings while it runs; this many times.
 DELETE_ATTEMPTS = 3
+# What a finished bulk delete says about the families it left, by result key.
+DELETE_NOTES = (
+    ("busy", "{n} could not be deleted while new work kept starting on them; try again."),
+    ("failed", "{n} could not be deleted; see the worker log."),
+    ("files_left", "{n} were deleted but left files in the media store; see the worker log."),
+)
+log = logging.getLogger(__name__)
 
 
 def get_row(db: Session, recording_id: UUID, *, for_update: bool = False) -> Recording:
@@ -105,31 +118,45 @@ def delete_recording(db: Session, store: Storage, recording_id: UUID) -> None:
 
 @dataclass(frozen=True)
 class BulkDeleted:
-    """How many of the named recordings were deleted, and how many families were left because
-    new work kept starting on them."""
+    """How many of the named recordings were deleted; how many families were left because new
+    work kept starting on them or the database was busy (deadlock, lock timeout: try again), or
+    because the database refused them; and how many deleted families left files behind."""
 
     deleted: int
     busy: int
+    failed: int
+    files_left: int
 
 
 def delete_recordings(db: Session, store: Storage, recording_ids: list[UUID]) -> BulkDeleted:
     """`delete_recording` for a list, one family per transaction, each family's files removed
     after its own commit: run by the worker task (`workers.deletes`), not in a request. Unknown ids
-    are passed over, and a version named beside its original goes with the original."""
+    are passed over, and a version named beside its original goes with the original. A family
+    that cannot be deleted is rolled back (SQLAlchemy 2.0, "Rolling Back": the session is usable
+    again after `rollback()`), counted and logged, and the next one is tried."""
     named = list(dict.fromkeys(recording_ids))
     gone: set[UUID] = set()
-    busy = 0
+    busy = failed = files_left = 0
     for public_id in named:
         if public_id in gone:
             continue
         try:
-            family = _delete_families(db, store, [public_id])
-        except Conflict:
+            family, left = _delete_families(db, store, [public_id])
+        except (Conflict, DatabaseBusy) as exc:
             db.rollback()
+            log.warning("recording %s was left: %s", public_id, exc)
             busy += 1
             continue
+        except SQLAlchemyError:
+            db.rollback()
+            log.exception("recording %s could not be deleted", public_id)
+            failed += 1
+            continue
         gone |= {r.public_id for r in family}
-    return BulkDeleted(deleted=len(gone & set(named)), busy=busy)
+        files_left += bool(left)
+    return BulkDeleted(
+        deleted=len(gone & set(named)), busy=busy, failed=failed, files_left=files_left
+    )
 
 
 def start_bulk_delete(recording_ids: list[UUID]) -> BulkDelete:
@@ -142,6 +169,7 @@ def start_bulk_delete(recording_ids: list[UUID]) -> BulkDelete:
         {"recording_ids": [str(i) for i in recording_ids]},
         delete_id,
         "the delete could not be queued; retry shortly",
+        expires=None,
     )
     return BulkDelete(delete_id=delete_id, status="pending")
 
@@ -155,23 +183,26 @@ def bulk_delete_status(delete_id: UUID) -> BulkDelete:
         if not isinstance(value, dict) or value.get("kind") != DELETE_RESULT_KIND:
             raise NotFound("delete not found")
         run.status, run.count = "done", int(value["deleted"])
-        if value.get("busy"):
-            run.error = (
-                f"{value['busy']} could not be deleted while new work kept starting on them; "
-                "try again"
-            )
+        run.error = (
+            " ".join(note.format(n=value[key]) for key, note in DELETE_NOTES if value.get(key))
+            or None
+        )
     elif state == states.REVOKED:
-        run.status, run.error = "failed", "no worker picked the delete up; check the workers"
+        # A delete never expires, so only someone revoking it by hand ends it here.
+        run.status, run.error = "failed", "the delete was revoked; reload to see what is left"
     elif state == states.FAILURE:
         run.status, run.error = "failed", "the delete failed; see the worker log"
     return run
 
 
-def _delete_families(db: Session, store: Storage, public_ids: Sequence[UUID]) -> list[Recording]:
+def _delete_families(
+    db: Session, store: Storage, public_ids: Sequence[UUID]
+) -> tuple[list[Recording], list[str]]:
     """End the families' open jobs, delete the rows in one transaction, then their files (a failed
     commit leaves every file). Jobs are locked before recordings, the order a worker takes them in
     (a job, then its recording). A job created for one of them meanwhile is seen once the
-    recordings are locked, and the attempt starts again."""
+    recordings are locked, and the attempt starts again. Answers the family and the storage keys
+    whose files could not be removed (`_remove_files`)."""
     for _attempt in range(DELETE_ATTEMPTS):
         loose = repo.families(db, public_ids, for_update=False)
         flow.end_before_delete(db, jobs_repo.open_ids_for_recordings(db, [r.id for r in loose]))
@@ -191,9 +222,23 @@ def _delete_families(db: Session, store: Storage, public_ids: Sequence[UUID]) ->
     ]
     repo.delete_by_ids(db, ids)
     db.commit()
-    for prefix in (*prefixes, *outputs):
-        store.delete_prefix(prefix)
-    return family
+    return family, _remove_files(store, [*prefixes, *outputs])
+
+
+def _remove_files(store: Storage, keys: Sequence[str]) -> list[str]:
+    """Remove the files of rows already deleted; answers the keys left. A failure is logged with
+    the keys to remove by hand and never raised: the rows are gone, and nothing sweeps orphaned
+    files, so the log is the record of them."""
+    left: list[str] = []
+    for key in keys:
+        try:
+            store.delete_prefix(key)
+        except OSError as exc:
+            log.warning("could not remove %s of a deleted recording: %s", key, exc.strerror or exc)
+            left.append(key)
+    if left:
+        log.warning("files of deleted recordings left in the media store: %s", ", ".join(left))
+    return left
 
 
 def audio_file(
@@ -283,8 +328,16 @@ def verify_status(db: Session, recording_id: UUID, check_id: UUID) -> IntegrityC
     return check
 
 
-def _queue(task: str, kwargs: dict[str, Any], task_id: UUID, unavailable: str) -> None:
-    """Send a task whose result the API polls; dropped if no worker takes it within the hour."""
+def _queue(
+    task: str,
+    kwargs: dict[str, Any],
+    task_id: UUID,
+    unavailable: str,
+    *,
+    expires: int | None = TASK_EXPIRES_S,
+) -> None:
+    """Send a task whose result the API polls; dropped if no worker takes it within `expires`
+    seconds (None: kept until one does)."""
     from app.core.celery import celery_app
 
     try:
@@ -293,7 +346,7 @@ def _queue(task: str, kwargs: dict[str, Any], task_id: UUID, unavailable: str) -
             kwargs=kwargs,
             task_id=str(task_id),
             queue="cpu",
-            expires=TASK_EXPIRES_S,
+            expires=expires,
             ignore_result=False,
         )
     except QUEUE_ERRORS as exc:

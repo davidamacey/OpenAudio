@@ -782,7 +782,7 @@
         "type": "object"
       },
       "BulkDelete": {
-        "description": "A queued delete of many recordings, one family (a recording and its versions) at a time.\nPoll it while `status` is `pending`. When it is `done`, `count` says how many of the named\nrecordings were deleted, and `error` names any left because new work kept starting on them;\nwhen it `failed`, `error` says why. A result is kept for five minutes.",
+        "description": "A queued delete of many recordings, one family (a recording and its versions) at a time.\nPoll it while `status` is `pending`. When it is `done`, `count` says how many of the named\nrecordings were deleted, and `error` notes any left (new work kept starting on them, or the\ndatabase refused them) and any deleted whose files stayed in the media store; when it\n`failed`, `error` says why. A result is kept for five minutes.",
         "properties": {
           "count": {
             "anyOf": [

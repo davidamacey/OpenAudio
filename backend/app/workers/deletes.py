@@ -17,4 +17,10 @@ from app.storage.local import get_storage
 def delete_recordings(recording_ids: list[str]) -> dict[str, Any]:
     with session_scope() as db:
         done = recordings.delete_recordings(db, get_storage(), [UUID(i) for i in recording_ids])
-    return {"kind": recordings.DELETE_RESULT_KIND, "deleted": done.deleted, "busy": done.busy}
+    return {
+        "kind": recordings.DELETE_RESULT_KIND,
+        "deleted": done.deleted,
+        "busy": done.busy,
+        "failed": done.failed,
+        "files_left": done.files_left,
+    }

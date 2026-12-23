@@ -55,8 +55,8 @@ assert set(HANDLERS) == RUNNABLE, "every runnable job kind needs a handler"
 
 log = logging.getLogger(__name__)
 
-# A job enqueued this long ago and still queued, on a queue no worker has taken a job from for as
-# long, was lost (broker down, no worker for its queue).
+# A job enqueued this long ago and still queued, on a queue a worker consumes but has taken no job
+# from for as long, was lost (its message dropped by the broker).
 QUEUED_GRACE = timedelta(hours=12)
 
 
@@ -118,10 +118,16 @@ def fan_out_batch(job_id: int) -> None:
 
 @celery_app.task(name="openaudio.reap_stale_jobs")
 def reap_stale_jobs() -> int:
-    """Fail lost jobs. Whether a queue is being worked is read from Redis first; when it cannot be
-    read, nothing is reaped this run (a lost job waits for the next run, a live one is never
-    failed on a guess)."""
-    idle = claims.idle_queues(flow.queues(), QUEUED_GRACE)
+    """Fail lost jobs. Which queues the workers consume, and whether each is being worked, are
+    read first; when either cannot be read, nothing is reaped this run (a lost job waits for the
+    next run, a live one is never failed on a guess)."""
+    consumed = claims.consumed_queues()
+    if consumed is None:
+        log.warning(
+            "the reaper could not ask the workers which queues they consume; reaping nothing"
+        )
+        return 0
+    idle = claims.idle_queues(flow.queues(), QUEUED_GRACE, consumed)
     if idle is None:
         log.warning("the reaper could not read the queue claims from Redis; reaping nothing")
         return 0

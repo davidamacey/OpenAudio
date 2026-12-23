@@ -48,7 +48,8 @@ def lineage_ids(db: Session, job_id: int) -> list[int]:
 
 def lock_subtree(db: Session, job_id: int) -> list[Job]:
     """Every job below this one, locked in id order, which is creation order, so a parent is
-    locked before its children (recursive over ix_jobs_parent_job_id). Lock the job itself first."""
+    locked before its children (recursive over ix_jobs_parent_job_id_id). Lock the job itself
+    first."""
     tree = select(Job.id).where(Job.parent_job_id == job_id).cte("below", recursive=True)
     tree = tree.union_all(select(Job.id).where(Job.parent_job_id == tree.c.id))
     stmt = (
@@ -82,7 +83,7 @@ def insert_many(db: Session, rows: list[dict[str, Any]]) -> list[Job]:
 
 
 def children(db: Session, parent_id: int) -> list[Job]:
-    """ix_jobs_parent_job_id; creation order is step order."""
+    """ix_jobs_parent_job_id_id; creation order is step order."""
     return list(db.scalars(select(Job).where(Job.parent_job_id == parent_id).order_by(Job.id)))
 
 
@@ -99,7 +100,7 @@ class ChildCounts:
 
 
 def child_counts(db: Session, parent_id: int) -> ChildCounts:
-    """ix_jobs_parent_job_id; one aggregate row (COUNT ... FILTER), however many children."""
+    """ix_jobs_parent_job_id_id; one aggregate row (COUNT ... FILTER), however many children."""
     ended = Job.status.in_(TERMINAL_STATUSES)
     started = or_(Job.status != JobStatus.queued, Job.celery_id.is_not(None))
     total, succeeded, done, active, progress = db.execute(
@@ -115,7 +116,7 @@ def child_counts(db: Session, parent_id: int) -> ChildCounts:
 
 
 def unstarted_children(db: Session, parent_id: int, limit: int) -> list[Job]:
-    """ix_jobs_parent_job_id: the first `limit` children not yet sent (queued, no task id), in
+    """ix_jobs_parent_job_id_id: the first `limit` children not yet sent (queued, no task id), in
     creation order."""
     return list(
         db.scalars(
@@ -132,7 +133,8 @@ def unstarted_children(db: Session, parent_id: int, limit: int) -> list[Job]:
 
 
 def first_unsuccessful_child(db: Session, parent_id: int) -> tuple[JobStatus, str | None] | None:
-    """ix_jobs_parent_job_id: the status and error of the first child that ended without success."""
+    """ix_jobs_parent_job_id_id: the status and error of the first child that ended without
+    success."""
     row = db.execute(
         select(Job.status, Job.error)
         .where(
@@ -322,7 +324,7 @@ def latest_results(
 
 
 def descendant_ids(db: Session, job_id: int) -> list[int]:
-    """The job and every job below it (recursive over ix_jobs_parent_job_id)."""
+    """The job and every job below it (recursive over ix_jobs_parent_job_id_id)."""
     tree = select(Job.id).where(Job.id == job_id).cte("tree", recursive=True)
     tree = tree.union_all(select(Job.id).where(Job.parent_job_id == tree.c.id))
     return list(db.scalars(select(tree.c.id)))

@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.errors import Conflict, NotFound
-from app.db.enums import JobKind, JobStatus, RecordingStatus, RequestedVia
+from app.db.enums import JobKind, JobStatus, RequestedVia
 from app.db.models import Job
 from app.jobs import flow
 from app.jobs.params import PARENT_KINDS, AnalyzeParams, BatchParams
@@ -107,8 +107,7 @@ def retry_job(db: Session, job_id: UUID) -> JobOut:
     if old.kind in PARENT_KINDS:
         raise Conflict(f"{old.kind.value} jobs cannot be retried")
     if old.kind == JobKind.ingest and old.recording_id is not None:
-        # Ingesting again, so a re-upload meanwhile finds it ingesting and starts no second one.
-        rec_repo.set_status(db, old.recording_id, RecordingStatus.ingesting)
+        _ingest_again(db, old.id, old.recording_id)
     job = flow.create(
         db,
         old.kind,
@@ -120,3 +119,20 @@ def retry_job(db: Session, job_id: UUID) -> JobOut:
     flow.enqueue(db, job)
     db.commit()
     return views.job(db, job)
+
+
+def _ingest_again(db: Session, job_id: int, recording_id: int) -> None:
+    """A retried ingest takes the re-upload rule (`ingest.ingest_again`) on the locked recording,
+    locked after the job (jobs before recordings): only a failed recording is ingested again. One
+    re-uploaded (ingesting) or ingested (ready) since is refused, not ingested twice."""
+    from app.services.ingest import ingest_again
+
+    if flow.lock_lineage(db, job_id) is None:
+        raise NotFound("job not found")
+    rec = rec_repo.lock(db, recording_id)
+    if rec is None:
+        raise Conflict("the job's recording is gone")
+    if not ingest_again(rec):
+        raise Conflict(
+            f"the recording is {rec.status.value}; only a failed recording is ingested again"
+        )

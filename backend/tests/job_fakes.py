@@ -28,6 +28,8 @@ class FakeJobs:
         self.rows: dict[int, Job] = {}
         self.recordings: dict[int, Recording] = {}
         self.locks: list[int] = []
+        # Every row lock, jobs and recordings, in the order taken: ("job" | "recording", id).
+        self.trail: list[tuple[str, int]] = []
         self.reads = 0
         # Aggregate and bounded reads of a batch's children (`child_counts`, `unstarted_children`).
         self.counts = 0
@@ -92,7 +94,12 @@ class FakeJobs:
     # --- repository doubles --------------------------------------------------------------------
     def lock(self, _db: Any, job_id: int, *, skip_locked: bool = False) -> Job | None:
         self.locks.append(job_id)
+        self.trail.append(("job", job_id))
         return self.rows.get(job_id)
+
+    def lock_recording(self, _db: Any, recording_id: int) -> Recording | None:
+        self.trail.append(("recording", recording_id))
+        return self.recordings.get(recording_id)
 
     def by_public_id(
         self, _db: Any, public_id: uuid.UUID, *, for_update: bool = False
@@ -209,12 +216,6 @@ class FakeJobs:
             if rec is not None and rec.status == RecordingStatus.ingesting:
                 rec.status, rec.error = RecordingStatus.failed, error
 
-    def set_recording_status(
-        self, _db: Any, recording_id: int, status: RecordingStatus, error: str | None = None
-    ) -> None:
-        rec = self.recordings[recording_id]
-        rec.status, rec.error = status, error
-
     def install(self, monkeypatch: pytest.MonkeyPatch) -> FakeJobs:
         for name in (
             "lock",
@@ -236,7 +237,7 @@ class FakeJobs:
             "fail_ingesting_recordings",
         ):
             monkeypatch.setattr(jobs_repo, name, getattr(self, name), raising=False)
-        monkeypatch.setattr(rec_repo, "set_status", self.set_recording_status)
+        monkeypatch.setattr(rec_repo, "lock", self.lock_recording, raising=False)
         return self
 
     # --- checks --------------------------------------------------------------------------------
@@ -308,10 +309,12 @@ def scope(db: FakeDb) -> Iterator[FakeDb]:
 
 
 class FakeRedis:
-    """The two Redis calls the claim clock makes, in memory; `down` makes every call fail."""
+    """The Redis calls the application makes (`app.core.redis_client`), in memory; `down` makes
+    every call fail."""
 
     def __init__(self) -> None:
         self.values: dict[str, str] = {}
+        self.hashes: dict[str, dict[str, str]] = {}
         self.down = False
 
     def _check(self) -> None:
@@ -320,11 +323,30 @@ class FakeRedis:
 
             raise RedisConnectionError("Redis is down")
 
-    def set(self, name: str, value: str) -> bool:
+    def set(self, name: str, value: str, *, nx: bool = False) -> bool | None:
         self._check()
+        if nx and name in self.values:
+            return None
         self.values[name] = value
         return True
+
+    def get(self, name: str) -> str | None:
+        self._check()
+        return self.values.get(name)
 
     def mget(self, keys: Sequence[str]) -> list[str | None]:
         self._check()
         return [self.values.get(k) for k in keys]
+
+    def hset(self, name: str, key: str, value: str) -> int:
+        self._check()
+        self.hashes.setdefault(name, {})[key] = value
+        return 1
+
+    def hgetall(self, name: str) -> dict[str, str]:
+        self._check()
+        return dict(self.hashes.get(name, {}))
+
+    def ping(self) -> bool:
+        self._check()
+        return True

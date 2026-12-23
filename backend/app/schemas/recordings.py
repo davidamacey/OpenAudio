@@ -91,8 +91,9 @@ class IntegrityCheck(BaseModel):
 class BulkDelete(BaseModel):
     """A queued delete of many recordings, one family (a recording and its versions) at a time.
     Poll it while `status` is `pending`. When it is `done`, `count` says how many of the named
-    recordings were deleted, and `error` names any left because new work kept starting on them;
-    when it `failed`, `error` says why. A result is kept for five minutes."""
+    recordings were deleted, and `error` notes any left (new work kept starting on them, or the
+    database refused them) and any deleted whose files stayed in the media store; when it
+    `failed`, `error` says why. A result is kept for five minutes."""
 
     delete_id: UUID
     status: Literal["pending", "done", "failed"]

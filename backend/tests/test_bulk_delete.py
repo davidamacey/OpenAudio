@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import DataError, OperationalError
 
 from app.api.app import create_app
 from app.core.celery import celery_app
@@ -94,11 +96,68 @@ def test_a_busy_family_is_left_and_counted_and_the_rest_go(
     def delete(_db: Any, _store: Any, ids: list[uuid.UUID]) -> list[Any]:
         if ids == [busy]:
             raise Conflict("new work keeps starting on these recordings; try again shortly")
-        return [r for r in rows if r.public_id in ids]
+        return [r for r in rows if r.public_id in ids], []
 
     monkeypatch.setattr(recordings, "_delete_families", delete)
     done = recordings.delete_recordings(cast(Any, log), cast(Any, log), [r.public_id for r in rows])
     assert (done.deleted, done.busy) == (1, 1) and log.calls == ["rollback"]
+
+
+@pytest.mark.parametrize(
+    ("error", "counts"),
+    [
+        (OperationalError("SELECT", {}, Exception("deadlock detected")), (1, 1, 0)),
+        (OperationalError("SELECT", {}, Exception("lock timeout")), (1, 1, 0)),
+        (DataError("DELETE", {}, Exception("invalid input")), (1, 0, 1)),
+    ],
+)
+def test_a_family_the_database_refuses_is_rolled_back_counted_and_the_rest_go(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, counts: tuple[int, int, int]
+) -> None:
+    """A deadlock or lock timeout is busy (try again); any other database error failed that family
+    only. Either way it is rolled back and the next family is tried."""
+    rows = [SimpleNamespace(id=n, public_id=uuid.uuid4()) for n in (1, 2)]
+    log = Log()
+
+    def delete(_db: Any, _store: Any, ids: list[uuid.UUID]) -> Any:
+        if ids == [rows[0].public_id]:
+            raise error
+        return [r for r in rows if r.public_id in ids], []
+
+    monkeypatch.setattr(recordings, "_delete_families", delete)
+    done = recordings.delete_recordings(cast(Any, log), cast(Any, log), [r.public_id for r in rows])
+    assert (done.deleted, done.busy, done.failed) == counts and log.calls == ["rollback"]
+
+
+def test_files_that_cannot_be_removed_after_the_commit_do_not_stop_the_task(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The rows are gone once committed; a file that cannot be removed is logged with its key
+    (no sweep removes such files) and counted, and the next family still goes."""
+    rows = [SimpleNamespace(id=n, public_id=uuid.uuid4()) for n in (1, 2)]
+    log = Log()
+
+    class Store(Log):
+        def delete_prefix(self, prefix: str) -> None:
+            if str(rows[0].public_id) in prefix:
+                raise PermissionError(13, "Permission denied")
+            super().delete_prefix(prefix)
+
+    monkeypatch.setattr(
+        recordings.repo, "families", lambda _db, ids, **_kw: [r for r in rows if r.public_id in ids]
+    )
+    monkeypatch.setattr(recordings.repo, "delete_by_ids", lambda _db, _ids: log.calls.append("sql"))
+    monkeypatch.setattr(recordings.jobs_repo, "open_ids_for_recordings", lambda _db, _ids: [])
+    monkeypatch.setattr(recordings.jobs_repo, "ids_for_recordings", lambda _db, _ids: [])
+    monkeypatch.setattr(recordings.jobs_repo, "outputs_of", lambda _db, _ids: {})
+    store = Store()
+    with caplog.at_level(logging.WARNING):
+        done = recordings.delete_recordings(
+            cast(Any, log), cast(Any, store), [r.public_id for r in rows]
+        )
+    assert (done.deleted, done.busy, done.failed, done.files_left) == (2, 0, 0, 1)
+    assert store.calls == [f"files {recordings.recording_prefix(rows[1].public_id)}"]
+    assert recordings.recording_prefix(rows[0].public_id) in caplog.text
 
 
 def test_people_go_in_one_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -158,6 +217,63 @@ def test_deleting_the_last_recordings_of_a_batch_finishes_it(
     assert batch.status == JobStatus.failed and "the recording was deleted" in (batch.error or "")
 
 
+def _two_ingests(fake: FakeJobs) -> tuple[Any, list[Any]]:
+    """Recording X with two ingest jobs, one queued and one running (a retry and a re-upload)."""
+    rec = fake.recording(RecordingStatus.ingesting)
+    jobs = [
+        fake.new(JobKind.ingest, recording_id=rec.id, celery_id="a"),
+        fake.new(JobKind.ingest, status=JobStatus.running, recording_id=rec.id, celery_id="b"),
+    ]
+    return rec, jobs
+
+
+def test_a_delete_fails_no_ingest_of_the_recordings_it_deletes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Failing the ingest UPDATEs the recording; inside the delete that locks a recording before
+    the next job (a deadlock with that job's worker), and the row is deleted anyway."""
+    fake = FakeJobs().install(monkeypatch)
+    db = FakeDb(fake)
+    rec, jobs = _two_ingests(fake)
+    chain = fake.new(JobKind.analyze, status=JobStatus.running, recording_id=rec.id)
+    fake.new(JobKind.url_import, status=JobStatus.running, parent=chain, recording_id=rec.id)
+    failed: list[list[int]] = []
+    monkeypatch.setattr(
+        flow, "_fail_ingests", lambda _db, js, *_a: failed.append([j.id for j in js])
+    )
+    flow.end_before_delete(cast(Any, db), [jobs[0].id, jobs[1].id, chain.id])
+    assert failed == []
+    assert all(j.status == JobStatus.cancelled for j in fake.rows.values())
+    assert rec.status == RecordingStatus.ingesting
+
+
+def test_a_delete_locks_every_job_before_it_ends_any(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Lock order: all the family's jobs (parents first, in id order), then anything else."""
+    fake = FakeJobs().install(monkeypatch)
+    db = FakeDb(fake)
+    _rec, jobs = _two_ingests(fake)
+    events: list[tuple[str, int]] = []
+    lock, finish = fake.lock, flow.finish
+
+    def locking(_db: Any, job_id: int, **kw: Any) -> Any:
+        events.append(("lock", job_id))
+        return lock(_db, job_id, **kw)
+
+    def ending(_db: Any, job: Any, *a: Any, **kw: Any) -> None:
+        events.append(("end", job.id))
+        finish(_db, job, *a, **kw)
+
+    monkeypatch.setattr(flow.jobs_repo, "lock", locking)
+    monkeypatch.setattr(flow, "finish", ending)
+    flow.end_before_delete(cast(Any, db), [jobs[1].id, jobs[0].id])
+    first_end = events.index(("end", jobs[0].id))
+    assert [e for e in events[:first_end] if e[0] == "lock"] == [
+        ("lock", jobs[0].id),
+        ("lock", jobs[1].id),
+    ]
+    assert all(kind == "end" for kind, _ in events[first_end:])
+
+
 # --- review item 5: a bulk delete runs as a task the page polls --------------------------------
 
 
@@ -180,7 +296,8 @@ def test_the_request_queues_the_delete_and_deletes_nothing(
     [(name, options)] = sent
     assert name == "openaudio.delete_recordings" and options["queue"] == "cpu"
     assert options["task_id"] == body["delete_id"] and options["kwargs"] == {"recording_ids": ids}
-    assert options["expires"] > 0 and options["ignore_result"] is False
+    # No expiry: a delete the page stopped waiting for still happens, as the page then says.
+    assert options["expires"] is None and options["ignore_result"] is False
 
 
 def test_a_delete_that_cannot_be_queued_is_503(
@@ -198,7 +315,7 @@ def _result(state: str, value: object = None) -> Any:
     return lambda _id: SimpleNamespace(state=state, result=value)
 
 
-DONE = {"kind": "recordings_deleted", "deleted": 3, "busy": 0}
+DONE = {"kind": "recordings_deleted", "deleted": 3, "busy": 0, "failed": 0, "files_left": 0}
 
 
 @pytest.mark.parametrize(
@@ -208,6 +325,8 @@ DONE = {"kind": "recordings_deleted", "deleted": 3, "busy": 0}
         ("STARTED", None, "pending", None),
         ("SUCCESS", DONE, "done", 3),
         ("SUCCESS", {**DONE, "busy": 2}, "done", 3),
+        ("SUCCESS", {**DONE, "failed": 1}, "done", 3),
+        ("SUCCESS", {**DONE, "files_left": 1}, "done", 3),
         ("FAILURE", OSError("/data/media/secret"), "failed", None),
         ("REVOKED", None, "failed", None),
     ],
@@ -223,8 +342,8 @@ def test_the_status_of_a_bulk_delete(
     monkeypatch.setattr(celery_app, "AsyncResult", _result(state, value))
     body = client.get(f"/api/v1/recordings/bulk-delete/{uuid.uuid4()}").json()
     assert (body["status"], body["count"]) == (status, count)
-    busy = isinstance(value, dict) and value["busy"]
-    assert (body["error"] is None) == (status != "failed" and not busy)
+    noted = isinstance(value, dict) and any(value[k] for k in ("busy", "failed", "files_left"))
+    assert (body["error"] is None) == (status != "failed" and not noted)
     assert "/data" not in (body["error"] or "")
 
 
@@ -246,7 +365,7 @@ def test_the_task_deletes_in_a_worker_session(monkeypatch: pytest.MonkeyPatch) -
 
     def delete(_db: Any, _store: Any, asked: list[uuid.UUID]) -> recordings.BulkDeleted:
         seen.append(asked)
-        return recordings.BulkDeleted(deleted=2, busy=0)
+        return recordings.BulkDeleted(deleted=2, busy=0, failed=0, files_left=0)
 
     monkeypatch.setattr(deletes, "session_scope", lambda: nullcontext(Log()))
     monkeypatch.setattr(deletes, "get_storage", lambda: Log())

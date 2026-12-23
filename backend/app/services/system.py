@@ -10,12 +10,12 @@ import time
 from threading import Lock
 from typing import Literal
 
-import redis
 from kombu.exceptions import OperationalError
 from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core import redis_client
 from app.core.config import Settings
 from app.core.version import app_version
 from app.db.session import get_engine
@@ -51,13 +51,7 @@ def _check_db() -> Check:
 
 def _check_redis(settings: Settings) -> Check:
     try:
-        client = redis.Redis.from_url(
-            settings.redis_url,
-            socket_timeout=CHECK_TIMEOUT_S,
-            socket_connect_timeout=CHECK_TIMEOUT_S,
-        )
-        client.ping()
-        client.close()
+        redis_client.get_redis(settings.redis_url).ping()
         return Check(status="ok")
     except (RedisError, OSError) as exc:
         return Check(status="fail", detail=f"redis: {type(exc).__name__}")
@@ -70,12 +64,12 @@ _workers_seen: tuple[float, list[Worker]] | None = None
 
 
 def _inspect_workers() -> list[Worker]:
-    from app.core.celery import celery_app
+    from app.core.celery import celery_app, worker_queues
 
-    queues = celery_app.control.inspect(timeout=1.0).active_queues() or {}
+    queues = worker_queues(timeout=1.0)
     active = celery_app.control.inspect(timeout=1.0).active() or {}
     return [
-        Worker(name=name, queues=sorted(q["name"] for q in qs), active=len(active.get(name, [])))
+        Worker(name=name, queues=qs, active=len(active.get(name, [])))
         for name, qs in sorted(queues.items())
     ]
 

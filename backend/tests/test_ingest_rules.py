@@ -24,6 +24,7 @@ from app.repositories import recordings as rec_repo
 from app.schemas.recordings import CleanRequest
 from app.schemas.tool import ToolUpload
 from app.services import ingest, tool, views
+from app.services import jobs as jobs_service
 from app.workers import context
 from app.workers.handlers import ingest as ingest_handler
 from tests.job_fakes import FakeDb, FakeJobs, scope
@@ -149,6 +150,36 @@ def test_a_reupload_of_a_failed_recording_ingests_it_again(
     assert _scratch_files(settings) == []
 
 
+# --- I2: retrying a failed ingest takes the same rule as a re-upload -----------------------------
+
+
+def test_retrying_a_failed_ingest_ingests_its_failed_recording_again(
+    fake: FakeJobs, db: FakeDb
+) -> None:
+    rec = fake.recording(RecordingStatus.failed, original_key="originals/x.wav", error="crash")
+    old = fake.new(JobKind.ingest, status=JobStatus.failed, recording_id=rec.id)
+    retried = jobs_service.retry_job(_session(db), old.public_id)
+    assert retried.kind == JobKind.ingest and retried is not old
+    assert rec.status == RecordingStatus.ingesting and rec.error is None
+    assert [name for name, *_ in db.sent()] == ["openaudio.ingest"]
+    assert fake.trail.index(("job", old.id)) < fake.trail.index(("recording", rec.id))
+
+
+@pytest.mark.parametrize("now", [RecordingStatus.ready, RecordingStatus.ingesting])
+def test_retrying_an_ingest_of_a_recording_that_is_not_failed_is_refused(
+    fake: FakeJobs, db: FakeDb, now: RecordingStatus
+) -> None:
+    """An old failed ingest of a recording since re-uploaded (ingesting) or ingested (ready): a
+    retry would ingest it twice, or turn a ready recording back to ingesting."""
+    rec = fake.recording(now, original_key="originals/x.wav")
+    old = fake.new(JobKind.ingest, status=JobStatus.failed, recording_id=rec.id)
+    with pytest.raises(Conflict) as refused:
+        jobs_service.retry_job(_session(db), old.public_id)
+    assert now.value in refused.value.detail
+    assert rec.status == now and db.sent() == []
+    assert [j.id for j in fake.rows.values()] == [old.id]
+
+
 # --- (5) one dedupe rule -------------------------------------------------------------------------
 
 
@@ -261,9 +292,14 @@ def _import(
     settings: Settings,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    recording_id: int | None = None,
 ) -> Job:
     job = fake.new(
-        JobKind.url_import, params={"url": "https://example.org/take.wav"}, celery_id="c"
+        JobKind.url_import,
+        params={"url": "https://example.org/take.wav"},
+        celery_id="c",
+        recording_id=recording_id,
     )
 
     def download(_url: str, target: Path, *_a: Any, **_k: Any) -> tuple[str, str, int]:
@@ -301,3 +337,37 @@ def test_a_url_import_of_a_file_still_being_ingested_is_not_called_a_duplicate(
     assert job.status == JobStatus.failed and "still being ingested" in (job.error or "")
     assert "Already in the library" not in (job.summary or "")
     assert job.recording_id is None and rec.status == RecordingStatus.ingesting
+
+
+def test_a_redelivered_url_import_resumes_its_own_recording(
+    fake: FakeJobs, db: FakeDb, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker died after the import made its recording (acks_late redelivers the task): the
+    recording it finds `ingesting` is its own, so it ingests it, instead of failing it as a copy
+    still being ingested."""
+    rec = fake.recording(RecordingStatus.ingesting, original_key="originals/x.wav")
+    _same_file(monkeypatch, rec)
+    job = _import(fake, db, settings, tmp_path, monkeypatch, recording_id=rec.id)
+    assert job.status == JobStatus.succeeded, job.error
+    assert job.result == {"recording_id": str(rec.public_id), "duration_s": 1.0}
+    assert job.deliveries == 1 and rec.status == RecordingStatus.ingesting
+
+
+def test_a_redelivered_url_import_does_not_take_over_another_ingest(
+    fake: FakeJobs, db: FakeDb, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The import found a copy on its first delivery, and a re-upload is ingesting that copy now:
+    the recording is not the import's to ingest, so it is still refused as not ready."""
+    rec = fake.recording(RecordingStatus.ingesting, original_key="originals/x.wav")
+    _same_file(monkeypatch, rec)
+    real_new = fake.new
+
+    def new_then_reupload(kind: JobKind, **kw: Any) -> Job:
+        job = real_new(kind, **kw)
+        real_new(JobKind.ingest, status=JobStatus.running, recording_id=rec.id)
+        return job
+
+    monkeypatch.setattr(fake, "new", new_then_reupload)
+    job = _import(fake, db, settings, tmp_path, monkeypatch, recording_id=rec.id)
+    assert job.status == JobStatus.failed and "still being ingested" in (job.error or "")
+    assert rec.status == RecordingStatus.ingesting

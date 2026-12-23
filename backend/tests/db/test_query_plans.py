@@ -174,15 +174,15 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
         lambda db, s: jobs_repo.open_ids_for_recordings(db, [s["recs"][0].id]),
     ),
     "children counts of a batch": (
-        "ix_jobs_parent_job_id",
+        "ix_jobs_parent_job_id_id",
         lambda db, _s: jobs_repo.child_counts(db, 10**9),
     ),
     "unstarted children of a batch": (
-        "ix_jobs_parent_job_id",
+        "ix_jobs_parent_job_id_id",
         lambda db, _s: jobs_repo.unstarted_children(db, 10**9, 8),
     ),
     "first failed child of a batch": (
-        "ix_jobs_parent_job_id",
+        "ix_jobs_parent_job_id_id",
         lambda db, _s: jobs_repo.first_unsuccessful_child(db, 10**9),
     ),
     "speaker match": (
