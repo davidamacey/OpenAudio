@@ -21,6 +21,13 @@ API="http://localhost:$API_PORT"
 
 current=""
 cleanup() {
+    local status=$?
+    if [[ "$status" != 0 && -n "$current" && -f "$current/.env" ]]; then
+        # Purge removes the containers, so their logs are kept beside the instance first.
+        (cd "$current" && docker compose ps -a && docker compose logs --no-color --timestamps) \
+            > "$current.compose.log" 2>&1 || true
+        echo "container logs: $current.compose.log" >&2
+    fi
     if [[ -n "$current" && -f "$current/.env" ]]; then
         (cd "$current" && ASSUME_YES=true ./openaudio.sh purge) || true
     fi
