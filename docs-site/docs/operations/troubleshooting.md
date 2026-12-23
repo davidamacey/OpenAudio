@@ -1,0 +1,82 @@
+---
+sidebar_position: 6
+---
+
+# Troubleshooting
+
+Start with these two:
+
+```bash
+./openaudio.sh health
+./openaudio.sh logs
+```
+
+## There is no GPU worker
+
+`start` warns and leaves the GPU worker out when Docker cannot see an NVIDIA GPU. It needs all of:
+
+- `nvidia-smi` runs on the host;
+- the NVIDIA Container Toolkit is installed, so `docker info` mentions `nvidia`.
+
+Fix that and run `./openaudio.sh start` again. See [Without a GPU](../installation/without-a-gpu.md).
+
+## Jobs stay queued
+
+- The GPU worker runs one job at a time. Check the **Jobs** page for a long job ahead.
+- No GPU worker: see above. A queued job is failed after 12 hours.
+- The **Models** page says when no worker answers.
+
+## A model is missing
+
+A job fails or a request answers `not_ready`, and the **Models** page shows the model as not in the store.
+
+```bash
+./openaudio.sh models --verify
+./openaudio.sh models
+```
+
+For a gated model, accept its licence on Hugging Face and set `HF_TOKEN` in `.env` first. See
+[Download the models](../installation/download-models.md).
+
+## The download cannot write
+
+The containers run as user 1000. Give that user write access to `MODEL_STORE_DIR`.
+
+## A port is in use
+
+Change the port in `.env`, for example `FRONTEND_PORT` or `BACKEND_PORT`, then run `./openaudio.sh start`. If you
+change the web port, change `PUBLIC_BASE_URL` and `CORS_ALLOW_ORIGINS` to match.
+
+## The disk is full
+
+The images take about 11 GB and the full model set about 56 GB, plus your audio.
+
+- Delete recordings you no longer need. This also deletes their derived versions.
+- `./openaudio.sh clean` removes stopped containers and dangling images.
+- Move the models to a larger disk with `MODEL_STORE_DIR`.
+
+## Out of GPU memory
+
+The worker unloads idle models and tries once more. If it still fails:
+
+- close other programs that use the card, or pick another card with `GPU_DEVICE_ID`;
+- use the small extract model;
+- shorten the range.
+
+"Listen" questions and captions need about 10.5 GB.
+
+## The app does not start after editing .env
+
+A placeholder or empty `POSTGRES_PASSWORD` or `REDIS_PASSWORD` is refused. So is
+`TRANSCRIPTION_PROVIDER=opentranscribe` without the URL and token, and `*` in `CORS_ALLOW_ORIGINS`. The log of
+`backend` names the setting.
+
+## The database password no longer matches
+
+Passwords are stored in the database volume when it is first created. Restore your old `.env`. Do not run
+`--new-passwords` on an existing volume.
+
+## Ask for help
+
+Open an issue on [GitHub](https://github.com/davidamacey/OpenAudio/issues). Remove tokens and passwords from any
+log you post.
