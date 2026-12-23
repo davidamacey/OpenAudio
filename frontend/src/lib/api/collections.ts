@@ -1,5 +1,6 @@
 import type * as api from './types';
 import { http, query } from './client';
+import { allPages } from './paging';
 import type { AlignMethod, Collection, Job, Page } from './models';
 
 export const listCollections = async (cursor?: string): Promise<Page<Collection>> =>
@@ -8,6 +9,9 @@ export const listCollections = async (cursor?: string): Promise<Page<Collection>
       params: query({ cursor, limit: 100 }),
     })
   ).data;
+
+/** Every collection, for the filters that offer them all. */
+export const allCollections = (): Promise<Collection[]> => allPages(listCollections);
 
 export const getCollection = async (id: string): Promise<Collection> =>
   (await http.get<api.Collection>(`/collections/${id}`)).data;

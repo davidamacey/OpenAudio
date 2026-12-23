@@ -8,7 +8,7 @@
   import { page } from '$app/state';
   import { announce } from '#lib/announce.svelte.js';
   import { errorText } from '#lib/api/client.js';
-  import { listCollections } from '#lib/api/collections.js';
+  import { allCollections } from '#lib/api/collections.js';
   import type { Collection, SearchHit } from '#lib/api/models.js';
   import { getRecording } from '#lib/api/recordings.js';
   import { searchByText, searchSimilar } from '#lib/api/search.js';
@@ -70,8 +70,8 @@
   });
 
   onMount(() => {
-    listCollections().then(
-      (res) => (collections = res.items),
+    allCollections().then(
+      (all) => (collections = all),
       () => {}
     );
   });

@@ -58,6 +58,5 @@ export const appearances = (id: string): Promise<Appearance[]> =>
         await http.get<api.PageAppearance>(`/identities/${id}/appearances`, {
           params: query({ cursor, limit: 100 }),
         })
-      ).data,
-    5
+      ).data
   );

@@ -3,7 +3,7 @@
   import { page } from '$app/state';
   import { announce, focusMain } from '#lib/announce.svelte.js';
   import { errorText } from '#lib/api/client.js';
-  import { listCollections } from '#lib/api/collections.js';
+  import { allCollections } from '#lib/api/collections.js';
   import type {
     BatchOperation,
     Collection,
@@ -87,7 +87,7 @@
 
   async function readCollections() {
     try {
-      collections = (await listCollections()).items;
+      collections = await allCollections();
     } catch (err) {
       toast.error(errorText(err));
     }
