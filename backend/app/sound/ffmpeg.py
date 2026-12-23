@@ -78,8 +78,13 @@ def probe(path: Path) -> Probe:
     )
 
 
-def to_flac(src: Path, dest: Path) -> None:
-    """Decode the first audio stream (any container, video included) to FLAC at its own rate."""
+def to_flac(src: Path, dest: Path, *, limit_s: float) -> None:
+    """Decode the first audio stream (any container, video included) to FLAC at its own rate.
+
+    Writing stops one second past `limit_s` (ffmpeg's `-t`, https://ffmpeg.org/ffmpeg.html), so a
+    file whose header understates or hides its length cannot fill the disk, and one longer than the
+    limit is still longer than it after the decode, which the caller checks.
+    """
     proc = _run(
         [
             "ffmpeg",
@@ -92,6 +97,8 @@ def to_flac(src: Path, dest: Path) -> None:
             "-map",
             "0:a:0",
             "-vn",
+            "-t",
+            str(limit_s + 1),
             "-c:a",
             "flac",
             "-compression_level",

@@ -36,13 +36,16 @@ def ingest_file(ctx: JobContext, recording_id: int, original: Path) -> float:
             )
         ctx.progress(0.1, force=True)
         flac = ctx.scratch / "canonical.flac"
-        ffmpeg.to_flac(original, flac)
+        ffmpeg.to_flac(original, flac, limit_s=ctx.settings.max_audio_seconds)
     except ffmpeg.MediaError as exc:
         raise JobFailed(str(exc)) from exc
     sr, channels, frames = media_audio.info(flac)
     duration = frames / sr
     if duration > ctx.settings.max_audio_seconds:
-        raise JobFailed(f"the audio is longer than MAX_AUDIO_SECONDS ({duration:.0f} s)")
+        # The decode stopped just past the limit, so `duration` is not the file's length.
+        raise JobFailed(
+            f"the audio is longer than MAX_AUDIO_SECONDS ({ctx.settings.max_audio_seconds} s)"
+        )
     ctx.progress(0.8, force=True)
     peaks = ctx.scratch / "peaks.json"
     write_peaks(flac, peaks)
