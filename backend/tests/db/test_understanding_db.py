@@ -277,6 +277,10 @@ PLANS = {
         "ix_recording_matches_recording_id_kind",
         lambda db, s: matches_repo.of_recording(db, s["rec"], limit=50),
     ),
+    "recordings a run's matches name": (
+        "pk_recordings",
+        lambda db, s: matches_repo.lock_existing(db, [s["rec"]]),
+    ),
     "duplicate counts": (
         "ix_recording_matches_recording_id_kind",
         lambda db, s: matches_repo.duplicate_counts(db, [s["rec"]]),
