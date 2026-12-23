@@ -4,13 +4,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Upgrading
+
+From an install of the `main` branch before this release:
 
 - Running setup again on an existing `.env` generates `API_TOKEN` while it is empty, so the tool API (`/v1`)
   needs `Authorization: Bearer <API_TOKEN>`: put the token in the `api_key` Valve of the Open WebUI tool,
   or it answers `401`.
 - A browser that opens OpenAudio by a public domain name that is not the host of `PUBLIC_BASE_URL` or in
-  `ALLOWED_HOSTS` gets `400 host_not_allowed`. IP addresses, bare machine names and names ending in `.local`, `.lan`, `.home`, `.home.arpa` or `.internal` always work, so the LAN needs no list.
+  `ALLOWED_HOSTS` gets `400 host_not_allowed`. IP addresses, bare machine names and names ending in
+  `.local`, `.lan`, `.home`, `.home.arpa` or `.internal` always work, so the LAN needs no list.
 - `IMAGE_TAG` is now the release's version (`0.2.0`), set by setup on every run, instead of `latest`.
 
 ### Security
@@ -32,6 +37,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Manual labelling: create, edit, split, merge, reassign and bulk edit; label classes; review queue; import and
+  export (RTTM, Audacity, CSV, JSON, SRT, VTT, TextGrid).
+- Transcription with word timestamps (local, or OpenTranscribe).
+- Cleaned, extracted, trimmed, split and redacted audio as new recordings; voice clip set export; batch jobs;
+  microphone recording.
+- Spectrogram and voice measurements, speech quality scores, language per turn and a synthetic-voice warning.
+- Search by description, clip finding and duplicate detection (Olaf), and questions about a recording.
+- `/v1` tool API with a status feed, an Open WebUI tool and network overlay.
 - A documentation site (`docs-site/`, published to GitHub Pages).
 - `setup-openaudio.sh --dev`, `--build` and `--no-models`; `OPENAUDIO_DIR` for the one-line installer.
 - A second instance beside the first, named by `COMPOSE_PROJECT_NAME`.
@@ -40,6 +53,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Rebuilt interface, backend, database (PostgreSQL 18 with VectorChord) and containers; Python 3.13.
+- Denoising uses DPDFNet and sound events use CED; files are stored on a volume.
 - The model download is 36 GB instead of 56 GB: models the code never loads are no longer in the manifest
   (the SAM Audio judge, which also needed a Hugging Face access request, its ImageBind, PE-A-Frame and
   LAION CLAP rankers with their text models, AST, WeSpeaker, CLAP2-small and Gemma). A store filled
@@ -113,24 +128,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - During an analysis the recording page shows each step's results as soon as that step is done (speakers
   appear while the transcript is still running), instead of only when the whole analysis ends.
 
-## [0.2.0]
-
-### Added
-
-- Manual labelling: create, edit, split, merge, reassign and bulk edit; label classes; review queue; import and
-  export (RTTM, Audacity, CSV, JSON, SRT, VTT, TextGrid).
-- Transcription with word timestamps (local, or OpenTranscribe).
-- Cleaned, extracted, trimmed, split and redacted audio as new recordings; voice clip set export; batch jobs;
-  microphone recording.
-- Spectrogram and voice measurements, speech quality scores, language per turn and a synthetic-voice warning.
-- Search by description, clip finding and duplicate detection (Olaf), and questions about a recording.
-- `/v1` tool API with a status feed, an Open WebUI tool and network overlay.
-
-### Changed
-
-- Rebuilt interface, backend, database (PostgreSQL 18 with VectorChord) and containers; Python 3.13.
-- Denoising uses DPDFNet and sound events use CED; files are stored on a volume.
-
 ### Removed
 
 - User accounts, MinIO, YAMNet, BEATs, DeepFilterNet and the plugin routes. Old data is not migrated.
+
+[Unreleased]: https://github.com/davidamacey/OpenAudio/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/davidamacey/OpenAudio/releases/tag/v0.2.0
