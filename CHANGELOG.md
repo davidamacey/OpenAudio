@@ -91,6 +91,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A search waits for the query worker without holding a thread, so a stopped worker no longer stalls the API.
 - A model file replaced at the same path is hashed again, so runs record its new revision.
 - The scripts read `.env` values the way Compose does (single quotes, escapes, inline comments).
+- A first start on a slow or busy disk no longer fails: PostgreSQL and Redis get a start period before
+  failed health checks count.
 
 ## [0.2.0]
 

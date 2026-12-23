@@ -123,6 +123,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+      # A first initialisation syncs the new cluster to disk, which on a busy or spinning disk takes
+      # minutes; failures in this window do not count, and the first success ends it.
+      start_period: 300s
 
   redis:
     <<: *service
@@ -151,6 +154,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 60s
 
   backend:
     <<: *app
