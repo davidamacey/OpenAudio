@@ -4,10 +4,8 @@
  */
 import type * as api from './types';
 
-export interface Page<T> {
-  items: T[];
-  next_cursor?: string | null;
-}
+/** Every list answer has the generated page shape; only the item differs. */
+export type Page<T> = Omit<api.PageRecording, 'items'> & { items: T[] };
 
 export type {
   Annotation,
@@ -30,6 +28,7 @@ export type {
   LabelClass,
   LabelImportResult,
   Layer,
+  Limits,
   Matches,
   MatchKind,
   ModelInfo,

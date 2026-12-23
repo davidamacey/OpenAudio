@@ -2,8 +2,8 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { announce, focusMain } from '#lib/announce.svelte.js';
-  import { ApiError, errorText } from '#lib/api/client.js';
-  import { listCollections } from '#lib/api/collections.js';
+  import { errorText } from '#lib/api/client.js';
+  import { allCollections } from '#lib/api/collections.js';
   import type {
     BatchOperation,
     Collection,
@@ -11,7 +11,7 @@
     Recording,
     RecordingStatus,
   } from '#lib/api/models.js';
-  import { deleteRecording, listRecordings } from '#lib/api/recordings.js';
+  import { deleteRecordings, listRecordings } from '#lib/api/recordings.js';
   import BulkBar from '#lib/components/BulkBar.svelte';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import ExportDialog from '#lib/components/export/ExportDialog.svelte';
@@ -30,6 +30,7 @@
   import { DERIVATION_LABEL } from '#lib/recordings.js';
   import { Selection } from '#lib/selection.svelte.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
+  import { limitsStore } from '#lib/stores/limits.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
 
   const PAGE = 48;
@@ -86,7 +87,7 @@
 
   async function readCollections() {
     try {
-      collections = (await listCollections()).items;
+      collections = await allCollections();
     } catch (err) {
       toast.error(errorText(err));
     }
@@ -111,21 +112,13 @@
 
   async function remove() {
     dialog = '';
-    const ids = pickedIds;
-    let failed = 0;
-    let reason = '';
-    for (const id of ids) {
-      try {
-        await deleteRecording(id);
-      } catch (err) {
-        // Deleting an original also deletes its versions, which may be selected too.
-        if (err instanceof ApiError && err.status === 404) continue;
-        failed++;
-        reason = errorText(err);
-      }
+    try {
+      // Deleting an original also deletes its versions, selected or not.
+      const deleted = await deleteRecordings(pickedIds, limitsStore.current.max_bulk_delete);
+      toast.success(`${plural(deleted, 'recording')} deleted`);
+    } catch (err) {
+      toast.error(errorText(err));
     }
-    if (failed) toast.error(`${plural(failed, 'recording')} could not be deleted: ${reason}`);
-    if (ids.length > failed) toast.success(`${plural(ids.length - failed, 'recording')} deleted`);
     selection.clear();
     await load('keep');
     focusMain();

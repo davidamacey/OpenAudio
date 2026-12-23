@@ -1,9 +1,6 @@
 /** Where things sit on the spectrogram: which stretch it shows and the height of a frequency. */
 import type { Region } from './region';
 
-/** The most audio `/excerpt` sends, and `/measure` measures. */
-export const MAX_EXCERPT_S = 120;
-export const MAX_MEASURE_S = 30;
 /** The top of the spectrogram. */
 export const MAX_HZ = 8000;
 
@@ -27,15 +24,18 @@ export function hzToY(hz: number, scale: Scale, height: number, maxHz = MAX_HZ):
   return height * (1 - Math.min(1, Math.max(0, share)));
 }
 
-/** The picked range, else the shown window, cut to what one excerpt may hold. */
-export function spectrogramRange(region: Region | null, view: Region, time: number): Region {
-  if (region) {
-    return { start: region.start, end: Math.min(region.end, region.start + MAX_EXCERPT_S) };
-  }
-  if (view.end - view.start <= MAX_EXCERPT_S) return { ...view };
-  // A long view shows the two minutes around the playhead.
-  const start = Math.max(view.start, Math.min(time - MAX_EXCERPT_S / 2, view.end - MAX_EXCERPT_S));
-  return { start, end: start + MAX_EXCERPT_S };
+/** The picked range, else the shown window, cut to the `maxS` one excerpt may hold. */
+export function spectrogramRange(
+  region: Region | null,
+  view: Region,
+  time: number,
+  maxS: number
+): Region {
+  if (region) return { start: region.start, end: Math.min(region.end, region.start + maxS) };
+  if (view.end - view.start <= maxS) return { ...view };
+  // A long view shows the stretch around the playhead.
+  const start = Math.max(view.start, Math.min(time - maxS / 2, view.end - maxS));
+  return { start, end: start + maxS };
 }
 
 /**

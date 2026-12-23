@@ -4,11 +4,12 @@
   import { errorText } from '#lib/api/client.js';
   import type { RecordingMatch } from '#lib/api/models.js';
   import { analyze } from '#lib/api/recordings.js';
-  import { findClip, listMatches, MAX_CLIP_S } from '#lib/api/search.js';
+  import { findClip, listMatches } from '#lib/api/search.js';
   import { formatTime } from '#lib/format.js';
   import { isFinished } from '#lib/jobs.js';
   import { MATCH_KIND } from '#lib/matches.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
+  import { limitsStore } from '#lib/stores/limits.svelte.js';
   import { excerptPlayer } from '#lib/stores/excerpt.svelte.js';
   import type { Workbench } from '#lib/workbench/state.svelte.js';
   import ClipResults from '../search/ClipResults.svelte';
@@ -22,7 +23,8 @@
 
   const player = $derived(workbench.player);
   const region = $derived(player.region);
-  const tooLong = $derived(!!region && region.end - region.start > MAX_CLIP_S);
+  const maxClipS = limitsStore.current.max_clip_s;
+  const tooLong = $derived(!!region && region.end - region.start > maxClipS);
 
   const search = $derived(workbench.latestJob('find_clip'));
   const searching = $derived(!!search && !isFinished(search.status));
@@ -63,7 +65,7 @@
   <section class="space-y-2" aria-label="Find the selection">
     <h3 class="text-title font-semibold">Find this selection</h3>
     <p class="text-meta text-fg-3">
-      Looks for the same audio in your other recordings, up to {MAX_CLIP_S} seconds of it.
+      Looks for the same audio in your other recordings, up to {maxClipS} seconds of it.
     </p>
     <button
       type="button"
@@ -78,7 +80,7 @@
       <p class="text-meta text-fg-3">Pick a range on the waveform first.</p>
     {:else if tooLong}
       <p class="text-meta text-warn-text">
-        The range is too long. Pick {MAX_CLIP_S} seconds or less.
+        The range is too long. Pick {maxClipS} seconds or less.
       </p>
     {/if}
     {#if search}

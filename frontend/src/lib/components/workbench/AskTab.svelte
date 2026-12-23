@@ -8,6 +8,7 @@
   import { formatTime } from '#lib/format.js';
   import { isFinished } from '#lib/jobs.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
+  import { limitsStore } from '#lib/stores/limits.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import type { Workbench } from '#lib/workbench/state.svelte.js';
   import ErrorState from '../ui/ErrorState.svelte';
@@ -158,7 +159,7 @@
       <textarea
         class="input mt-1"
         rows="2"
-        maxlength="2000"
+        maxlength={limitsStore.current.max_question_chars}
         placeholder="How many people speak?"
         bind:value={text}></textarea>
     </label>

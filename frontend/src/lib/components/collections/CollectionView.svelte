@@ -12,7 +12,7 @@
     removeFromCollection,
   } from '#lib/api/collections.js';
   import type { AlignMethod, Collection, Job, Recording } from '#lib/api/models.js';
-  import { allPages } from '#lib/api/paging.js';
+  import { somePages } from '#lib/api/paging.js';
   import { listRecordings } from '#lib/api/recordings.js';
   import { formatTime, plural } from '#lib/format.js';
   import { startJob } from '#lib/jobActions.js';
@@ -38,6 +38,9 @@
 
   let collection = $state<Collection | null>(null);
   let recordings = $state<Recording[]>([]);
+  /** Pages of 100 to read; `cut` while the collection holds more than they do. */
+  let pages = 3;
+  let cut = $state(false);
   let problem = $state('');
   let missing = $state(false);
   let dialog = $state<'' | 'add' | 'upload' | 'edit' | 'delete' | 'export'>('');
@@ -52,14 +55,25 @@
   async function load() {
     problem = '';
     try {
-      [collection, recordings] = await Promise.all([
+      const [next, list] = await Promise.all([
         getCollection(collectionId),
-        allPages((cursor) => listRecordings({ collection: collectionId, cursor, limit: 100 }), 3),
+        somePages(
+          (cursor) => listRecordings({ collection: collectionId, cursor, limit: 100 }),
+          pages
+        ),
       ]);
+      collection = next;
+      recordings = list.items;
+      cut = !!list.next_cursor;
     } catch (err) {
       missing = err instanceof ApiError && err.status === 404;
       problem = errorText(err);
     }
+  }
+
+  function loadMore() {
+    pages += 3;
+    void load();
   }
 
   onMount(() => {
@@ -219,8 +233,14 @@
       {/if}
 
       <h2 class="mt-5 mb-2 text-title font-semibold">
-        {plural(recordings.length, 'recording')}
+        {plural(collection.recording_count, 'recording')}
       </h2>
+      {#if cut}
+        <p class="mb-2 text-meta text-fg-2">
+          Showing {recordings.length} of {collection.recording_count}. The player and per-recording
+          exports use only the ones shown.
+        </p>
+      {/if}
       <ul class="space-y-1">
         {#each recordings as r (r.id)}
           <li class="surface flex flex-wrap items-center gap-2 p-2">
@@ -240,6 +260,11 @@
           </li>
         {/each}
       </ul>
+      {#if cut}
+        <div class="mt-4 text-center">
+          <button type="button" class="btn" onclick={loadMore}>Load more</button>
+        </div>
+      {/if}
     {/if}
   {/if}
 </PageShell>

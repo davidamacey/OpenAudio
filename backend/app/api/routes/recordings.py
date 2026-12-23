@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 
 from app.api.deps import Config, Db, Store
 from app.db.enums import Derivation, RecordingStatus, RequestedVia
-from app.schemas.common import Limit, Page
+from app.schemas.common import Count, DeleteIds, Limit, Page
 from app.schemas.recordings import (
     IngestAccepted,
     IntegrityCheck,
@@ -51,6 +51,11 @@ def upload_recording(
 @router.post("/import-url", status_code=status.HTTP_202_ACCEPTED)
 def import_url(db: Db, settings: Config, body: UrlImport) -> IngestAccepted:
     return ingest.accept_url(db, settings, body, via=RequestedVia.ui)
+
+
+@router.post("/bulk-delete")
+def delete_recordings(db: Db, store: Store, body: DeleteIds) -> Count:
+    return Count(count=recordings.delete_recordings(db, store, body.ids))
 
 
 @router.get("")

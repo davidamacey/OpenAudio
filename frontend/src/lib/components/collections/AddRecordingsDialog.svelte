@@ -18,6 +18,8 @@
   }: { collectionId: string; onadded: () => void; onclose: () => void } = $props();
 
   let found = $state<Recording[]>([]);
+  /** The server has more matches than the list holds. */
+  let cut = $state(false);
   let picked = $state<string[]>([]);
   let search = $state('');
   let loading = $state(true);
@@ -33,6 +35,7 @@
       const res = await listRecordings({ q: search.trim(), status: 'ready', limit: 100 });
       if (mine !== request) return;
       found = res.items;
+      cut = !!res.next_cursor;
       problem = '';
     } catch (err) {
       if (mine === request) problem = errorText(err);
@@ -86,6 +89,9 @@
           </li>
         {/each}
       </ul>
+    {/if}
+    {#if cut}
+      <p class="text-meta text-fg-3">Only the newest 100 matches are listed. Search by name.</p>
     {/if}
     <div class="flex justify-end gap-2">
       <button type="button" class="btn" onclick={onclose}>Cancel</button>

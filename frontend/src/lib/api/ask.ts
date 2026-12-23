@@ -1,15 +1,13 @@
+import type * as api from './types';
 import { http, query } from './client';
-import type { AskRequest, AskEngineInfo, Job, Page, Question } from './models';
+import type { AskRequest, AskEngineInfo, Page, Question } from './models';
 
 /** The two question engines, and why one is not ready. */
 export const listEngines = async (): Promise<AskEngineInfo[]> =>
-  (await http.get('/ask/engines')).data;
+  (await http.get<api.AskEngineInfo[]>('/ask/engines')).data;
 
-export const ask = async (
-  recordingId: string,
-  body: AskRequest
-): Promise<{ question: Question; job: Job }> =>
-  (await http.post(`/recordings/${recordingId}/ask`, body)).data;
+export const ask = async (recordingId: string, body: AskRequest): Promise<api.AskAccepted> =>
+  (await http.post<api.AskAccepted>(`/recordings/${recordingId}/ask`, body)).data;
 
 /** Newest first. */
 export const listQuestions = async (
@@ -17,7 +15,7 @@ export const listQuestions = async (
   cursor?: string
 ): Promise<Page<Question>> =>
   (
-    await http.get(`/recordings/${recordingId}/questions`, {
+    await http.get<api.PageQuestion>(`/recordings/${recordingId}/questions`, {
       params: query({ cursor, limit: 20 }),
     })
   ).data;

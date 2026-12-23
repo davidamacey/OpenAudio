@@ -5,9 +5,9 @@
   import { analyze, getMeasure } from '#lib/api/recordings.js';
   import { formatTimestamp } from '#lib/format.js';
   import { isFinished } from '#lib/jobs.js';
+  import { limitsStore } from '#lib/stores/limits.svelte.js';
   import { paletteColor, speakerName } from '#lib/speakers.js';
   import { formatMeasure, MEASURES } from '#lib/voice.js';
-  import { MAX_MEASURE_S } from '#lib/workbench/measure.js';
   import type { Region } from '#lib/workbench/region.js';
   import type { Workbench } from '#lib/workbench/state.svelte.js';
   import ErrorState from '../ui/ErrorState.svelte';
@@ -21,7 +21,8 @@
   const PER_TABLE = 3;
 
   const region = $derived(workbench.player.region);
-  const tooLong = $derived(!!region && region.end - region.start > MAX_MEASURE_S);
+  const maxMeasureS = limitsStore.current.max_measure_s;
+  const tooLong = $derived(!!region && region.end - region.start > maxMeasureS);
 
   let measured = $state.raw<{ range: Region; result: Measure } | null>(null);
   let problem = $state('');
@@ -74,11 +75,11 @@
     <h3 class="text-title font-semibold">Selection</h3>
     {#if !region}
       <p class="text-meta text-fg-3">
-        Pick up to {MAX_MEASURE_S} seconds on the waveform to measure its voice.
+        Pick up to {maxMeasureS} seconds on the waveform to measure its voice.
       </p>
     {:else if tooLong}
       <p class="text-meta text-warn-text">
-        The range is too long. Pick {MAX_MEASURE_S} seconds or less.
+        The range is too long. Pick {maxMeasureS} seconds or less.
       </p>
     {:else if problem}
       <ErrorState message={problem} onretry={() => attempt++} />

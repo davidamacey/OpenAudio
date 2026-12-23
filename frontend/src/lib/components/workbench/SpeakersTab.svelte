@@ -33,7 +33,7 @@
 
   async function readIdentities() {
     try {
-      identities = await allPages(listIdentities, 5);
+      identities = await allPages(listIdentities);
     } catch (err) {
       toast.error(errorText(err));
     }

@@ -11,13 +11,12 @@
   import type { Measure } from '#lib/api/models.js';
   import { excerptUrl, getMeasure } from '#lib/api/recordings.js';
   import { formatTimestamp } from '#lib/format.js';
+  import { limitsStore } from '#lib/stores/limits.svelte.js';
   import { TRACKS } from '#lib/voice.js';
   import {
     FREQUENCY_TICKS,
     hzToY,
-    MAX_EXCERPT_S,
     MAX_HZ,
-    MAX_MEASURE_S,
     spectrogramRange,
     type Scale,
   } from '#lib/workbench/measure.js';
@@ -30,6 +29,7 @@
   let { player, recordingId }: { player: Player; recordingId: string } = $props();
 
   const HEIGHT = 240;
+  const { max_excerpt_s: maxExcerptS, max_measure_s: maxMeasureS } = limitsStore.current;
   /** Waits for a drag, scroll or zoom to settle before fetching. */
   const SETTLE_MS = 350;
 
@@ -53,7 +53,7 @@
     void outside;
     const timer = setTimeout(
       () => {
-        const next = spectrogramRange(region, view, player.time);
+        const next = spectrogramRange(region, view, player.time, maxExcerptS);
         const range = { start: toMs(next.start), end: toMs(next.end) };
         if (range.end - range.start < MIN_REGION_S) return;
         if (range.start !== shown?.start || range.end !== shown?.end) shown = range;
@@ -64,7 +64,7 @@
   });
 
   const span = $derived(shown ? shown.end - shown.start : 0);
-  const measurable = $derived(!!shown && span <= MAX_MEASURE_S);
+  const measurable = $derived(!!shown && span <= maxMeasureS);
   const head = $derived(shown && span ? (player.time - shown.start) / span : -1);
 
   $effect(() => {
@@ -202,9 +202,9 @@
     {:else if measurable}
       <span>Measuring pitch and formants</span>
     {:else if shown}
-      <span>Pick {MAX_MEASURE_S} seconds or less to draw pitch and formants.</span>
+      <span>Pick {maxMeasureS} seconds or less to draw pitch and formants.</span>
     {/if}
-    {#if !player.region && player.view.end - player.view.start > MAX_EXCERPT_S}
+    {#if !player.region && player.view.end - player.view.start > maxExcerptS}
       <span>Two minutes are shown. Zoom in or pick a range for more detail.</span>
     {/if}
   </div>

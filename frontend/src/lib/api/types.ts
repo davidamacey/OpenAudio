@@ -224,6 +224,10 @@ export type Count = {
   count: number;
 };
 
+export type DeleteIds = {
+  ids: Array<string>;
+};
+
 export type Derivation =
   'original' | 'cleaned' | 'stem' | 'residual' | 'excerpt' | 'trimmed' | 'redacted';
 
@@ -462,6 +466,15 @@ export type Layer =
   | 'language'
   | 'caption'
   | 'synthetic';
+
+export type Limits = {
+  max_bulk_delete: number;
+  max_clip_s: number;
+  max_excerpt_s: number;
+  max_measure_s: number;
+  max_question_chars: number;
+  max_search_limit: number;
+};
 
 export type MatchKind = 'duplicate' | 'contains' | 'contained_in' | 'overlap';
 

@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 MAX_PAGE = 200
+MAX_BULK_DELETE = 500
 Limit = Annotated[int, Field(ge=1, le=MAX_PAGE)]
 
 
@@ -27,6 +28,10 @@ class ErrorBody(BaseModel):
 
 class IdList(Wire):
     ids: list[UUID] = Field(min_length=1, max_length=1000)
+
+
+class DeleteIds(Wire):
+    ids: list[UUID] = Field(min_length=1, max_length=MAX_BULK_DELETE)
 
 
 class Count(BaseModel):

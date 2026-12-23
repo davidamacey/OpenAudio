@@ -112,6 +112,26 @@ def delete_recording(db: Session, store: Storage, recording_id: UUID) -> None:
         store.delete_prefix(key)
 
 
+def delete_recordings(db: Session, store: Storage, recording_ids: list[UUID]) -> int:
+    """`delete_recording` for a list, in one transaction. Unknown ids are passed over; returns how
+    many of the named recordings were deleted."""
+    family = repo.families(db, recording_ids)
+    ids = [r.id for r in family]
+    prefixes = [recording_prefix(r.public_id) for r in family]
+    outputs = [
+        o.storage_key
+        for group in jobs_repo.outputs_of(db, jobs_repo.ids_for_recordings(db, ids)).values()
+        for o in group
+        if o.storage_key and o.storage_key.startswith("outputs/")
+    ]
+    deleted = len({r.public_id for r in family} & set(recording_ids))
+    repo.delete_by_ids(db, ids)
+    db.commit()
+    for prefix in (*prefixes, *outputs):
+        store.delete_prefix(prefix)
+    return deleted
+
+
 def audio_file(
     db: Session, store: Storage, recording_id: UUID, variant: Literal["canonical", "original"]
 ) -> ServedFile:
