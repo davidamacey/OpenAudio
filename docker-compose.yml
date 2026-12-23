@@ -45,6 +45,11 @@ x-env: &env
   TEXT_LLM_MAX_CONTEXT_CHARS:
   ASK_MAX_AUDIO_S:
   SEARCH_TIMEOUT_S:
+  DB_CONNECT_TIMEOUT_S:
+  DB_STATEMENT_TIMEOUT_S:
+  DB_LOCK_TIMEOUT_S:
+  DB_WORKER_STATEMENT_TIMEOUT_S:
+  DB_WORKER_LOCK_TIMEOUT_S:
   # Fixed: the Olaf config in the API image names the same folder.
   FINGERPRINT_DIR: /data/media/fingerprints
   # The model store layout (models/manifest.yaml). Runtime containers never download.
