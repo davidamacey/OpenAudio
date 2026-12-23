@@ -25,7 +25,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A build from a checkout is no longer replaced by a registry image on the first start.
 - `setup-openaudio.sh --help` works when the script is piped to `bash`.
 
-<!-- coordinator: add the fixes of the other lanes (jobs, bounds, backend, frontend, cursors) here. -->
+- Cancelling a job stops its whole tree, and a cancelled or failed ingest fails its recording instead of
+  leaving it ingesting.
+- Jobs lock parent before child everywhere, so a batch and its steps can no longer deadlock.
+- A large batch is sent from a worker in bounded waves (`BATCH_WAVE_SIZE`) instead of all at once in the
+  request.
+- The stale-job reaper walks its index and no longer fails work that is only waiting.
+- Two identical uploads at once make one recording; a tool upload of a file still ingesting answers
+  `409 not_ready`.
+- Uploads over `MAX_UPLOAD_MB` are refused while streaming, not after they are stored.
+- Database connections, statements and locks have timeouts (`DB_*_TIMEOUT_S`); workers and migrations
+  have their own limits.
+- A URL import connects to the address it checked, so a changed DNS answer cannot reach a private address.
+- Verifying an original runs as a job: `POST /api/v1/recordings/{id}/verify` answers `202`, poll
+  `GET /api/v1/recordings/{id}/verify/{check_id}`.
+- Fingerprint index updates take a lock without holding a database transaction open.
+- Identity centroids are refreshed when their speakers change.
+- Deleting many recordings or identities at once uses one request per 500, not one per item.
+- List cursors carry public ids only; a page whose cursor row was deleted reloads from the start
+  (`bad_cursor`).
+- The interface reads its limits from the API and types every call from the API contract.
 
 ## [0.2.0]
 
