@@ -51,7 +51,11 @@ async def embed_query(settings: Settings, text: str) -> list[float]:
     from app.core.celery import EMBED_TEXT_TASK, QUERY_QUEUE, celery_app
 
     def send() -> Any:
-        result = celery_app.send_task(EMBED_TEXT_TASK, args=[text], queue=QUERY_QUEUE)
+        # A query not started by the time this search gives up is skipped by the worker, so the
+        # one-at-a-time query queue never spends time on an answer nobody reads.
+        result = celery_app.send_task(
+            EMBED_TEXT_TASK, args=[text], queue=QUERY_QUEUE, expires=settings.search_timeout_s
+        )
         # The Redis backend subscribes on send; this result is polled, so unsubscribe, or the
         # published vector would sit unread on the pub/sub connection.
         result.backend.remove_pending_result(result)

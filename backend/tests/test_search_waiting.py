@@ -144,3 +144,18 @@ def test_the_workers_own_error_is_shown(monkeypatch: pytest.MonkeyPatch) -> None
     with pytest.raises(Unavailable, match="the search model failed: no weights"):
         anyio.run(search.embed_query, _settings(), "a dog")
     assert store.deleted
+
+
+def test_a_query_nobody_waits_for_any_more_is_never_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The query worker takes one query at a time; one whose search has already given up must not
+    hold up the queries behind it (Celery skips a task not started before `expires`)."""
+    sent: list[dict[str, Any]] = []
+
+    def send_task(*_a: Any, **kw: Any) -> Unanswered:
+        sent.append(kw)
+        return Unanswered()
+
+    monkeypatch.setattr(celery_app, "send_task", send_task)
+    with pytest.raises(Unavailable):
+        anyio.run(search.embed_query, _settings(search_timeout_s=0.2), "a dog")
+    assert [kw.get("expires") for kw in sent] == [0.2]

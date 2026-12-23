@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A search that gave up no longer leaves its query to the query worker, which takes one at a time:
+  the worker skips a query not started within `SEARCH_TIMEOUT_S`, so callers that time out (such as a
+  tool with a short deadline) no longer push the searches behind them past the timeout (`503`).
+
 ## [0.2.0] - 2026-12-23
 
 ### Upgrading
