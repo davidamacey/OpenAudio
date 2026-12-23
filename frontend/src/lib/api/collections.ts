@@ -1,36 +1,44 @@
+import type * as api from './types';
 import { http, query } from './client';
 import type { AlignMethod, Collection, Job, Page } from './models';
 
 export const listCollections = async (cursor?: string): Promise<Page<Collection>> =>
-  (await http.get('/collections', { params: query({ cursor, limit: 100 }) })).data;
+  (
+    await http.get<api.PageCollection>('/collections', {
+      params: query({ cursor, limit: 100 }),
+    })
+  ).data;
 
 export const getCollection = async (id: string): Promise<Collection> =>
-  (await http.get(`/collections/${id}`)).data;
+  (await http.get<api.Collection>(`/collections/${id}`)).data;
 
-export const createCollection = async (body: {
-  name: string;
-  description: string | null;
-}): Promise<Collection> => (await http.post('/collections', body)).data;
+export const createCollection = async (body: api.CollectionCreate): Promise<Collection> =>
+  (await http.post<api.Collection>('/collections', body)).data;
 
 export const updateCollection = async (
   id: string,
-  body: { name: string; description: string | null }
-): Promise<Collection> => (await http.patch(`/collections/${id}`, body)).data;
+  body: api.CollectionUpdate
+): Promise<Collection> => (await http.patch<api.Collection>(`/collections/${id}`, body)).data;
 
 export const deleteCollection = async (id: string): Promise<void> => {
   await http.delete(`/collections/${id}`);
 };
 
 export const addToCollection = async (id: string, ids: string[]): Promise<void> => {
-  await http.post(`/collections/${id}/recordings`, { ids });
+  await http.post(`/collections/${id}/recordings`, { ids } satisfies api.IdList);
 };
 
 export const removeFromCollection = async (id: string, ids: string[]): Promise<void> => {
-  await http.delete(`/collections/${id}/recordings`, { data: { ids } });
+  await http.delete(`/collections/${id}/recordings`, { data: { ids } satisfies api.IdList });
 };
 
 export const clusterCollection = async (id: string, threshold: number): Promise<Job> =>
-  (await http.post(`/collections/${id}/cluster`, { threshold })).data;
+  (
+    await http.post<api.Job>(`/collections/${id}/cluster`, {
+      threshold,
+    } satisfies api.ClusterRequest)
+  ).data;
 
 export const alignCollection = async (id: string, method: AlignMethod): Promise<Job> =>
-  (await http.post(`/collections/${id}/align`, { method })).data;
+  (await http.post<api.Job>(`/collections/${id}/align`, { method } satisfies api.AlignRequest))
+    .data;
