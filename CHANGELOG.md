@@ -60,8 +60,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   being ingested answers not ready, as uploads do.
 - Pages of labels and transcript words neither skip nor repeat rows when a label on the page boundary is
   moved.
-- A queued step is failed as lost only when no worker has taken work from its queue for 12 hours, so a long
-  GPU queue is not failed.
+- A queued step is failed as lost only when a worker serves its queue and has taken nothing from it for 12
+  hours. Steps for a queue no worker serves (the GPU queue on a machine without a GPU) wait.
+- Retrying a failed ingest is refused once the recording was ingested again, so it never runs twice.
+- A bulk delete reports how many recordings it deleted, skipped as busy or could not delete, and keeps going
+  past one that fails; it is never dropped from the queue.
 
 ## [0.2.0]
 
