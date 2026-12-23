@@ -43,6 +43,14 @@ class Settings(BaseSettings):
     postgres_password: str
     postgres_db: str = "openaudio"
 
+    # Seconds. Requests are cut short; workers and CLI jobs get longer; migrations have no statement
+    # or lock timeout (app/db/session.py).
+    db_connect_timeout_s: int = Field(default=5, gt=0)
+    db_statement_timeout_s: int = Field(default=30, gt=0)
+    db_lock_timeout_s: int = Field(default=5, gt=0)
+    db_worker_statement_timeout_s: int = Field(default=600, gt=0)
+    db_worker_lock_timeout_s: int = Field(default=60, gt=0)
+
     redis_host: str = "redis"
     redis_password: str
 

@@ -9,6 +9,8 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from psycopg.errors import LockNotAvailable, QueryCanceled
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
@@ -43,6 +45,10 @@ def _error(
     return JSONResponse({"detail": detail, "code": code}, status_code=status, headers=headers)
 
 
+def _busy() -> JSONResponse:
+    return _error(503, "the database is busy; retry shortly", "busy", {"Retry-After": "2"})
+
+
 def _install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(_: Request, exc: AppError) -> JSONResponse:
@@ -63,7 +69,13 @@ def _install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(PoolTimeout)
     async def _pool(_: Request, __: PoolTimeout) -> JSONResponse:
-        return _error(503, "the database is busy; retry shortly", "busy", {"Retry-After": "2"})
+        return _busy()
+
+    @app.exception_handler(OperationalError)
+    async def _database_timeout(_: Request, exc: OperationalError) -> JSONResponse:
+        if not isinstance(exc.orig, (LockNotAvailable, QueryCanceled)):
+            raise exc  # any other database error stays a 500
+        return _busy()
 
 
 class UploadLimit:
