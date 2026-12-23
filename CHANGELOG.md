@@ -4,12 +4,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Upgrading
+
+- Running setup again on an existing `.env` generates `API_TOKEN` while it is empty, so the tool API (`/v1`)
+  needs `Authorization: Bearer <API_TOKEN>`: put the token in the `api_key` Valve of the Open WebUI tool,
+  or it answers `401`.
+- A browser that opens OpenAudio by a host name that is not `localhost`, an IP address, the host of
+  `PUBLIC_BASE_URL` or one in `ALLOWED_HOSTS` gets `400 host_not_allowed`. Setup fills `ALLOWED_HOSTS`
+  with this machine's names while it is empty; add any other name you use.
+- `IMAGE_TAG` is now the release's version (`0.2.0`), set by setup on every run, instead of `latest`.
+
+### Security
+
+- The API refuses DNS rebinding (a browser request naming an unknown host) and writes from another site's
+  page (`403 cross_site_request`, with `Sec-Fetch-Site` or `Origin`); `/v1/jobs` accepts only JSON
+  (`415 unsupported_media_type`).
+
 ### Added
 
 - A documentation site (`docs-site/`, published to GitHub Pages).
 - `setup-openaudio.sh --dev`, `--build` and `--no-models`; `OPENAUDIO_DIR` for the one-line installer.
 - A second instance beside the first, named by `COMPOSE_PROJECT_NAME`.
 - README sections for installing, updating, backup and restore, uninstalling and running without a GPU.
+- `ALLOWED_HOSTS`: the host names a browser may use to open OpenAudio.
 
 ### Changed
 
@@ -22,6 +39,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Setup pulls only images that are missing, so a local image is not replaced.
 - `openaudio.sh update` rebuilds a build from a checkout instead of pulling the published images over it.
 - The one-line installer also fetches `setup-openaudio.sh`.
+- The installer fetches its files from the release's tag, so the compose files always match the images.
+- The backend images hold only the code that runs (no requirements files or API contract).
+- A step or ask engine whose model needs more GPU memory than the GPU worker's budget is shown as not
+  available, with the reason, instead of failing when it runs.
 
 ### Fixed
 
@@ -65,6 +86,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Retrying a failed ingest is refused once the recording was ingested again, so it never runs twice.
 - A bulk delete reports how many recordings it deleted, skipped as busy or could not delete, and keeps going
   past one that fails; it is never dropped from the queue.
+- Decoding a file stops just past `MAX_AUDIO_SECONDS`, also when its header hides or understates its length,
+  and a clip to find is decoded the same way before Olaf reads it.
+- A search waits for the query worker without holding a thread, so a stopped worker no longer stalls the API.
+- A model file replaced at the same path is hashed again, so runs record its new revision.
+- The scripts read `.env` values the way Compose does (single quotes, escapes, inline comments).
 
 ## [0.2.0]
 
