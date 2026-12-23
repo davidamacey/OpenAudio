@@ -8,7 +8,7 @@ Give it another name (`COMPOSE_PROJECT_NAME`, which names its containers, volume
 its own ports. It can share the model store of the first.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/main/setup-openaudio.sh |
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/v0.2.0/setup-openaudio.sh |
     COMPOSE_PROJECT_NAME=openaudio2 OPENAUDIO_DIR="$HOME/openaudio2" MODEL_STORE_DIR="$HOME/openaudio/model_store" \
         FRONTEND_PORT=6473 BACKEND_PORT=6474 FLOWER_PORT=6475 POSTGRES_PORT=6476 REDIS_PORT=6477 \
         PUBLIC_BASE_URL=http://localhost:6473 bash -s -- --no-models

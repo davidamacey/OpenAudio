@@ -22,7 +22,7 @@ Usage: ./openaudio.sh COMMAND
   logs [service]       Follow the logs
   health               Health of every service; exit 1 if one is not healthy
   build [service]      Build images from this checkout
-  update               Pull newer images (a checkout is rebuilt instead) and restart
+  update               Pull the images of IMAGE_TAG (a checkout is rebuilt instead) and restart
   db backup            Write backups/openaudio_<time>.dump
   db restore FILE      Restore a dump made by 'db backup'
   db reset             Delete the database and create an empty one
@@ -88,6 +88,9 @@ health() {
 update() {
     require_env
     if uses_published_images; then
+        # IMAGE_TAG names one release, the one of these compose files: this fetches its images again.
+        log_info "Images of release ${IMAGE_TAG:-$(get_env_value IMAGE_TAG)} (IMAGE_TAG in .env)."
+        log_info "To move to a newer release, run the installer of the newer release first (README.md, Update)."
         docker compose pull
     else
         # Built from this checkout: pulling the published images would replace the build.

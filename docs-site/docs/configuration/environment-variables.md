@@ -16,7 +16,7 @@ Analysis defaults, such as speaker counts and thresholds, are not here. Set them
 | --- | --- | --- |
 | `COMPOSE_FILE` | `docker-compose.yml:docker-compose.prod.yml` | Published images. `--dev` uses `docker-compose.yml:docker-compose.override.yml`; `--build` uses `docker-compose.yml`. Append `:docker-compose.openwebui.yml` for Open WebUI. |
 | `COMPOSE_PROJECT_NAME` | `openaudio` | Name of this instance, in front of its containers and volumes. |
-| `IMAGE_TAG` | `latest` | Image release of `davidamacey/openaudio-backend`, `-gpu`, `-frontend` and `-postgres`. |
+| `IMAGE_TAG` | the release of the compose files, set by setup | Image release of `davidamacey/openaudio-backend`, `-gpu`, `-frontend` and `-postgres`. Setup sets it on every run unless it is given in the environment. |
 
 ## Ports
 

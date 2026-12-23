@@ -38,7 +38,7 @@ One line: it fetches the compose files and scripts into `~/openaudio` (it asks),
 passwords, pulls the images and downloads the models.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/main/setup-openaudio.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/v0.2.0/setup-openaudio.sh | bash
 cd ~/openaudio
 ./openaudio.sh start
 ```
@@ -111,27 +111,33 @@ A synthetic-voice or quality score is a hint from a model, not proof.
 ## Update
 
 Make a [backup](#backup-and-restore) first. The database is migrated when the new version starts. `IMAGE_TAG`
-in `.env` pins a release.
+in `.env` names the release of the images; setup sets it to the release of the compose files, so the two always
+match.
 
-An installation made with the one-line installer: run the installer again, which refreshes the compose files
-and scripts and keeps `.env`, then update.
+An installation made with the one-line installer: run the installer of the newer release (the
+[releases page](https://github.com/davidamacey/OpenAudio/releases) lists them; put its number in place of
+`0.2.0`). It refreshes the compose files and scripts, keeps `.env` and moves `IMAGE_TAG` to that release.
+Then update.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/main/setup-openaudio.sh | bash -s -- --no-models
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/v0.2.0/setup-openaudio.sh | bash -s -- --no-models
 cd ~/openaudio
 ./openaudio.sh update
 ./openaudio.sh models
 ```
 
-A clone:
+A clone: check out the release, and let setup move `IMAGE_TAG` to it.
 
 ```bash
-git pull
+git fetch --tags
+git checkout v0.2.0
+./setup-openaudio.sh --env-only
 ./openaudio.sh update
 ./openaudio.sh models
 ```
 
-`update` pulls the published images, or rebuilds them for a `--build` or development installation.
+`update` pulls the images of `IMAGE_TAG`, or rebuilds them for a `--build` or development installation. Without
+a newer installer first, it only fetches the same release again.
 
 ## Backup and restore
 
@@ -171,7 +177,7 @@ Give it another name (`COMPOSE_PROJECT_NAME`, which names its containers, volume
 and its own ports. It can share the model store of the first:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/main/setup-openaudio.sh |
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/v0.2.0/setup-openaudio.sh |
     COMPOSE_PROJECT_NAME=openaudio2 OPENAUDIO_DIR="$HOME/openaudio2" MODEL_STORE_DIR="$HOME/openaudio/model_store" \
         FRONTEND_PORT=6473 BACKEND_PORT=6474 FLOWER_PORT=6475 POSTGRES_PORT=6476 REDIS_PORT=6477 \
         PUBLIC_BASE_URL=http://localhost:6473 bash -s -- --no-models

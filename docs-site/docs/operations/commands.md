@@ -14,7 +14,7 @@ Run these in the installation folder.
 | `./openaudio.sh status` | List the containers. |
 | `./openaudio.sh logs [service]` | Follow the logs. |
 | `./openaudio.sh health` | Health of every service. Exit code 1 if one is not healthy. |
-| `./openaudio.sh update` | Pull newer images, or rebuild a checkout, and restart. |
+| `./openaudio.sh update` | Pull the images of `IMAGE_TAG`, or rebuild a checkout, and restart. |
 | `./openaudio.sh db backup` | Write `backups/openaudio_<time>.dump`. |
 | `./openaudio.sh db restore FILE` | Restore a dump. It asks first. |
 | `./openaudio.sh db reset` | Delete the database and create an empty one. It asks first. |

@@ -59,6 +59,10 @@ check "optional settings can be set too" "http://transcribe:8080" \
     "$(get_env_value OPENTRANSCRIBE_URL "$env_file")"
 check "the model store is created" yes "$([[ -d "$tmp/store" ]] && echo yes)"
 check "a clone uses the published images" "$prod" "$(compose_files)"
+version="$(< "$ROOT/VERSION")"
+check "the installer's version is VERSION" "OPENAUDIO_VERSION=$version" \
+    "$(grep -m1 '^OPENAUDIO_VERSION=' "$ROOT/setup-openaudio.sh" | tr -d '"')"
+check "a new .env uses the images of that version" "$version" "$(get_env_value IMAGE_TAG "$env_file")"
 token="$(get_env_value API_TOKEN "$env_file")"
 check "an API token is generated" 48 "${#token}"
 check_contains "and setup says where it goes in Open WebUI" "api_key" "$(cat "$tmp/err")"
@@ -73,6 +77,14 @@ check_contains "a variable nothing reads is reported" "RETIRED_SETTING" "$(cat "
 check "its value is not printed" "" "$(grep -F 'old-value' "$tmp/err" || true)"
 check "a known optional setting is not reported" "" "$(grep -F 'OPENTRANSCRIBE_URL' "$tmp/err" || true)"
 check "a second run keeps the API token" "$token" "$(get_env_value API_TOKEN "$env_file")"
+set_env_value IMAGE_TAG latest "$env_file"
+run_setup
+check "a run moves IMAGE_TAG to the version of these files" "$version" "$(get_env_value IMAGE_TAG "$env_file")"
+check_contains "and says so" "IMAGE_TAG" "$(cat "$tmp/err")"
+run_setup IMAGE_TAG=9.9.9
+check "an IMAGE_TAG given in the environment wins" "9.9.9" "$(get_env_value IMAGE_TAG "$env_file")"
+run_setup
+check "until the next run" "$version" "$(get_env_value IMAGE_TAG "$env_file")"
 set_env_value ALLOWED_HOSTS "audio.example.org" "$env_file"
 set_env_value API_TOKEN "" "$env_file"
 run_setup
@@ -164,6 +176,29 @@ check "and every model card" "$(grep -c '^  - id:' "$ROOT/models/manifest.yaml")
 status=0
 output="$(bash "$tmp/install/setup-openaudio.sh" --yes --env-only --build 2>&1 < /dev/null)" || status=$?
 check "the installed copy refuses --build too" 1 "$status"
+
+check "the one-liner pins the images of its version" "$version" "$(get_env_value IMAGE_TAG "$tmp/install/.env")"
+
+# Without OPENAUDIO_RAW_BASE the files come from the release tag, never from a branch.
+mkdir -p "$tmp/offline"
+cat > "$tmp/offline/curl" << 'FAKE'
+#!/bin/bash
+printf '%s\n' "${@: -1}" >> "$CURL_LOG"
+exit 22
+FAKE
+chmod +x "$tmp/offline/curl"
+status=0
+(cd "$project" && CURL_LOG="$tmp/curl.log" PATH="$tmp/offline:$PATH" HOME="$tmp/home" \
+    OPENAUDIO_DIR="$tmp/install2" bash -s -- --yes --env-only < "$ROOT/setup-openaudio.sh" > /dev/null 2>&1) \
+    || status=$?
+check "an offline install fails" 1 "$status"
+check "the files are fetched from the tag" \
+    "https://raw.githubusercontent.com/davidamacey/OpenAudio/v$version/scripts/common.sh" "$(head -n 1 "$tmp/curl.log")"
+
+# Every documented one-liner names the same tag.
+urls="$(cd "$ROOT" && grep -rhoE 'raw\.githubusercontent\.com/davidamacey/OpenAudio/[^/ ]+/' README.md docs-site/docs | sort -u)"
+check "the documented installer URLs name the tag" \
+    "raw.githubusercontent.com/davidamacey/OpenAudio/v$version/" "$urls"
 
 piped --help
 check "--help works from the one-liner" 0 "$status"

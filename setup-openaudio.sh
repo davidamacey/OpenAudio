@@ -4,9 +4,12 @@
 # Options and environment variables: ./setup-openaudio.sh --help
 set -euo pipefail
 
+# The release these files belong to; tests/shell/test_setup.sh keeps it equal to VERSION. The one-line
+# installer fetches the files of this tag, and .env gets the images of the same release.
+OPENAUDIO_VERSION="0.2.0"
 # Empty when bash reads this script from stdin, as the one-line installer does.
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
-RAW_BASE="${OPENAUDIO_RAW_BASE:-https://raw.githubusercontent.com/davidamacey/OpenAudio/main}"
+RAW_BASE="${OPENAUDIO_RAW_BASE:-https://raw.githubusercontent.com/davidamacey/OpenAudio/v$OPENAUDIO_VERSION}"
 STANDALONE_FILES=(
     docker-compose.yml
     docker-compose.prod.yml
@@ -45,7 +48,8 @@ Any setting of .env.example that is set in the environment is written to .env, f
   MODEL_STORE_DIR=/srv/models GPU_DEVICE_ID=1 ./setup-openaudio.sh --yes
 
 The one-line installer also reads OPENAUDIO_DIR (the install folder, default $HOME/openaudio) and
-OPENAUDIO_RAW_BASE (where the files are fetched from).
+OPENAUDIO_RAW_BASE (where the files are fetched from; default the release tag of this installer).
+IMAGE_TAG in .env is set to the release of the compose files on every run, unless given in the environment.
 
 .env is created once. Running setup again keeps it and only fills the passwords that are still placeholders,
 and API_TOKEN and ALLOWED_HOSTS while they are empty.
@@ -153,6 +157,16 @@ apply_environment() {
     done < <(example_keys)
 }
 
+# The images of the release these compose files belong to, unless IMAGE_TAG is given in the environment.
+pin_images() {
+    local current
+    [[ -z "${IMAGE_TAG:-}" ]] || return 0
+    current="$(get_env_value IMAGE_TAG)"
+    [[ "$current" != "$OPENAUDIO_VERSION" ]] || return 0
+    set_env_value IMAGE_TAG "$OPENAUDIO_VERSION"
+    log_success "IMAGE_TAG=$OPENAUDIO_VERSION, the release of these compose files (was ${current:-unset})"
+}
+
 # A --dev or --build asked for on the command line; the Open WebUI overlay stays.
 apply_mode() {
     local files
@@ -243,6 +257,7 @@ setup_env() {
         log_info "Keeping the existing .env"
     fi
     apply_environment
+    pin_images
     apply_mode
     fill_passwords
     fill_access

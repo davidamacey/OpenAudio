@@ -11,7 +11,7 @@ optional.
 ## One-line install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/main/setup-openaudio.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/v0.2.0/setup-openaudio.sh | bash
 cd ~/openaudio
 ./openaudio.sh start
 ```
