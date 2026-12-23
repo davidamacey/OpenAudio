@@ -105,6 +105,10 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
             db, collection_id=None, status=None, derivation=None, q="rec 1", after=None, limit=50
         ),
     ),
+    "recording families": (
+        "ix_recordings_parent_id",
+        lambda db, s: rec_repo.families(db, [r.public_id for r in s["recs"][:2]]),
+    ),
     "annotations of a recording": (
         "ix_annotations_recording_layer_start",
         lambda db, s: labels_repo.list_page(

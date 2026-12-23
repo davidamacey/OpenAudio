@@ -47,6 +47,11 @@ export const deleteRecording = async (id: string): Promise<void> => {
   await http.delete(`/recordings/${id}`);
 };
 
+/** Deletes many in one request; answers how many of them were deleted. */
+export const deleteRecordings = async (ids: string[]): Promise<number> =>
+  (await http.post<api.Count>('/recordings/bulk-delete', { ids } satisfies api.DeleteIds)).data
+    .count;
+
 /** The recording's family: the original and everything derived from it. */
 export const listVersions = async (id: string): Promise<Recording[]> =>
   (await http.get<api.Recording[]>(`/recordings/${id}/versions`)).data;

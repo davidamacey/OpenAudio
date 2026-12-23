@@ -224,6 +224,10 @@ export type Count = {
   count: number;
 };
 
+export type DeleteIds = {
+  ids: Array<string>;
+};
+
 export type Derivation =
   'original' | 'cleaned' | 'stem' | 'residual' | 'excerpt' | 'trimmed' | 'redacted';
 

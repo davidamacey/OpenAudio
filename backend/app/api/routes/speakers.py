@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, status
 
 from app.api.deps import Db
-from app.schemas.common import Limit, Page
+from app.schemas.common import Count, DeleteIds, Limit, Page
 from app.schemas.speakers import (
     Appearance,
     Identity,
@@ -60,6 +60,11 @@ def list_identities(
 @router.post("/identities", status_code=status.HTTP_201_CREATED)
 def create_identity(db: Db, body: IdentityCreate) -> Identity:
     return identities.create_identity(db, body)
+
+
+@router.post("/identities/bulk-delete")
+def delete_identities(db: Db, body: DeleteIds) -> Count:
+    return Count(count=identities.delete_identities(db, body.ids))
 
 
 @router.get("/identities/{identity_id}")

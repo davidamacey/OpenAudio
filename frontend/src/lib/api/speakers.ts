@@ -37,9 +37,10 @@ export const createIdentity = async (name: string): Promise<Identity> =>
 export const updateIdentity = async (id: string, body: api.IdentityUpdate): Promise<Identity> =>
   (await http.patch<api.Identity>(`/identities/${id}`, body)).data;
 
-export const deleteIdentity = async (id: string): Promise<void> => {
-  await http.delete(`/identities/${id}`);
-};
+/** Deletes many in one request; answers how many were deleted. */
+export const deleteIdentities = async (ids: string[]): Promise<number> =>
+  (await http.post<api.Count>('/identities/bulk-delete', { ids } satisfies api.DeleteIds)).data
+    .count;
 
 export const mergeIdentities = async (targetId: string, sourceIds: string[]): Promise<void> => {
   await http.post(`/identities/${targetId}/merge`, {

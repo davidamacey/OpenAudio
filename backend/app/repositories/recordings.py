@@ -143,6 +143,23 @@ def tree(db: Session, root_id: int) -> list[Recording]:
     )
 
 
+def families(db: Session, public_ids: Sequence[UUID]) -> list[Recording]:
+    """The named recordings and every descendant, locked for update (uq_recordings_public_id, then
+    a recursive CTE over ix_recordings_parent_id; UNION drops a child that was also named)."""
+    if not public_ids:
+        return []
+    base = select(Recording.id).where(Recording.public_id.in_(public_ids)).cte(recursive=True)
+    base = base.union(select(Recording.id).where(Recording.parent_id == base.c.id))
+    stmt = select(Recording).where(Recording.id.in_(select(base.c.id))).order_by(Recording.id)
+    return list(db.scalars(stmt.with_for_update()))
+
+
+def delete_by_ids(db: Session, ids: Sequence[int]) -> None:
+    """Primary key; one statement, the database cascades the rest."""
+    if ids:
+        db.execute(delete(Recording).where(Recording.id.in_(ids)))
+
+
 def root_of(db: Session, recording: Recording) -> Recording:
     current = recording
     while current.parent_id is not None:

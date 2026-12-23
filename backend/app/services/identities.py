@@ -101,6 +101,16 @@ def delete_identity(db: Session, identity_id: UUID) -> None:
     db.commit()
 
 
+def delete_identities(db: Session, identity_ids: list[UUID]) -> int:
+    """`delete_identity` for a list, in one transaction. Unknown ids are passed over; returns how
+    many were deleted."""
+    rows = repo.identities_by_public_ids(db, identity_ids)
+    for row in rows:
+        db.delete(row)
+    db.commit()
+    return len(rows)
+
+
 def merge_identities(db: Session, identity_id: UUID, body: IdentityMerge) -> Identity:
     if identity_id in body.source_ids:
         raise Invalid("an identity cannot be merged into itself")

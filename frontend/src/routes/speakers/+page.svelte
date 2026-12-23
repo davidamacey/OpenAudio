@@ -5,7 +5,7 @@
   import type { Identity } from '#lib/api/models.js';
   import {
     createIdentity,
-    deleteIdentity,
+    deleteIdentities,
     listIdentities,
     mergeIdentities,
   } from '#lib/api/speakers.js';
@@ -99,8 +99,8 @@
     dialog = '';
     openId = '';
     try {
-      for (const person of list) await deleteIdentity(person.id);
-      toast.success(`${peopleCount(list.length)} deleted`);
+      const deleted = await deleteIdentities(list.map((p) => p.id));
+      toast.success(`${peopleCount(deleted)} deleted`);
     } catch (err) {
       toast.error(errorText(err));
     }
