@@ -119,14 +119,12 @@ def list_annotations(
     db: Session, recording_id: UUID, *, layer: Layer | None, cursor: str | None, limit: int
 ) -> Page[wire.Annotation]:
     rec = get_recording_row(db, recording_id)
-    after = decode_cursor(cursor, (float, int))
+    after = decode_cursor(cursor)
     rows, more = split_page(
-        repo.list_page(
-            db, rec.id, layer=layer, after=(after[0], after[1]) if after else None, limit=limit
-        ),
+        repo.list_page(db, rec.id, layer=layer, after=after, limit=limit),
         limit,
     )
-    nxt = encode_cursor(rows[-1].start_s, rows[-1].id) if more else None
+    nxt = encode_cursor(rows[-1].public_id) if more else None
     return Page(items=to_wire(db, rows), next_cursor=nxt)
 
 
@@ -134,13 +132,13 @@ def transcript(
     db: Session, recording_id: UUID, *, cursor: str | None, limit: int
 ) -> Page[wire.TranscriptSegment]:
     rec = get_recording_row(db, recording_id)
-    after = decode_cursor(cursor, (float, int))
+    after = decode_cursor(cursor)
     rows, more = split_page(
         repo.list_page(
             db,
             rec.id,
             layer=Layer.transcript,
-            after=(after[0], after[1]) if after else None,
+            after=after,
             limit=limit,
         ),
         limit,
@@ -166,25 +164,25 @@ def transcript(
         )
         for r, a in zip(rows, to_wire(db, rows), strict=True)
     ]
-    nxt = encode_cursor(rows[-1].start_s, rows[-1].id) if more else None
+    nxt = encode_cursor(rows[-1].public_id) if more else None
     return Page(items=items, next_cursor=nxt)
 
 
 def review(
     db: Session, *, layer: Layer | None, max_confidence: float, cursor: str | None, limit: int
 ) -> Page[wire.ReviewItem]:
-    after = decode_cursor(cursor, (float, int))
+    after = decode_cursor(cursor)
     rows, more = split_page(
         repo.review_page(
             db,
             layer=layer,
             max_confidence=max_confidence,
-            after=(after[0], after[1]) if after else None,
+            after=after,
             limit=limit,
         ),
         limit,
     )
-    nxt = encode_cursor(rows[-1].confidence or 0.0, rows[-1].id) if more else None
+    nxt = encode_cursor(rows[-1].public_id) if more else None
     return Page(items=_review_items(db, rows), next_cursor=nxt)
 
 
@@ -192,14 +190,12 @@ def search(
     db: Session, q: str, *, layer: Layer | None, cursor: str | None, limit: int
 ) -> Page[wire.ReviewItem]:
     """Label search (A14): trigram-indexed ILIKE with the input escaped."""
-    after = decode_cursor(cursor, (int,))
+    after = decode_cursor(cursor)
     rows, more = split_page(
-        repo.search_page(
-            db, q.strip(), layer=layer, after=after[0] if after else None, limit=limit
-        ),
+        repo.search_page(db, q.strip(), layer=layer, after=after, limit=limit),
         limit,
     )
-    nxt = encode_cursor(rows[-1].id) if more else None
+    nxt = encode_cursor(rows[-1].public_id) if more else None
     return Page(items=_review_items(db, rows), next_cursor=nxt)
 
 

@@ -4,6 +4,7 @@
   import { announce } from '#lib/announce.svelte.js';
   import { listReview, searchLabels } from '#lib/api/annotations.js';
   import { errorText } from '#lib/api/client.js';
+  import { isStaleCursor } from '#lib/api/paging.js';
   import type { Layer, ReviewItem } from '#lib/api/models.js';
   import ReviewList from '#lib/components/ReviewList.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
@@ -42,7 +43,10 @@
       cursor = res.next_cursor ?? null;
       announce(`${plural(items.length, 'label')} shown`);
     } catch (err) {
-      if (mine === request) problem = errorText(err);
+      if (mine !== request) return;
+      // The cursor names the last row shown; if that label was deleted, start the list again.
+      if (more && isStaleCursor(err)) return load();
+      problem = errorText(err);
     } finally {
       if (mine === request) loading = false;
     }

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import and_, or_, select
@@ -10,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.enums import AskEngine
 from app.db.models import Job, ModelVersion, RecordingQuestion
+from app.repositories.paging import cursor_row
 
 
 def create(
@@ -46,7 +46,7 @@ def by_public_id(
 
 
 def page(
-    db: Session, recording_id: int, *, after: tuple[datetime, int] | None, limit: int
+    db: Session, recording_id: int, *, after: UUID | None, limit: int
 ) -> list[tuple[RecordingQuestion, Job | None, str | None]]:
     """ix_recording_questions_recording_created, newest first; with each question's job (primary
     key) and model key (primary key of model_versions)."""
@@ -57,7 +57,9 @@ def page(
         .where(RecordingQuestion.recording_id == recording_id)
     )
     if after is not None:
-        created, qid = after
+        created, qid = cursor_row(
+            db, RecordingQuestion, after, RecordingQuestion.created_at, RecordingQuestion.id
+        )
         stmt = stmt.where(
             or_(
                 RecordingQuestion.created_at < created,

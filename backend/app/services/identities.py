@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -41,17 +40,17 @@ def _row(db: Session, identity_id: UUID) -> IdentityRow:
 def list_identities(
     db: Session, *, q: str | None, cursor: str | None, limit: int
 ) -> Page[Identity]:
-    after = decode_cursor(cursor, (datetime, int))
+    after = decode_cursor(cursor)
     rows, more = split_page(
         repo.identities_page(
             db,
             q=q.strip() if q else None,
-            after=(after[0], after[1]) if after else None,
+            after=after,
             limit=limit,
         ),
         limit,
     )
-    nxt = encode_cursor(rows[-1].created_at, rows[-1].id) if more else None
+    nxt = encode_cursor(rows[-1].public_id) if more else None
     return Page(items=_wire(db, rows), next_cursor=nxt)
 
 
@@ -134,9 +133,9 @@ def appearances(
     ident = repo.identity_by_public_id(db, identity_id)
     if ident is None:
         raise NotFound("identity not found")
-    after = decode_cursor(cursor, (int,))
+    after = decode_cursor(cursor)
     rows, more = split_page(
-        repo.speakers_of_identity(db, ident.id, after=after[0] if after else None, limit=limit),
+        repo.speakers_of_identity(db, ident.id, after=after, limit=limit),
         limit,
     )
     recs = repo.recording_refs(db, [s.recording_id for s in rows])
@@ -146,4 +145,4 @@ def appearances(
         )
         for s, w in zip(rows, speakers_service.to_wire(db, rows), strict=True)
     ]
-    return Page(items=items, next_cursor=encode_cursor(rows[-1].id) if more else None)
+    return Page(items=items, next_cursor=encode_cursor(rows[-1].public_id) if more else None)

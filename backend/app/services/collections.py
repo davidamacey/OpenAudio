@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -60,11 +59,9 @@ def get_row(db: Session, collection_id: UUID) -> Row:
 
 
 def list_collections(db: Session, *, cursor: str | None, limit: int) -> Page[Collection]:
-    after = decode_cursor(cursor, (datetime, int))
-    rows, more = split_page(
-        repo.list_page(db, after=(after[0], after[1]) if after else None, limit=limit), limit
-    )
-    nxt = encode_cursor(rows[-1].created_at, rows[-1].id) if more else None
+    after = decode_cursor(cursor)
+    rows, more = split_page(repo.list_page(db, after=after, limit=limit), limit)
+    nxt = encode_cursor(rows[-1].public_id) if more else None
     return Page(items=_wire(db, rows), next_cursor=nxt)
 
 

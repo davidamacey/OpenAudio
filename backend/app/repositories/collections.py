@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Collection
+from app.repositories.paging import cursor_row
 
 
 def by_public_id(db: Session, public_id: UUID) -> Collection | None:
@@ -24,11 +24,11 @@ def name_taken(db: Session, name: str, *, exclude_id: int | None = None) -> bool
     return db.scalars(stmt).first() is not None
 
 
-def list_page(db: Session, *, after: tuple[datetime, int] | None, limit: int) -> list[Collection]:
+def list_page(db: Session, *, after: UUID | None, limit: int) -> list[Collection]:
     """ix_collections_created_at_id."""
     stmt = select(Collection)
     if after is not None:
-        created, cid = after
+        created, cid = cursor_row(db, Collection, after, Collection.created_at, Collection.id)
         stmt = stmt.where(
             or_(
                 Collection.created_at < created,

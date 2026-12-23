@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.db.enums import JobKind, JobStatus, RecordingStatus
 from app.db.models import Collection, Job, JobOutput, Recording
+from app.repositories.paging import cursor_row
 
 INGEST_KINDS = (JobKind.ingest, JobKind.url_import)
 
@@ -100,7 +101,7 @@ def list_page(
     status: JobStatus | None,
     recording_id: int | None,
     kind: JobKind | None,
-    after: tuple[datetime, int] | None,
+    after: UUID | None,
     limit: int,
 ) -> list[Job]:
     """ix_jobs_created_at_id; ix_jobs_status_created_at for ?status; ix_jobs_recording_created_at
@@ -113,7 +114,7 @@ def list_page(
     if kind is not None:
         stmt = stmt.where(Job.kind == kind)
     if after is not None:
-        created, jid = after
+        created, jid = cursor_row(db, Job, after, Job.created_at, Job.id)
         stmt = stmt.where(
             or_(Job.created_at < created, and_(Job.created_at == created, Job.id < jid))
         )

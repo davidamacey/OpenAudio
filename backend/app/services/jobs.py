@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -44,19 +43,19 @@ def list_jobs(
         if rec is None:
             raise NotFound("recording not found")
         recording_id = rec.id
-    after = decode_cursor(cursor, (datetime, int))
+    after = decode_cursor(cursor)
     rows, more = split_page(
         repo.list_page(
             db,
             status=status,
             recording_id=recording_id,
             kind=kind,
-            after=(after[0], after[1]) if after else None,
+            after=after,
             limit=limit,
         ),
         limit,
     )
-    nxt = encode_cursor(rows[-1].created_at, rows[-1].id) if more else None
+    nxt = encode_cursor(rows[-1].public_id) if more else None
     return Page(items=views.jobs(db, rows), next_cursor=nxt)
 
 

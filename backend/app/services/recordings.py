@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -64,7 +63,7 @@ def list_recordings(
         if coll is None:
             raise NotFound("collection not found")
         collection_id = coll.id
-    after = decode_cursor(cursor, (datetime, int))
+    after = decode_cursor(cursor)
     rows, more = split_page(
         repo.list_page(
             db,
@@ -72,12 +71,12 @@ def list_recordings(
             status=status,
             derivation=derivation,
             q=q.strip() if q else None,
-            after=(after[0], after[1]) if after else None,
+            after=after,
             limit=limit,
         ),
         limit,
     )
-    nxt = encode_cursor(rows[-1].created_at, rows[-1].id) if more else None
+    nxt = encode_cursor(rows[-1].public_id) if more else None
     return Page(items=views.recordings(db, rows), next_cursor=nxt)
 
 
