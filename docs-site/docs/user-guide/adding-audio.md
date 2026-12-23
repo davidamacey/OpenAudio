@@ -12,6 +12,12 @@ Press **Upload** on the Library page. Drag files into the **Add audio** dialog o
 files work, for example WAV, FLAC, MP3, Ogg, Opus, M4A, AAC, MP4, MKV, WebM and MOV. For a video, the first
 audio stream is used.
 
+The full list of containers OpenAudio reads: WAV, W64, AIFF, AU, CAF, FLAC, MP3, AAC, AC-3, E-AC-3, AMR, APE,
+WavPack, Ogg (Vorbis, Opus, FLAC), Matroska and WebM, MP4, M4A and MOV, MPEG program and transport streams, AVI,
+ASF and WMA, and FLV. Anything else, such as playlists (M3U8, MPD), MXF, DSF or tracker modules, is refused as
+not audio: convert it to WAV or FLAC first. A file is never read as a playlist, so an upload cannot pull in
+other files.
+
 In the dialog you can also:
 
 - pick a collection to add the files to;
