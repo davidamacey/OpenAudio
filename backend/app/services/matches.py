@@ -33,9 +33,9 @@ from app.storage.base import Storage
 MAX_CLIP_BYTES = 64 * 1024 * 1024  # a minute of 48 kHz stereo 24-bit WAV is about 17 MB
 
 
-def recording_matches(db: Session, recording_id: UUID) -> RecordingMatches:
+def recording_matches(db: Session, recording_id: UUID, *, limit: int) -> RecordingMatches:
     rec = get_row(db, recording_id)
-    rows = repo.of_recording(db, rec.id)
+    rows, total = repo.of_recording(db, rec.id, limit=limit)
     refs = speakers_repo.recording_refs(db, [m.other_recording_id for m in rows])
     return RecordingMatches(
         items=[
@@ -50,7 +50,8 @@ def recording_matches(db: Session, recording_id: UUID) -> RecordingMatches:
             )
             for m in rows
             if m.other_recording_id in refs
-        ]
+        ],
+        omitted=total - len(rows),
     )
 
 

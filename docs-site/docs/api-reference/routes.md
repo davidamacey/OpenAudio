@@ -100,7 +100,7 @@ authentication, paging, errors and jobs.
 | POST | `/api/v1/recordings/{recording_id}/ask` | Ask Question |
 | GET | `/api/v1/recordings/{recording_id}/excerpt` | A stretch of at most 120 s as 16-bit WAV at the recording's own rate (spectrogram view). |
 | POST | `/api/v1/recordings/{recording_id}/find-clip` | Find where else a stretch (at most 60 s) of this recording occurs. |
-| GET | `/api/v1/recordings/{recording_id}/matches` | Other recordings that share audio with this one (duplicates, excerpts, overlaps). |
+| GET | `/api/v1/recordings/{recording_id}/matches` | Other recordings that share audio with this one (duplicates, excerpts, overlaps), duplicates first. |
 | GET | `/api/v1/recordings/{recording_id}/measure` | Pitch, formants, HNR, jitter and shimmer of at most 30 s (Praat via Parselmouth). |
 | GET | `/api/v1/recordings/{recording_id}/quality` | Recording Quality |
 | GET | `/api/v1/recordings/{recording_id}/questions` | List Questions |

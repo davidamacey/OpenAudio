@@ -56,15 +56,16 @@ def replace_for(
     )
 
 
-def of_recording(db: Session, recording_id: int) -> list[RecordingMatch]:
-    """ix_recording_matches_recording_id_kind; duplicates first, then by score."""
-    return list(
-        db.scalars(
-            select(RecordingMatch)
-            .where(RecordingMatch.recording_id == recording_id)
-            .order_by(RecordingMatch.kind, RecordingMatch.score.desc(), RecordingMatch.id)
-        )
-    )
+def of_recording(db: Session, recording_id: int, *, limit: int) -> tuple[list[RecordingMatch], int]:
+    """ix_recording_matches_recording_id_kind; duplicates first, then by score: at most `limit`
+    of the recording's matches, and how many it has (counted before the limit, one query)."""
+    rows = db.execute(
+        select(RecordingMatch, func.count().over())
+        .where(RecordingMatch.recording_id == recording_id)
+        .order_by(RecordingMatch.kind, RecordingMatch.score.desc(), RecordingMatch.id)
+        .limit(limit)
+    ).all()
+    return [row[0] for row in rows], int(rows[0][1]) if rows else 0
 
 
 def duplicate_counts(db: Session, recording_ids: Sequence[int]) -> dict[int, int]:

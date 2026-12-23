@@ -32,12 +32,14 @@
   const checking = $derived(!!check && !isFinished(check.status));
 
   let matches = $state.raw<RecordingMatch[] | null>(null);
+  /** Matches past the server's limit, which the list does not hold. */
+  let omitted = $state(0);
   let problem = $state('');
 
   async function load() {
     problem = '';
     try {
-      matches = (await listMatches(workbench.id)).items;
+      ({ items: matches, omitted } = await listMatches(workbench.id));
     } catch (err) {
       problem = errorText(err);
     }
@@ -139,6 +141,11 @@
           </li>
         {/each}
       </ul>
+      {#if omitted}
+        <p class="text-meta text-fg-3" data-testid="matches-omitted">
+          {omitted} more {omitted === 1 ? 'match is' : 'matches are'} not shown.
+        </p>
+      {/if}
     {/if}
     <button
       type="button"

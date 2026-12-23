@@ -14,6 +14,7 @@ from app.db.enums import RequestedVia
 from app.schemas.common import Limit, Page
 from app.schemas.jobs import Job
 from app.schemas.understanding import (
+    MAX_MATCHES,
     MAX_SEARCH_LIMIT,
     AskAccepted,
     AskEngineInfo,
@@ -81,9 +82,14 @@ def search_similar(db: Db, body: SimilarRequest) -> SearchResults:
 
 
 @router.get("/recordings/{recording_id}/matches")
-def recording_matches(db: Db, recording_id: UUID) -> RecordingMatches:
-    """Other recordings that share audio with this one (duplicates, excerpts, overlaps)."""
-    return matches.recording_matches(db, recording_id)
+def recording_matches(
+    db: Db,
+    recording_id: UUID,
+    limit: Annotated[int, Query(ge=1, le=MAX_MATCHES)] = 200,
+) -> RecordingMatches:
+    """Other recordings that share audio with this one (duplicates, excerpts, overlaps),
+    duplicates first."""
+    return matches.recording_matches(db, recording_id, limit=limit)
 
 
 @router.post("/recordings/{recording_id}/find-clip", status_code=ACCEPTED)
