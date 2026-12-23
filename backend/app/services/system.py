@@ -64,12 +64,12 @@ _workers_seen: tuple[float, list[Worker]] | None = None
 
 
 def _inspect_workers() -> list[Worker]:
-    from app.core.celery import celery_app
+    from app.core.celery import celery_app, worker_queues
 
-    queues = celery_app.control.inspect(timeout=1.0).active_queues() or {}
+    queues = worker_queues(timeout=1.0)
     active = celery_app.control.inspect(timeout=1.0).active() or {}
     return [
-        Worker(name=name, queues=sorted(q["name"] for q in qs), active=len(active.get(name, [])))
+        Worker(name=name, queues=qs, active=len(active.get(name, [])))
         for name, qs in sorted(queues.items())
     ]
 

@@ -419,8 +419,9 @@ def reap_stale(
     idle_queues: Collection[str],
 ) -> int:
     """Fail jobs that were sent but never picked up, and running ones whose worker died. A queued
-    job is lost only when its queue is idle (`claims.idle_queues`: no worker took a job from it for
-    the grace); one waiting behind a busy queue is left alone. Each one is locked after its parents
+    job is lost only when its queue is idle (`claims.idle_queues`: a worker consumes it and took no
+    job from it for the grace); one waiting behind a busy queue, or on a queue no worker consumes,
+    is left alone. Each one is locked after its parents
     and committed on its own, so the reaper holds one tree at a time."""
     queued_before, running_before = now() - queued_for, now() - running_for
     lost_kinds = sorted(k for k in JobKind if k not in _UNSENT_KINDS and queue_of(k) in idle_queues)

@@ -46,6 +46,14 @@ def queue_for(kind: JobKind) -> str:
     return "gpu" if kind in GPU_KINDS else "cpu"
 
 
+def worker_queues(timeout: float) -> dict[str, list[str]]:
+    """The queues each worker that answers within `timeout` consumes, by worker name (one
+    broadcast; empty when none answers). Broker errors are the caller's to handle.
+    https://docs.celeryq.dev/en/v5.7.0/reference/celery.app.control.html"""
+    replies = celery_app.control.inspect(timeout=timeout).active_queues() or {}
+    return {name: sorted(q["name"] for q in queues) for name, queues in replies.items()}
+
+
 def _make_app() -> Celery:
     settings = get_settings()
     app = Celery(
