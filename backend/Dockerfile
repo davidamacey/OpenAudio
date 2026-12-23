@@ -23,7 +23,7 @@ RUN mkdir /opt/olaf \
 FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS runtime
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
-    && apt-get install -y --no-install-recommends curl ffmpeg libchromaprint-tools libgomp1 \
+    && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall --yes --quiet pip \
     && useradd --create-home --uid 1000 --user-group openaudio \
