@@ -134,7 +134,7 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
     ),
     "jobs of a recording": (
         "ix_jobs_recording_created_at",
-        lambda db, s: jobs_repo.latest_for_recording(db, s["recs"][0].id),
+        lambda db, s: jobs_repo.ingest_job_of(db, s["recs"][0].id),
     ),
     "speaker match": (
         "ix_speakers_embedding_vchordrq",

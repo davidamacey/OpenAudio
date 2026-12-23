@@ -11,8 +11,10 @@ from uuid import UUID
 from sqlalchemy import and_, insert, literal, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.db.enums import JobKind, JobStatus
+from app.db.enums import JobKind, JobStatus, RecordingStatus
 from app.db.models import Collection, Job, JobOutput, Recording
+
+INGEST_KINDS = (JobKind.ingest, JobKind.url_import)
 
 
 def by_public_id(db: Session, public_id: UUID) -> Job | None:
@@ -118,11 +120,24 @@ def list_page(
     return list(db.scalars(stmt))
 
 
-def latest_for_recording(db: Session, recording_id: int) -> Job | None:
-    """ix_jobs_recording_created_at."""
+def ingest_job_of(db: Session, recording_id: int) -> Job | None:
+    """The recording's newest ingest or URL import job; ix_jobs_recording_created_at."""
     return db.scalars(
-        select(Job).where(Job.recording_id == recording_id).order_by(Job.created_at.desc()).limit(1)
+        select(Job)
+        .where(Job.recording_id == recording_id, Job.kind.in_(INGEST_KINDS))
+        .order_by(Job.created_at.desc())
+        .limit(1)
     ).one_or_none()
+
+
+def fail_ingesting_recording(db: Session, recording_id: int, error: str) -> None:
+    """An ingest that ended without success fails its recording, if it is still ingesting (a
+    re-upload then ingests it again). Primary key."""
+    db.execute(
+        update(Recording)
+        .where(Recording.id == recording_id, Recording.status == RecordingStatus.ingesting)
+        .values(status=RecordingStatus.failed, error=error[:4000])
+    )
 
 
 def outputs_of(db: Session, job_ids: Sequence[int]) -> dict[int, list[JobOutput]]:

@@ -245,6 +245,14 @@ def finish(
     if result is not None:
         job.result = result
     db.flush()
+    if (
+        status != JobStatus.succeeded
+        and job.kind in jobs_repo.INGEST_KINDS
+        and job.recording_id is not None
+    ):
+        jobs_repo.fail_ingesting_recording(
+            db, job.recording_id, job.error or f"the ingest was {status.value}"
+        )
     if job.parent_job_id is not None:
         parent = jobs_repo.lock(db, job.parent_job_id)
         if parent is not None:

@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.errors import Conflict, NotFound
-from app.db.enums import JobKind, JobStatus, RequestedVia
+from app.db.enums import JobKind, JobStatus, RecordingStatus, RequestedVia
 from app.db.models import Job
 from app.jobs import flow
 from app.jobs.params import PARENT_KINDS, AnalyzeParams, BatchParams
@@ -107,6 +107,9 @@ def retry_job(db: Session, job_id: UUID) -> JobOut:
         return views.job(db, chain)
     if old.kind in PARENT_KINDS:
         raise Conflict(f"{old.kind.value} jobs cannot be retried")
+    if old.kind == JobKind.ingest and old.recording_id is not None:
+        # Ingesting again, so a re-upload meanwhile finds it ingesting and starts no second one.
+        rec_repo.set_status(db, old.recording_id, RecordingStatus.ingesting)
     job = flow.create(
         db,
         old.kind,

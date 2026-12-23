@@ -8,7 +8,6 @@ from __future__ import annotations
 from pathlib import Path
 from uuid import UUID
 
-from app.core.errors import AppError
 from app.db.enums import JobKind, Origin, RecordingStatus, RequestedVia
 from app.db.models import Recording
 from app.jobs import flow
@@ -65,11 +64,6 @@ def ingest_file(ctx: JobContext, recording_id: int, original: Path) -> float:
     return duration
 
 
-def _fail_recording(ctx: JobContext, recording_id: int, message: str) -> None:
-    with ctx.session() as db:
-        rec_repo.set_status(db, recording_id, RecordingStatus.failed, message)
-
-
 def _queue_fingerprint(ctx: JobContext, recording_id: int) -> None:
     """Every ingested original is fingerprinted (duplicates and clip finding), whatever the analysis
     settings say, when Olaf is in the image."""
@@ -105,11 +99,8 @@ def run_ingest(ctx: JobContext) -> None:
     params = IngestParams.model_validate(ctx.params)
     if rec.original_key is None:
         raise JobFailed("the recording has no original file")
-    try:
-        duration = ingest_file(ctx, rec.id, ctx.store.local_path(rec.original_key))
-    except JobFailed as exc:
-        _fail_recording(ctx, rec.id, str(exc))
-        raise
+    # Any error ends the job failed, and `flow.finish` then fails the recording with its message.
+    duration = ingest_file(ctx, rec.id, ctx.store.local_path(rec.original_key))
     ctx.summary = f"Ingested {rec.name!r}: {duration:.1f} s of audio."
     ctx.result = {"duration_s": duration}
     _queue_fingerprint(ctx, rec.id)
@@ -136,38 +127,40 @@ def run_url_import(ctx: JobContext) -> None:
             if params.collection_id
             else None
         )
-        if existing is not None:
+        job = jobs_repo.lock(db, ctx.job_id)
+        if existing is not None and existing.status != RecordingStatus.failed:
             if collection is not None:
                 rec_repo.link_collection(db, collection.id, [existing.id])
-            job = jobs_repo.lock(db, ctx.job_id)
             if job is not None:
                 job.recording_id = existing.id
             ctx.summary = f"Already in the library as {existing.name!r}."
             ctx.result = {"recording_id": str(existing.public_id), "duplicate": True}
             return
-        rec = Recording(
-            name=Path(name).stem or "download",
-            original_filename=name,
-            origin=Origin.url,
-            source_sha256=sha,
-            size_bytes=size,
-            status=RecordingStatus.ingesting,
-        )
-        db.add(rec)
-        db.flush()
-        rec.original_key = keys.original_key(rec.public_id, ext)
-        ctx.store.put(rec.original_key, target)
+        if existing is None:
+            rec = Recording(
+                name=Path(name).stem or "download",
+                original_filename=name,
+                origin=Origin.url,
+                source_sha256=sha,
+                size_bytes=size,
+                status=RecordingStatus.ingesting,
+            )
+            db.add(rec)
+            db.flush()
+        else:
+            # A failed copy is ingested again, the rule uploads follow (services.ingest.admit_upload).
+            rec = existing
+            rec.status, rec.error = RecordingStatus.ingesting, None
+        if rec.original_key is None or not ctx.store.exists(rec.original_key):
+            rec.original_key = keys.original_key(rec.public_id, ext)
+            ctx.store.put(rec.original_key, target)
         if collection is not None:
             rec_repo.link_collection(db, collection.id, [rec.id])
-        job = jobs_repo.lock(db, ctx.job_id)
         if job is not None:
             job.recording_id = rec.id
         rec_id, rec_public, original = rec.id, rec.public_id, rec.original_key
-    try:
-        duration = ingest_file(ctx, rec_id, ctx.store.local_path(original))
-    except (JobFailed, AppError) as exc:
-        _fail_recording(ctx, rec_id, str(exc))
-        raise
+    # As for an upload, any error from here fails the job and with it the recording.
+    duration = ingest_file(ctx, rec_id, ctx.store.local_path(original))
     ctx.summary = f"Imported {name!r}: {duration:.1f} s of audio."
     ctx.result = {"recording_id": str(rec_public), "duration_s": duration}
     _queue_fingerprint(ctx, rec_id)

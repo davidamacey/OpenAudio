@@ -2,21 +2,23 @@
 
 The original is stored once under its recording's public id and never modified again; its sha256
 is kept for `/verify`. A duplicate upload links the existing recording to the requested collection
-instead of being dropped (BE M13).
+instead of being dropped (BE M13); `admit_upload` is the one rule for duplicates.
 """
 
 from __future__ import annotations
 
 import hashlib
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 from uuid import UUID
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.errors import Invalid, NotFound, TooLarge
+from app.core.errors import Conflict, Invalid, NotFound, TooLarge
 from app.db.enums import JobKind, JobStatus, Origin, RecordingStatus, RequestedVia
 from app.db.models import Collection, Job, Recording
 from app.jobs import flow
@@ -66,34 +68,20 @@ def _auto_analyze(db: Session, analyze: bool | None) -> bool:
     return analysis_defaults.load(db).auto_analyze if analyze is None else analyze
 
 
-def create_original(
-    db: Session,
-    store: Storage,
-    staged: Path,
-    sha256: str,
-    size: int,
-    filename: str,
-    collection: Collection | None,
-) -> Recording:
-    """A new recording whose untouched original is stored under its public id."""
-    rec = Recording(
-        name=Path(filename).stem[:500] or "recording",
-        original_filename=Path(filename).name[:500],
-        origin=Origin.upload,
-        source_sha256=sha256,
-        size_bytes=size,
-        status=RecordingStatus.ingesting,
-    )
-    db.add(rec)
-    db.flush()
-    rec.original_key = keys.original_key(rec.public_id, keys.safe_extension(filename))
-    store.put(rec.original_key, staged)
-    if collection is not None:
-        rec_repo.link_collection(db, collection.id, [rec.id])
-    return rec
+UNIQUE_ORIGINAL = "uq_recordings_source_sha256_original"
 
 
-def register_upload(
+@dataclass(frozen=True)
+class Admitted:
+    """What an upload became: its recording, that recording's ingest job, and whether the job is
+    new (a new file, or a failed recording ingested again) and so still has to be sent."""
+
+    recording: Recording
+    job: Job
+    new: bool
+
+
+def admit_upload(
     db: Session,
     store: Storage,
     staged: Path,
@@ -104,29 +92,86 @@ def register_upload(
     collection: Collection | None,
     analyze: bool,
     via: RequestedVia,
-) -> tuple[Recording, Job, bool]:
-    """Create (or find) the recording for a staged file and its ingest job; commit; returns
-    (recording, job, duplicate)."""
-    existing = rec_repo.original_by_sha(db, sha256)
-    if existing is not None:
-        staged.unlink(missing_ok=True)
-        if collection is not None:
-            rec_repo.link_collection(db, collection.id, [existing.id])
-        job = jobs_repo.latest_for_recording(db, existing.id)
+    parent: Job | None = None,
+) -> Admitted:
+    """The one dedupe rule for an uploaded file (the web upload and the /v1 tool both use it):
+
+    - a file not in the library becomes a new recording with an ingest job;
+    - a copy of a recording whose ingest failed ingests that recording again, with a new job;
+    - a copy of one that is ingesting or ready returns it with its ingest job; nothing new.
+
+    Two uploads of the same file at once: the second insert hits UNIQUE_ORIGINAL inside a
+    savepoint, which is rolled back, and the first upload's recording is returned. A new job goes
+    under `parent` when given (it starts with its parent), else it is sent at commit. The staged
+    file is moved into the store or deleted, whatever happens. The caller commits."""
+    try:
+        rec = rec_repo.original_by_sha(db, sha256)
+        if rec is None:
+            rec = _insert_original(db, sha256, size, filename)
+            if rec is not None:
+                rec.original_key = keys.original_key(rec.public_id, keys.safe_extension(filename))
+                store.put(rec.original_key, staged)
+                _link(db, collection, rec)
+                return Admitted(rec, _new_ingest(db, rec, analyze, via, parent), True)
+            rec = rec_repo.original_by_sha(db, sha256)  # the upload that got there first
+            if rec is None:
+                raise Conflict("the same file was being added and then removed; send it again")
+        _link(db, collection, rec)
+        if rec.status == RecordingStatus.failed:
+            if rec.original_key is not None and not store.exists(rec.original_key):
+                store.put(rec.original_key, staged)
+            rec.status, rec.error = RecordingStatus.ingesting, None
+            return Admitted(rec, _new_ingest(db, rec, analyze, via, parent), True)
+        job = jobs_repo.ingest_job_of(db, rec.id)
         if job is None:
-            job = flow.create(
-                db, JobKind.ingest, IngestParams(analyze=False), via=via, recording_id=existing.id
-            )
+            job = flow.create(db, JobKind.ingest, IngestParams(), via=via, recording_id=rec.id)
             flow.finish(db, job, JobStatus.succeeded, summary="Already in the library.")
-        db.commit()
-        return existing, job, True
-    rec = create_original(db, store, staged, sha256, size, filename, collection)
-    job = flow.create(
-        db, JobKind.ingest, IngestParams(analyze=analyze), via=via, recording_id=rec.id
+        return Admitted(rec, job, False)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def _link(db: Session, collection: Collection | None, rec: Recording) -> None:
+    if collection is not None:
+        rec_repo.link_collection(db, collection.id, [rec.id])
+
+
+def _insert_original(db: Session, sha256: str, size: int, filename: str) -> Recording | None:
+    """A new original's row, or None when the same file was inserted first by someone else."""
+    rec = Recording(
+        name=Path(filename).stem[:500] or "recording",
+        original_filename=Path(filename).name[:500],
+        origin=Origin.upload,
+        source_sha256=sha256,
+        size_bytes=size,
+        status=RecordingStatus.ingesting,
     )
-    flow.enqueue(db, job)
-    db.commit()
-    return rec, job, False
+    try:
+        # SQLAlchemy 2.0 "Using SAVEPOINT": a failed insert rolls back only the savepoint.
+        with db.begin_nested():
+            db.add(rec)
+            db.flush()
+    except IntegrityError as exc:
+        if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != UNIQUE_ORIGINAL:
+            raise
+        return None
+    return rec
+
+
+def _new_ingest(
+    db: Session, rec: Recording, analyze: bool, via: RequestedVia, parent: Job | None
+) -> Job:
+    job = flow.create(
+        db,
+        JobKind.ingest,
+        IngestParams(analyze=analyze),
+        via=via,
+        recording_id=rec.id,
+        parent=parent,
+    )
+    if parent is None:
+        flow.enqueue(db, job)
+    return job
 
 
 def accept_upload(
@@ -141,19 +186,15 @@ def accept_upload(
     via: RequestedVia,
 ) -> IngestAccepted:
     collection = _collection(db, collection_id)
+    auto = _auto_analyze(db, analyze)
     staged, sha, size = stage_upload(fileobj, settings.scratch_dir, settings.max_upload_bytes)
-    rec, job, _ = register_upload(
-        db,
-        store,
-        staged,
-        sha,
-        size,
-        filename,
-        collection=collection,
-        analyze=_auto_analyze(db, analyze),
-        via=via,
+    admitted = admit_upload(
+        db, store, staged, sha, size, filename, collection=collection, analyze=auto, via=via
     )
-    return IngestAccepted(recording=views.recording(db, rec), job=views.job(db, job))
+    db.commit()
+    return IngestAccepted(
+        recording=views.recording(db, admitted.recording), job=views.job(db, admitted.job)
+    )
 
 
 def accept_url(

@@ -20,9 +20,9 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.errors import Conflict, Invalid, NotFound
 from app.db.enums import AskEngine, JobKind, JobStatus, RecordingStatus, RequestedVia
-from app.db.models import Job, Recording
+from app.db.models import Job
 from app.jobs import flow
-from app.jobs.params import IngestParams, PipelineParams, UrlImportParams
+from app.jobs.params import PipelineParams, UrlImportParams
 from app.ml import catalog
 from app.repositories import jobs as jobs_repo
 from app.repositories import recordings as rec_repo
@@ -424,30 +424,33 @@ def submit_upload(
     fileobj: BinaryIO,
     filename: str | None,
 ) -> ToolJobAccepted:
+    """The upload goes through the library's dedupe rule (`ingest.admit_upload`): a new or failed
+    file is ingested as the pipeline's first step; a ready one is used as it is."""
     spec, params = _validate(settings, body.operation, body.params, body.wait_s)
+    parent = _pipeline(db, body.operation, params, None)
     staged, sha, size = ingest.stage_upload(
         fileobj, settings.scratch_dir, settings.max_upload_bytes
     )
-    existing = rec_repo.original_by_sha(db, sha)
-    if existing is not None and existing.status == RecordingStatus.ready:
-        staged.unlink(missing_ok=True)
-        parent = _pipeline(db, body.operation, params, existing.id)
-    else:
-        if existing is not None:
-            staged.unlink(missing_ok=True)
-            rec: Recording = existing
-        else:
-            rec = ingest.create_original(db, store, staged, sha, size, filename or "upload", None)
-        parent = _pipeline(db, body.operation, params, rec.id)
-        flow.create(
-            db,
-            JobKind.ingest,
-            IngestParams(analyze=False),
-            via=VIA,
-            recording_id=rec.id,
-            parent=parent,
+    admitted = ingest.admit_upload(
+        db,
+        store,
+        staged,
+        sha,
+        size,
+        filename or "upload",
+        collection=None,
+        analyze=False,
+        via=VIA,
+        parent=parent,
+    )
+    rec = admitted.recording
+    if not admitted.new and rec.status != RecordingStatus.ready:
+        raise Conflict(
+            "the same file is still being ingested; send it again when it is ready",
+            code="not_ready",
         )
-    spec.build(db, params, parent.recording_id, parent)
+    parent.recording_id = rec.id
+    spec.build(db, params, rec.id, parent)
     flow.start_children(db, parent)
     db.commit()
     return _accepted(parent)
