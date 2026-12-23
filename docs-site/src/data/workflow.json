@@ -1,0 +1,7 @@
+[
+  {"step": "Add audio", "route": "Library", "desc": "Upload audio or video, import from a URL or record with the microphone."},
+  {"step": "Clean or extract", "route": "Clean, Extract", "desc": "Remove noise, or pull one sound out. Each result is a new recording linked to its original."},
+  {"step": "Analyse", "route": "Analyze", "desc": "Speech, speakers, transcript, sound events, emotion and more, one job at a time on the GPU."},
+  {"step": "Label and review", "route": "Labels, Review", "desc": "Fix any mark. A re-run replaces model labels and keeps the ones you edited."},
+  {"step": "Export", "route": "Export", "desc": "Download labels, audio, stems, speaker clips or a voice dataset."}
+]

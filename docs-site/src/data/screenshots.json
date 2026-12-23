@@ -1,0 +1,17 @@
+[
+  {
+    "name": "library.png",
+    "alt": "The Library page: recording cards with play buttons, filters, and Record and Upload buttons",
+    "caption": "Library"
+  },
+  {
+    "name": "workbench.png",
+    "alt": "A recording open in the workbench: waveform, speaker and speech label lanes, and the label list",
+    "caption": "Workbench: waveform and labels"
+  },
+  {
+    "name": "about.png",
+    "alt": "The About dialog listing the five steps and the models in use",
+    "caption": "About dialog: steps and models in use"
+  }
+]

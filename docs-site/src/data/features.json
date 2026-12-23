@@ -1,0 +1,42 @@
+[
+  {
+    "title": "Clean",
+    "icon": "wand",
+    "desc": "Remove noise and level loudness with DPDFNet on the CPU. The result is a new recording; the original is never changed."
+  },
+  {
+    "title": "Extract",
+    "icon": "scissors",
+    "desc": "Describe a sound, such as \"car horn\" or \"speech\", and get that sound and the rest of the recording as two new recordings (SAM Audio, GPU)."
+  },
+  {
+    "title": "Analyse",
+    "icon": "activity",
+    "desc": "Who spoke when, speech, sound events, emotion, transcripts, language per turn, quality scores and a synthetic-voice hint."
+  },
+  {
+    "title": "Label",
+    "icon": "tag",
+    "desc": "Waveform and label lanes with keyboard shortcuts, a review queue for low-confidence results, and RTTM, Audacity, CSV, JSON, SRT, VTT and TextGrid import and export."
+  },
+  {
+    "title": "Find",
+    "icon": "search",
+    "desc": "Search recordings by describing a sound, find where a clip occurs, and spot duplicates and shared audio."
+  },
+  {
+    "title": "Ask",
+    "icon": "message",
+    "desc": "Ask a question about a recording. One engine listens to the audio, the other reads the analysis through your own language model."
+  },
+  {
+    "title": "Organise",
+    "icon": "folder",
+    "desc": "Collections, speakers matched across recordings, batch jobs and time alignment of recordings of one event."
+  },
+  {
+    "title": "Automate",
+    "icon": "plug",
+    "desc": "A /v1 tool API and an Open WebUI tool, so a chat assistant can clean, search and transcribe your audio."
+  }
+]
