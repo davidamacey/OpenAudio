@@ -3,20 +3,17 @@
 from __future__ import annotations
 
 import gc
-import hashlib
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
+from app.core.hashing import sha256_file
 
 
 @lru_cache
 def file_revision(path: Path) -> str:
     """sha256 prefix of a weights file: the revision recorded for plain-file models."""
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            digest.update(chunk)
-    return f"sha256:{digest.hexdigest()[:16]}"
+    return f"sha256:{sha256_file(path)[:16]}"
 
 
 def snapshot_revision(path: Path) -> str:

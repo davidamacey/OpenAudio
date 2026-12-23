@@ -72,6 +72,17 @@ class Api:
             time.sleep(1.0)
         raise AssertionError(f"job {job_id} did not finish in {timeout_s} s")
 
+    def verify(self, recording_id: str, timeout_s: float = 120) -> dict[str, Any]:
+        """Queue the integrity check and poll it until it has a report."""
+        path = f"/api/v1/recordings/{recording_id}/verify"
+        check = self.post(path)
+        deadline = time.monotonic() + timeout_s
+        while check["status"] == "pending" and time.monotonic() < deadline:
+            time.sleep(0.5)
+            check = self.get(f"{path}/{check['check_id']}")
+        assert check["status"] == "done", check
+        return dict(check["report"])
+
     def run(self, path: str, body: dict[str, Any], timeout_s: float = 900) -> dict[str, Any]:
         job = self.wait(self.post(path, json=body)["id"], timeout_s)
         assert job["status"] == "succeeded", job

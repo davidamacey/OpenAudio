@@ -1,8 +1,8 @@
 """The Celery app (`celery -A app.core.celery`). Queues `cpu` and `gpu` (plan 3.5) and `query`.
 
-The database is the source of truth for job state, so results are ignored by default. The one task
-with a result is `openaudio.embed_text` on the `query` queue: the API waits on it for a search, so it
-has `ignore_result=False` and the Redis result backend keeps its answer briefly.
+The database is the source of truth for job state, so results are ignored by default. Two tasks
+have a result, which the Redis result backend keeps briefly: `openaudio.embed_text` on the `query`
+queue, which the API waits on for a search, and `openaudio.verify_original`, which it polls.
 https://docs.celeryq.dev/en/v5.7.0/userguide/tasks.html#ignore-results-you-don-t-want
 """
 
@@ -30,6 +30,7 @@ GPU_KINDS = frozenset(
 )
 EMBED_TEXT_TASK = "openaudio.embed_text"
 QUERY_QUEUE = "query"
+VERIFY_TASK = "openaudio.verify_original"
 RESULT_TTL_S = 300
 # Longest single job: a 4 h recording through transcription or separation on a small GPU.
 TASK_TIME_LIMIT_S = 6 * 3600
@@ -49,7 +50,7 @@ def _make_app() -> Celery:
         "openaudio",
         broker=settings.redis_url,
         backend=settings.redis_url,
-        include=["app.workers.tasks"],
+        include=["app.workers.tasks", "app.workers.verify"],
     )
     app.conf.update(
         task_serializer="json",
@@ -71,6 +72,7 @@ def _make_app() -> Celery:
         task_routes={
             **{task_name(kind): {"queue": queue_for(kind)} for kind in JobKind},
             EMBED_TEXT_TASK: {"queue": QUERY_QUEUE},
+            VERIFY_TASK: {"queue": "cpu"},
         },
         beat_schedule={
             "reap-stale-jobs": {"task": "openaudio.reap_stale_jobs", "schedule": 300.0},

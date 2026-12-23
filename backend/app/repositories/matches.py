@@ -2,24 +2,36 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, insert, or_, select, text, update
+from sqlalchemy import Engine, delete, func, insert, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from app.db.enums import MatchKind, RecordingStatus
 from app.db.models import Recording, RecordingMatch
 
-# pg_advisory_xact_lock key for writes to the Olaf index (one writer at a time).
+# Advisory lock key for writes to the Olaf index (one writer at a time).
 FINGERPRINT_LOCK = 0x6F6C6166  # "olaf"
 
 
-def lock_index(db: Session) -> None:
-    """Hold the index write lock until this transaction ends."""
-    db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": FINGERPRINT_LOCK})
+@contextmanager
+def lock_index(engine: Engine) -> Iterator[None]:
+    """Hold the index write lock while the block runs, waiting for it as long as it takes.
+
+    A session-level advisory lock, so no transaction stays open while Olaf runs; give it the
+    autocommit engine without timeouts (`get_direct_engine`).
+    https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS
+    """
+    with engine.connect() as conn:
+        conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": FINGERPRINT_LOCK})
+        try:
+            yield
+        finally:
+            conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": FINGERPRINT_LOCK})
 
 
 def replace_for(
