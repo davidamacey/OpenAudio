@@ -1,5 +1,5 @@
 #!/bin/bash
-# openaudio.sh against a fake docker: what it removes, and what counts as healthy.
+# openaudio.sh against a fake docker: what it removes, what counts as healthy, and the instance name.
 set -euo pipefail
 # shellcheck source=tests/shell/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -11,6 +11,7 @@ fake_docker "$tmp/bin"
 project="$tmp/project"
 project_copy "$project"
 cp "$project/.env.example" "$project/.env"
+unset COMPOSE_PROJECT_NAME COMPOSE_FILE
 
 run() {
     : > "$DOCKER_LOG"
@@ -57,4 +58,57 @@ check "health fails on a service that does not exist" 1 "$status"
 
 run no-such-command
 check "an unknown command fails" 1 "$status"
+
+# A machine without a GPU: `start` scales the GPU worker to 0 and `health` does not count it as a failure.
+export DOCKER_PS="postgres running healthy
+redis running healthy
+backend running healthy
+celery-cpu-worker running healthy
+celery-query-worker running healthy
+celery-beat running healthy
+flower running healthy
+frontend running healthy"
+NO_GPU=1 run start
+check_contains "start without a GPU runs no GPU worker" "--scale celery-gpu-worker=0" "$(cat "$DOCKER_LOG")"
+NO_GPU=1 run health
+check "health succeeds without a GPU" 0 "$status"
+check_contains "and says why the worker is absent" "celery-gpu-worker: not started (no GPU)" "$output"
+run health
+check "with a GPU the missing worker is a failure" 1 "$status"
+DOCKER_PS="$DOCKER_PS
+celery-gpu-worker exited " NO_GPU=1 run health
+check "a GPU worker that exists and is down is a failure" 1 "$status"
+
+# The update follows the mode: published images are pulled, a checkout is built.
+run update
+check "update pulls published images" 1 "$(grep -c '^compose pull' "$DOCKER_LOG" || true)"
+sed -i 's/^COMPOSE_FILE=.*/COMPOSE_FILE=docker-compose.yml/' "$project/.env"
+run update
+check "update of a build does not pull over it" 0 "$(grep -c '^compose pull' "$DOCKER_LOG" || true)"
+check "it builds" 1 "$(grep -c '^compose build --pull' "$DOCKER_LOG" || true)"
+
+# A second instance has its own name, and only its own containers and data are touched.
+volumes_removed() {
+    awk '$1 == "volume" && $2 == "rm" { print $3 }' "$DOCKER_LOG" | paste -sd' '
+}
+echo "COMPOSE_PROJECT_NAME=second" >> "$project/.env"
+run clean
+check "clean filters on the instance" 2 \
+    "$(grep -c 'prune -f --filter label=com.docker.compose.project=second$' "$DOCKER_LOG" || true)"
+run purge
+check "purge removes the instance's volumes" "second_pg18_data second_media second_redis8_data" "$(volumes_removed)"
+run db reset
+check "db reset removes the instance's database" "second_pg18_data" "$(volumes_removed)"
+COMPOSE_PROJECT_NAME=third run purge
+check "the shell's name wins over .env, as in compose" "third_pg18_data third_media third_redis8_data" \
+    "$(volumes_removed)"
+
+# The compose files name everything of an instance after it.
+name='${COMPOSE_PROJECT_NAME:-openaudio}'
+check "every container name follows the instance" "" \
+    "$(grep 'container_name:' "$ROOT/docker-compose.yml" | grep -vF "container_name: $name-" || true)"
+check "every volume name follows the instance" "" \
+    "$(sed -n '/^volumes:/,$p' "$ROOT/docker-compose.yml" | grep ' name:' | grep -vF "name: ${name}_" || true)"
+check "the Open WebUI alias follows the instance" 1 \
+    "$(grep -cF -- "- $name-api" "$ROOT/docker-compose.openwebui.yml" || true)"
 finish

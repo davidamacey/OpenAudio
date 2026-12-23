@@ -6,10 +6,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=scripts/common.sh
 source scripts/common.sh
 
-PROJECT=openaudio
+PROJECT="$(project_name)"
 SERVICES=(postgres redis backend celery-cpu-worker celery-gpu-worker celery-query-worker celery-beat flower frontend)
 # The named volumes of docker-compose.yml. The model store is not one of them and is never removed.
-VOLUMES=(openaudio_pg18_data openaudio_media openaudio_redis8_data)
+VOLUMES=("${PROJECT}_pg18_data" "${PROJECT}_media" "${PROJECT}_redis8_data")
 
 usage() {
     cat << 'EOF'
@@ -22,7 +22,7 @@ Usage: ./openaudio.sh COMMAND
   logs [service]       Follow the logs
   health               Health of every service; exit 1 if one is not healthy
   build [service]      Build images from this checkout
-  update               Pull the images of IMAGE_TAG and restart
+  update               Pull newer images (a checkout is rebuilt instead) and restart
   db backup            Write backups/openaudio_<time>.dump
   db restore FILE      Restore a dump made by 'db backup'
   db reset             Delete the database and create an empty one
@@ -30,8 +30,10 @@ Usage: ./openaudio.sh COMMAND
   samples              Download the test samples into samples/
   shell [service]      Shell in a container ('db' opens psql, 'redis' opens redis-cli)
   push [options]       Build, scan and push the images (scripts/build-push.sh --help)
-  clean                Remove OpenAudio's stopped containers and dangling images
-  purge                Remove OpenAudio's containers and data volumes
+  clean                Remove this instance's stopped containers and dangling images
+  purge                Remove this instance's containers and data volumes
+
+The instance is COMPOSE_PROJECT_NAME in .env (default: openaudio).
 EOF
 }
 
@@ -73,12 +75,25 @@ health() {
         line="$(awk -v s="$service" '$1 == s { print $2, $3 }' <<< "$listing")"
         if [[ "$line" == "running healthy" ]]; then
             log_success "$service"
+        elif [[ -z "$line" && "$service" == celery-gpu-worker ]] && ! has_gpu; then
+            log_warn "$service: not started (no GPU)"
         else
             log_error "$service: ${line:-not created}"
             bad=1
         fi
     done
     return "$bad"
+}
+
+update() {
+    require_env
+    if uses_published_images; then
+        docker compose pull
+    else
+        # Built from this checkout: pulling the published images would replace the build.
+        docker compose build --pull
+    fi
+    start
 }
 
 database() {
@@ -106,7 +121,7 @@ database() {
         reset)
             confirm "Delete the whole database (recordings, speakers, labels)?" || die "cancelled"
             docker compose down
-            docker volume rm openaudio_pg18_data
+            docker volume rm "${PROJECT}_pg18_data"
             start
             ;;
         *) die "usage: ./openaudio.sh db backup|restore FILE|reset" ;;
@@ -142,7 +157,7 @@ clean() {
 
 purge() {
     require_env
-    confirm "Remove OpenAudio's containers and ALL its data (${VOLUMES[*]})?" || die "cancelled"
+    confirm "Remove the containers of $PROJECT and ALL its data (${VOLUMES[*]})?" || die "cancelled"
     docker compose down --remove-orphans
     local volume
     for volume in "${VOLUMES[@]}"; do
@@ -178,11 +193,7 @@ main() {
             require_env
             docker compose build "$@"
             ;;
-        update)
-            require_env
-            docker compose pull
-            start
-            ;;
+        update) update ;;
         db) database "$@" ;;
         models) exec scripts/download-models.sh "$@" ;;
         samples) samples ;;
