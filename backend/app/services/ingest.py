@@ -109,10 +109,17 @@ def _claim_original(
         rec = rec_repo.original_by_sha(db, sha256, for_update=True)
         if rec is None:
             raise Conflict("the same file was being added and then removed; send it again")
-    if rec.status == RecordingStatus.failed:
-        rec.status, rec.error = RecordingStatus.ingesting, None
-        return rec, True
-    return rec, False
+    return rec, ingest_again(rec)
+
+
+def ingest_again(rec: Recording) -> bool:
+    """The one rule for ingesting a known recording again (a re-upload, a URL import of the same
+    bytes, a retried ingest), applied to the locked row: only a failed one is, and it is
+    `ingesting` from now on, so any other caller meanwhile finds it ingesting and starts nothing."""
+    if rec.status != RecordingStatus.failed:
+        return False
+    rec.status, rec.error = RecordingStatus.ingesting, None
+    return True
 
 
 def _store_original(store: Storage, rec: Recording, staged: Path, filename: str) -> None:

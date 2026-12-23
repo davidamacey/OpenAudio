@@ -26,6 +26,7 @@ from app.repositories import recordings as rec_repo
 from app.schemas.recordings import CleanRequest, IngestAccepted
 from app.schemas.tool import ToolUpload
 from app.services import ingest, tool
+from app.services import jobs as jobs_service
 from app.storage.local import LocalStorage
 
 pytestmark = pytest.mark.db
@@ -111,6 +112,29 @@ def test_a_failed_ingest_fails_its_recording_and_a_reupload_ingests_it_again(
     assert rec.status == RecordingStatus.ingesting and _ingest_jobs(db, rec.id) == 2
     assert [name for name, *_ in sent] == ["openaudio.ingest", "openaudio.ingest"]
     assert _no_scratch(settings)
+
+
+def test_retrying_an_old_failed_ingest_after_a_reupload_ingests_nothing(
+    db: Session, store: LocalStorage, settings: Settings, sent: list
+) -> None:
+    """A failed ingest, then a re-upload that is ingesting it again: retrying the old job finds
+    the recording ingesting on the locked row and is refused; once ready, likewise."""
+    first = _upload(db, store, settings)
+    rec = _rec(db, first)
+    job = db.get(Job, _job_id(db, first))
+    assert job is not None
+    flow.finish(db, job, JobStatus.failed, error="OSError: No space left on device")
+    db.commit()
+    _upload(db, store, settings)
+    for status in (RecordingStatus.ingesting, RecordingStatus.ready):
+        rec.status = status
+        db.commit()
+        with pytest.raises(Conflict):
+            jobs_service.retry_job(db, first.job.id)
+        db.rollback()
+        db.refresh(rec)
+        assert rec.status == status and _ingest_jobs(db, rec.id) == 2
+    assert len(sent) == 2, "the first upload and the re-upload; no retry"
 
 
 def test_upload_then_tool_upload_of_one_file_make_one_ingest_job(

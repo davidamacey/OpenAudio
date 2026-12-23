@@ -24,6 +24,7 @@ from app.repositories import recordings as rec_repo
 from app.schemas.recordings import CleanRequest
 from app.schemas.tool import ToolUpload
 from app.services import ingest, tool, views
+from app.services import jobs as jobs_service
 from app.workers import context
 from app.workers.handlers import ingest as ingest_handler
 from tests.job_fakes import FakeDb, FakeJobs, scope
@@ -147,6 +148,36 @@ def test_a_reupload_of_a_failed_recording_ingests_it_again(
     assert accepted.job is not old and accepted.job.kind == JobKind.ingest
     assert [name for name, *_ in db.sent()] == ["openaudio.ingest"]
     assert _scratch_files(settings) == []
+
+
+# --- I2: retrying a failed ingest takes the same rule as a re-upload -----------------------------
+
+
+def test_retrying_a_failed_ingest_ingests_its_failed_recording_again(
+    fake: FakeJobs, db: FakeDb
+) -> None:
+    rec = fake.recording(RecordingStatus.failed, original_key="originals/x.wav", error="crash")
+    old = fake.new(JobKind.ingest, status=JobStatus.failed, recording_id=rec.id)
+    retried = jobs_service.retry_job(_session(db), old.public_id)
+    assert retried.kind == JobKind.ingest and retried is not old
+    assert rec.status == RecordingStatus.ingesting and rec.error is None
+    assert [name for name, *_ in db.sent()] == ["openaudio.ingest"]
+    assert fake.trail.index(("job", old.id)) < fake.trail.index(("recording", rec.id))
+
+
+@pytest.mark.parametrize("now", [RecordingStatus.ready, RecordingStatus.ingesting])
+def test_retrying_an_ingest_of_a_recording_that_is_not_failed_is_refused(
+    fake: FakeJobs, db: FakeDb, now: RecordingStatus
+) -> None:
+    """An old failed ingest of a recording since re-uploaded (ingesting) or ingested (ready): a
+    retry would ingest it twice, or turn a ready recording back to ingesting."""
+    rec = fake.recording(now, original_key="originals/x.wav")
+    old = fake.new(JobKind.ingest, status=JobStatus.failed, recording_id=rec.id)
+    with pytest.raises(Conflict) as refused:
+        jobs_service.retry_job(_session(db), old.public_id)
+    assert now.value in refused.value.detail
+    assert rec.status == now and db.sent() == []
+    assert [j.id for j in fake.rows.values()] == [old.id]
 
 
 # --- (5) one dedupe rule -------------------------------------------------------------------------
