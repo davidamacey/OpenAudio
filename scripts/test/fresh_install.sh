@@ -5,7 +5,8 @@
 # nvidia-smi first on PATH). It uses the images already on this machine (scripts/build-push.sh --no-push
 # builds them) and an existing model store, which it never writes to.
 #
-# usage: MODEL_STORE_DIR=/path/to/models [GPU_DEVICE_ID=N] [FRESH_MODES="gpu nogpu"] scripts/test/fresh_install.sh
+# usage: MODEL_STORE_DIR=/path/to/models [GPU_DEVICE_ID=N] [FRESH_MODES="gpu nogpu"] [FRESH_KEEP=1] scripts/test/fresh_install.sh
+# FRESH_KEEP=1 keeps a failed instance running for inspection instead of purging it.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -27,6 +28,10 @@ cleanup() {
         (cd "$current" && docker compose ps -a && docker compose logs --no-color --timestamps) \
             > "$current.compose.log" 2>&1 || true
         echo "container logs: $current.compose.log" >&2
+        if [[ "${FRESH_KEEP:-}" == 1 ]]; then
+            echo "FRESH_KEEP=1: $current and its containers are kept; purge them with openaudio.sh purge" >&2
+            return
+        fi
     fi
     if [[ -n "$current" && -f "$current/.env" ]]; then
         (cd "$current" && ASSUME_YES=true ./openaudio.sh purge) || true
