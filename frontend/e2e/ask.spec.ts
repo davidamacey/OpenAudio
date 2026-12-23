@@ -11,26 +11,38 @@ const LABEL = {
   read: 'it did not hear the audio',
 };
 
+// Captions are heard by the listen engine, which is off on a GPU whose budget is below its model.
 test('ask: captions, a question for each ready engine, and a reason for the others', async ({
   page,
   request,
   speech,
 }) => {
   const engines: Engine[] = await (await request.get('/api/v1/ask/engines')).json();
-  expect(engines.find((e) => e.engine === 'listen')?.ready).toBe(true);
+  const listen = engines.find((e) => e.engine === 'listen');
+  expect(listen).toBeDefined();
 
   await openRecording(page, speech, 'ask');
   await dragRange(page, 0.1, 0.5);
   const panel = page.getByRole('tabpanel');
-  await panel.getByRole('button', { name: 'Describe the audio' }).click();
-  await expect(panel.getByTestId('caption').first()).toBeVisible({ timeout: JOB_TIMEOUT });
+  const off = (label: string) =>
+    panel.getByTestId('engine-off').filter({ hasText: `${label} is off` });
+  const describeAudio = panel.getByRole('button', { name: 'Describe the audio' });
+  if (listen?.ready) {
+    await describeAudio.click();
+    await expect(panel.getByTestId('caption').first()).toBeVisible({ timeout: JOB_TIMEOUT });
+  } else {
+    await expect(describeAudio).toHaveAttribute('aria-disabled', 'true');
+    expect(listen?.reason).toBeTruthy();
+    await expect(off('Listen')).toContainText(String(listen?.reason));
+  }
 
   const choice = panel.getByRole('radiogroup');
   for (const { engine, ready, reason } of engines) {
-    const radio = choice.getByRole('radio', { name: engine === 'listen' ? 'Listen' : 'Read' });
+    const label = engine === 'listen' ? 'Listen' : 'Read';
+    const radio = choice.getByRole('radio', { name: label });
     await expect(radio).toBeEnabled({ enabled: ready });
     if (!ready) {
-      await expect(panel.getByTestId('engine-off')).toContainText(reason ?? 'not set up');
+      await expect(off(label)).toContainText(reason ?? 'not set up');
       continue;
     }
     await radio.click();
