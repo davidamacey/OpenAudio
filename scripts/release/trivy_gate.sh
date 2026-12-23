@@ -55,6 +55,9 @@ if [[ -f "$allowlist" ]]; then
     done < "$allowlist"
 fi
 
-args=(--severity "$severity" --exit-code 1 --ignorefile "$ignorefile" --no-progress)
+# Trivy stops a scan after 5 minutes by default (--timeout), which the multi-gigabyte GPU image exceeds
+# on a busy machine (`trivy image --help`, 0.76: "--timeout duration  timeout (default 5m0s)").
+args=(--severity "$severity" --exit-code 1 --ignorefile "$ignorefile" --no-progress
+    --timeout "${TRIVY_TIMEOUT:-30m}")
 [[ "$mode" == "config" ]] || args+=(--scanners vuln)
 exec trivy "$mode" "${args[@]}" "${extra[@]}" "$target"
