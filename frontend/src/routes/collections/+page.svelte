@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { errorText } from '#lib/api/client.js';
+  import { isStaleCursor } from '#lib/api/paging.js';
   import { listCollections } from '#lib/api/collections.js';
   import type { Collection } from '#lib/api/models.js';
   import CollectionForm from '#lib/components/collections/CollectionForm.svelte';
@@ -27,6 +28,7 @@
       collections = more ? [...collections, ...res.items] : res.items;
       cursor = res.next_cursor ?? null;
     } catch (err) {
+      if (more && isStaleCursor(err)) return await load();
       problem = errorText(err);
     } finally {
       loading = false;

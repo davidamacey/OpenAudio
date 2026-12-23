@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { ask, listEngines, listQuestions } from '#lib/api/ask.js';
   import { errorText } from '#lib/api/client.js';
+  import { isStaleCursor } from '#lib/api/paging.js';
   import type { AskEngine, AskEngineInfo, Question } from '#lib/api/models.js';
   import { analyze } from '#lib/api/recordings.js';
   import { formatTime } from '#lib/format.js';
@@ -70,6 +71,7 @@
       questions = more ? [...questions, ...res.items] : res.items;
       cursor = res.next_cursor ?? null;
     } catch (err) {
+      if (more && isStaleCursor(err)) return await load();
       problem = errorText(err);
     } finally {
       loading = false;

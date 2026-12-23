@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { focusMain } from '#lib/announce.svelte.js';
   import { errorText } from '#lib/api/client.js';
+  import { isStaleCursor } from '#lib/api/paging.js';
   import type { Identity } from '#lib/api/models.js';
   import {
     createIdentity,
@@ -52,7 +53,9 @@
       cursor = res.next_cursor ?? null;
       selection.keep(people.map((p) => p.id));
     } catch (err) {
-      if (mine === request) problem = errorText(err);
+      if (mine !== request) return;
+      if (more && isStaleCursor(err)) return await load();
+      problem = errorText(err);
     } finally {
       if (mine === request) loading = false;
     }

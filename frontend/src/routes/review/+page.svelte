@@ -3,7 +3,8 @@
   import { onMount } from 'svelte';
   import { announce } from '#lib/announce.svelte.js';
   import { listReview, searchLabels } from '#lib/api/annotations.js';
-  import { ApiError, errorText } from '#lib/api/client.js';
+  import { errorText } from '#lib/api/client.js';
+  import { isStaleCursor } from '#lib/api/paging.js';
   import type { Layer, ReviewItem } from '#lib/api/models.js';
   import ReviewList from '#lib/components/ReviewList.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
@@ -44,7 +45,7 @@
     } catch (err) {
       if (mine !== request) return;
       // The cursor names the last row shown; if that label was deleted, start the list again.
-      if (more && err instanceof ApiError && err.code === 'bad_cursor') return load();
+      if (more && isStaleCursor(err)) return load();
       problem = errorText(err);
     } finally {
       if (mine === request) loading = false;

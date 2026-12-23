@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import { errorText } from '#lib/api/client.js';
+  import { isStaleCursor } from '#lib/api/paging.js';
   import { listJobs } from '#lib/api/jobs.js';
   import type { Job, JobKind, JobStatus } from '#lib/api/models.js';
   import { formatDate } from '#lib/format.js';
@@ -40,7 +41,9 @@
       problem = '';
       for (const job of res.items) if (!isFinished(job.status)) jobStore.track(job);
     } catch (err) {
-      if (mine === request) problem = errorText(err);
+      if (mine !== request) return;
+      if (mode === 'more' && isStaleCursor(err)) return await load('fresh');
+      problem = errorText(err);
     } finally {
       if (mine === request) loading = false;
     }

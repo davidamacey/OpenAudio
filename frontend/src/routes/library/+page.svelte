@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { announce, focusMain } from '#lib/announce.svelte.js';
   import { errorText } from '#lib/api/client.js';
+  import { isStaleCursor } from '#lib/api/paging.js';
   import { allCollections } from '#lib/api/collections.js';
   import type {
     BatchOperation,
@@ -73,7 +74,9 @@
       selection.keep(recordings.map((r) => r.id));
       if (mode !== 'keep') announce(`${plural(recordings.length, 'recording')} shown`);
     } catch (err) {
-      if (mine === request) problem = errorText(err);
+      if (mine !== request) return;
+      if (mode === 'more' && isStaleCursor(err)) return await load('fresh');
+      problem = errorText(err);
     } finally {
       if (mine === request) loading = false;
     }

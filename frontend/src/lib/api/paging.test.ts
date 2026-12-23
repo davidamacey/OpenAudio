@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { allPages, somePages } from './paging';
+import { ApiError } from './client';
+import { allPages, isStaleCursor, somePages } from './paging';
 
 describe('allPages', () => {
   it('follows cursors to the end', async () => {
@@ -28,5 +29,35 @@ describe('somePages', () => {
   it('has no cursor when it reached the end', async () => {
     const read = async () => ({ items: [1], next_cursor: null });
     await expect(somePages(read, 2)).resolves.toEqual({ items: [1], next_cursor: null });
+  });
+});
+
+describe('a cursor whose row was deleted', () => {
+  const stale = () => new ApiError('the cursor is not valid for this list', 400, 'bad_cursor');
+
+  it('is recognised by its code only', () => {
+    expect(isStaleCursor(stale())).toBe(true);
+    expect(isStaleCursor(new ApiError('nope', 400, 'invalid'))).toBe(false);
+    expect(isStaleCursor(new Error('bad_cursor'))).toBe(false);
+  });
+
+  it('makes somePages read the list again from the start, once', async () => {
+    let calls = 0;
+    const page = await somePages(async (cursor) => {
+      calls++;
+      if (calls === 2) throw stale();
+      return cursor ? { items: [2], next_cursor: null } : { items: [1], next_cursor: 'second' };
+    }, 5);
+    expect(page.items).toEqual([1, 2]);
+    expect(calls).toBe(4);
+  });
+
+  it('is not retried forever', async () => {
+    await expect(
+      somePages(async (cursor) => {
+        if (cursor) throw stale();
+        return { items: [1], next_cursor: 'second' };
+      }, 5)
+    ).rejects.toThrow('the cursor is not valid');
   });
 });
