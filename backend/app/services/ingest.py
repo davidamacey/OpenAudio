@@ -176,12 +176,18 @@ def admit_download(
     filename: str,
     *,
     collection: Collection | None,
+    job_id: int | None = None,
 ) -> tuple[Recording, bool]:
     """The upload rule for a URL import's download, which the import job ingests itself: a new
     file or a failed copy is returned `ingesting` with True (ingest it now); a ready copy is
     returned with False (a duplicate). A copy still being ingested is refused (not_ready), as for
-    a /v1 upload. The caller commits."""
+    a /v1 upload, unless the import job `job_id` is ingesting it itself: an earlier delivery of
+    the job made the recording and a worker stopped on it (acks_late redelivers the task). That
+    one is resumed, True. The caller holds the job's lineage and commits."""
     rec, new = _claim_original(db, sha256, size, filename, Origin.url)
+    if not new and rec.status == RecordingStatus.ingesting and job_id is not None:
+        ingesting = jobs_repo.ingest_job_of(db, rec.id)
+        new = ingesting is not None and ingesting.id == job_id
     _require_ready(rec, new)
     _link(db, collection, rec)
     if new:

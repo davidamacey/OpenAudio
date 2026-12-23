@@ -119,6 +119,7 @@ def run_url_import(ctx: JobContext) -> None:
     except FetchError as exc:
         raise JobFailed(str(exc)) from exc
     name = Path(final_url.split("?", 1)[0].rstrip("/")).name or "download"
+    refused: str | None = None
     with ctx.session() as db:
         # Jobs before recordings, parents first: the lock order every path keeps.
         job = flow.lock_lineage(db, ctx.job_id)
@@ -129,17 +130,31 @@ def run_url_import(ctx: JobContext) -> None:
         )
         try:
             rec, new = ingest_service.admit_download(
-                db, ctx.store, target, sha, size, name, collection=collection
+                db,
+                ctx.store,
+                target,
+                sha,
+                size,
+                name,
+                collection=collection,
+                job_id=ctx.job_id,
             )
         except Conflict as exc:
-            raise JobFailed(exc.detail) from exc
-        if job is not None:
-            job.recording_id = rec.id
-        if not new:
-            ctx.summary = f"Already in the library as {rec.name!r}."
-            ctx.result = {"recording_id": str(rec.public_id), "duplicate": True}
-            return
-        rec_id, rec_public, original = rec.id, rec.public_id, rec.original_key
+            refused = exc.detail
+            # A recording an earlier delivery found is another job's to ingest now: this import's
+            # failure must not fail it, so the job lets go of it (committed below).
+            if job is not None:
+                job.recording_id = None
+        else:
+            if job is not None:
+                job.recording_id = rec.id
+            if not new:
+                ctx.summary = f"Already in the library as {rec.name!r}."
+                ctx.result = {"recording_id": str(rec.public_id), "duplicate": True}
+                return
+            rec_id, rec_public, original = rec.id, rec.public_id, rec.original_key
+    if refused is not None:
+        raise JobFailed(refused)
     assert original is not None
     # As for an upload, any error from here fails the job and with it the recording.
     duration = ingest_file(ctx, rec_id, ctx.store.local_path(original))
