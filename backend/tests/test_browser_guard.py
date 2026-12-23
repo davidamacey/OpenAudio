@@ -23,7 +23,7 @@ def make_settings(**overrides: object) -> Settings:
         "postgres_password": "p1",
         "redis_password": "r1",
         "public_base_url": "http://audio.example.org:5473",
-        "allowed_hosts": "superserver,superserver.lan",
+        "allowed_hosts": "my-server,my-server.lan",
     }
     values.update(overrides)
     return Settings.model_validate(values)
@@ -153,8 +153,8 @@ def test_curl_without_origin_passes(client: TestClient) -> None:
         "[fe80::1]:5473",
         "localhost:5473",
         "ui.localhost:5473",
-        "superserver",  # nginx forwards $host, which has no port
-        "superserver.lan:5473",
+        "my-server",  # nginx forwards $host, which has no port
+        "my-server.lan:5473",
         "audio.example.org",  # the host of PUBLIC_BASE_URL
         "backend:8080",  # the Vite dev server forwards Host: backend
     ],
@@ -164,12 +164,37 @@ def test_browser_on_an_allowed_host_passes(client: TestClient, host: str) -> Non
     assert resp.status_code == 200
 
 
-def test_host_name_not_in_allowed_hosts_is_400() -> None:
+@pytest.fixture
+def unlisted() -> Iterator[TestClient]:
+    """An install with nothing in ALLOWED_HOSTS: only the LAN rules decide."""
     settings = make_settings(allowed_hosts="")
     app = create_app(settings)
     app.dependency_overrides[get_settings] = lambda: settings
     with TestClient(app) as c:
-        resp = c.get("/v1/operations", headers=browser("same-origin", None, host="superserver"))
+        yield c
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "my-server",  # a bare machine name: no public site has one
+        "my-server.local:5473",  # mDNS, RFC 6762
+        "nas.lan:5473",
+        "media.home",
+        "box.home.arpa",  # RFC 8375
+        "box.internal",  # reserved for private use by ICANN (2024)
+    ],
+)
+def test_lan_names_pass_without_being_listed(unlisted: TestClient, host: str) -> None:
+    resp = unlisted.get("/v1/operations", headers=browser("same-origin", None, host=host))
+    assert resp.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "host", ["my-server.example.com", "box.tailnet-1234.ts.net:5473", "local.evil.example"]
+)
+def test_a_public_domain_name_not_in_allowed_hosts_is_400(unlisted: TestClient, host: str) -> None:
+    resp = unlisted.get("/v1/operations", headers=browser("same-origin", None, host=host))
     assert resp.status_code == 400
     assert "ALLOWED_HOSTS" in resp.json()["detail"]
 
@@ -178,7 +203,7 @@ def test_same_origin_browser_post_passes(client: TestClient) -> None:
     resp = client.post(
         "/v1/jobs",
         json={"operation": "clean"},
-        headers=browser("same-origin", "http://superserver:5473", host="superserver"),
+        headers=browser("same-origin", "http://my-server:5473", host="my-server"),
     )
     assert passed(resp)
 
@@ -197,7 +222,7 @@ def test_old_browser_same_host_origin_passes(client: TestClient) -> None:
     resp = client.post(
         "/v1/jobs",
         json={"operation": "clean"},
-        headers={"Origin": "http://superserver:5473", "Host": "superserver"},
+        headers={"Origin": "http://my-server:5473", "Host": "my-server"},
     )
     assert passed(resp)
 

@@ -49,7 +49,8 @@ Then open the app:
 
 There are no user accounts, and the web app and API listen on every network interface. Run OpenAudio on a
 network you trust, or set `API_BIND_ADDRESS=127.0.0.1` in `.env`. Setup generates `API_TOKEN`, which protects
-`/v1`. To open the web app by a host name other than this machine's, add it to `ALLOWED_HOSTS`.
+`/v1`. Any device on your network can open it by IP address or machine name; only a public domain name
+pointing at it has to be added to `ALLOWED_HOSTS`.
 
 ## Next
 

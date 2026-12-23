@@ -22,7 +22,7 @@ OpenAudio has no user accounts. It is meant for a trusted network. Do not expose
 | Keep the app on this machine only | `API_BIND_ADDRESS=127.0.0.1` |
 | Require a token on `/v1` | `API_TOKEN=` a long random value |
 | Limit which browser origins may call the API | `CORS_ALLOW_ORIGINS=` a comma-separated list; `*` is refused |
-| Open the app by another host name | `ALLOWED_HOSTS=` a comma-separated list of names |
+| Open the app by a public domain name | `ALLOWED_HOSTS=` a comma-separated list of names |
 
 ## Web pages in your browser
 
@@ -31,10 +31,11 @@ Another site open in your browser cannot use OpenAudio for you:
 - A request that changes something (POST, PUT, PATCH, DELETE) from another site's page is refused with 403,
   unless that site's origin is in `CORS_ALLOW_ORIGINS`. The browser's `Sec-Fetch-Site` header says where a
   request comes from; older browsers are judged by `Origin`.
-- A browser request must name a host this install answers to: `localhost`, an IP address, the host of
-  `PUBLIC_BASE_URL`, a name in `ALLOWED_HOSTS`, or a compose service name. Any other name gets 400, which stops
-  DNS rebinding (a page that re-points its own name at your machine). Setup writes this machine's names
-  (`hostname` and `hostname -f`) into `ALLOWED_HOSTS`; add any other name you use, for example a DNS alias.
+- A browser request must name a host no attacker's page can be served from: an IP address, a bare machine
+  name such as `my-server`, a name ending in `.local`, `.lan`, `.home`, `.home.arpa` or `.internal`, the host
+  of `PUBLIC_BASE_URL`, or a name in `ALLOWED_HOSTS`. Any other public domain name gets 400, which stops DNS
+  rebinding (a page that re-points its own name at your machine). So any device on your network can open it
+  without a list; add a public name you point at it (for example a Tailscale `ts.net` name) to `ALLOWED_HOSTS`.
 - `POST /v1/jobs` takes only JSON or a multipart form, so a page cannot send it as plain text.
 
 Programs that are not browsers, such as Open WebUI, scripts and `curl`, send no `Origin` header and are not

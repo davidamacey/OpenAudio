@@ -4,7 +4,11 @@ OpenAudio has no accounts and listens on the LAN, so two browser attacks matter:
 
 - DNS rebinding: a page on `rebind.evil.example` re-points its name at this machine and then talks to
   the API as same-origin, with `Host: rebind.evil.example`. A browser request (one that carries
-  `Sec-Fetch-Site` or `Origin`) must name a host this install answers to.
+  `Sec-Fetch-Site` or `Origin`) must name a host an attacker cannot own: an IP address, a bare machine
+  name, a name under a suffix that exists only on local networks (`.local`, RFC 6762; `.home.arpa`,
+  RFC 8375; `.internal`, reserved by ICANN in 2024; and the router defaults `.lan` and `.home`), or a
+  name this install answers to (ALLOWED_HOSTS, PUBLIC_BASE_URL). So the LAN works without a list, and
+  only a public domain name has to be listed.
 - Cross-site request forgery: a form or `fetch` from another site posts to the API (a multipart upload
   needs no CORS preflight). Unsafe methods from another origin are refused unless that origin is in
   CORS_ALLOW_ORIGINS.
@@ -40,6 +44,8 @@ from app.core.config import Settings
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # Compose service names that reach the API: nginx and the Vite dev server proxy to `backend`.
 SERVICE_NAMES = ("backend", "frontend")
+# Suffixes no public DNS name can have, so no attacker's page can be served under them.
+LAN_SUFFIXES = (".localhost", ".local", ".lan", ".home", ".home.arpa", ".internal")
 
 
 def host_name(value: str) -> str | None:
@@ -81,7 +87,10 @@ class BrowserGuard:
 
     def host_allowed(self, name: str) -> bool:
         return (
-            name == "localhost" or name.endswith(".localhost") or _is_ip(name) or name in self.hosts
+            _is_ip(name)
+            or "." not in name  # localhost, a machine name, a compose service
+            or name.endswith(LAN_SUFFIXES)
+            or name in self.hosts
         )
 
     def origin_trusted(self, origin: str, host: str) -> bool:

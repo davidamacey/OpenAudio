@@ -9,9 +9,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Running setup again on an existing `.env` generates `API_TOKEN` while it is empty, so the tool API (`/v1`)
   needs `Authorization: Bearer <API_TOKEN>`: put the token in the `api_key` Valve of the Open WebUI tool,
   or it answers `401`.
-- A browser that opens OpenAudio by a host name that is not `localhost`, an IP address, the host of
-  `PUBLIC_BASE_URL` or one in `ALLOWED_HOSTS` gets `400 host_not_allowed`. Setup fills `ALLOWED_HOSTS`
-  with this machine's names while it is empty; add any other name you use.
+- A browser that opens OpenAudio by a public domain name that is not the host of `PUBLIC_BASE_URL` or in
+  `ALLOWED_HOSTS` gets `400 host_not_allowed`. IP addresses, bare machine names and names ending in `.local`, `.lan`, `.home`, `.home.arpa` or `.internal` always work, so the LAN needs no list.
 - `IMAGE_TAG` is now the release's version (`0.2.0`), set by setup on every run, instead of `latest`.
 
 ### Security
@@ -35,7 +34,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `setup-openaudio.sh --dev`, `--build` and `--no-models`; `OPENAUDIO_DIR` for the one-line installer.
 - A second instance beside the first, named by `COMPOSE_PROJECT_NAME`.
 - README sections for installing, updating, backup and restore, uninstalling and running without a GPU.
-- `ALLOWED_HOSTS`: the host names a browser may use to open OpenAudio.
+- `ALLOWED_HOSTS`: public domain names a browser may use to open OpenAudio.
 
 ### Changed
 
