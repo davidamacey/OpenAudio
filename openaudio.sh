@@ -17,7 +17,7 @@ Usage: ./openaudio.sh COMMAND
 
   start [--build]      Start the stack and wait until it is healthy
   stop                 Stop the stack (data is kept)
-  restart [service]    Restart services
+  restart [service]    Restart services and wait until healthy
   status               Container list
   logs [service]       Follow the logs
   health               Health of every service; exit 1 if one is not healthy
@@ -179,6 +179,8 @@ main() {
         restart)
             require_env
             docker compose restart "$@"
+            # restart returns before the healthchecks pass; up --wait waits for them, as start does.
+            start
             ;;
         status)
             require_env

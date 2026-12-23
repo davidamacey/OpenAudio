@@ -56,6 +56,12 @@ export DOCKER_PS="postgres running healthy"
 run health
 check "health fails on a service that does not exist" 1 "$status"
 
+run restart
+check_contains "restart restarts the services" "compose restart" "$(cat "$DOCKER_LOG")"
+check_contains "and waits until they are healthy, as start does" "up -d --wait" "$(cat "$DOCKER_LOG")"
+NO_GPU=1 run restart
+check_contains "restart without a GPU keeps the GPU worker at 0" "--scale celery-gpu-worker=0" "$(cat "$DOCKER_LOG")"
+
 run no-such-command
 check "an unknown command fails" 1 "$status"
 
