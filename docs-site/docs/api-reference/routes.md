@@ -16,7 +16,8 @@ authentication, paging, errors and jobs.
 | --- | --- | --- |
 | GET | `/api/v1/recordings` | List Recordings |
 | POST | `/api/v1/recordings` | Upload Recording |
-| POST | `/api/v1/recordings/bulk-delete` | Delete Recordings |
+| POST | `/api/v1/recordings/bulk-delete` | Queue a delete of the recordings with their versions and files, one family at a time; poll the answer's `delete_id`. |
+| GET | `/api/v1/recordings/bulk-delete/{delete_id}` | Get Bulk Delete |
 | POST | `/api/v1/recordings/import-url` | Import Url |
 | GET | `/api/v1/recordings/{recording_id}` | Get Recording |
 | PATCH | `/api/v1/recordings/{recording_id}` | Update Recording |
