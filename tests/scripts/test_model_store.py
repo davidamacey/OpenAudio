@@ -131,19 +131,13 @@ def test_every_task_of_the_plan_has_a_required_model() -> None:
     }
 
 
-ON_DEMAND = {"clap2-small", "gemma-4-e2b-it"}
-
-
-def test_the_large_fallbacks_are_fetched_only_when_named() -> None:
-    assert {model.id for model in MODELS if model.on_demand} == ON_DEMAND
-    assert all(BY_ID[model_id].status == "fallback" for model_id in ON_DEMAND)
-
-
-@pytest.mark.parametrize(("only", "expected"), [([], ["silero-vad"]), (["dpdfnet"], ["dpdfnet"])])
-def test_an_on_demand_entry_is_skipped_unless_named(
+@pytest.mark.parametrize(
+    ("only", "expected"), [([], ["silero-vad", "dpdfnet"]), (["dpdfnet"], ["dpdfnet"])]
+)
+def test_only_limits_the_download_to_the_named_entries(
     only: list[str], expected: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    entries = [BY_ID["silero-vad"], dataclasses.replace(BY_ID["dpdfnet"], on_demand=True)]
+    entries = [BY_ID["silero-vad"], BY_ID["dpdfnet"]]
     fetched: list[str] = []
     monkeypatch.setattr(store_module, "load_manifest", lambda _: entries)
     monkeypatch.setattr(store_module, "download_model", lambda model, *_: fetched.append(model.id))
@@ -155,18 +149,27 @@ def test_an_on_demand_entry_is_skipped_unless_named(
     assert fetched == expected
 
 
-def test_verify_fails_when_a_ref_is_wrong(tmp_path: Path) -> None:
-    model = small(BY_ID["pe-a-frame-large"])
-    fill(model, tmp_path)
-    (tmp_path / model.folder / "refs/perception_models").write_text("0" * 40)
+def two_snapshots():
+    """A hub entry pinned at two commits, each under its own ref; no entry of the manifest has two."""
+    model = BY_ID["t5-base"]
+    snapshot = model.snapshots[0]
+    second = dataclasses.replace(snapshot, revision="0" * 39 + "1", ref="other")
+    return small(dataclasses.replace(model, snapshots=(snapshot, second)))
 
-    assert "refs/perception_models" in store_module.verify_model(model, tmp_path)[0]
+
+def test_verify_fails_when_a_ref_is_wrong(tmp_path: Path) -> None:
+    model = two_snapshots()
+    fill(model, tmp_path)
+    assert store_module.verify_model(model, tmp_path) == []
+    (tmp_path / model.folder / "refs/other").write_text("0" * 40)
+
+    assert "refs/other" in store_module.verify_model(model, tmp_path)[0]
 
 
 def url_entry(sha256: str):
     file = store_module.File(path="w.bin", size=7, sha256=sha256, url="https://host/w.bin")
     snapshot = store_module.Snapshot(revision="r1", ref="", files=(file,))
-    return dataclasses.replace(BY_ID["imagebind-huge"], target="plain", snapshots=(snapshot,))
+    return dataclasses.replace(BY_ID["silero-vad"], target="plain", snapshots=(snapshot,))
 
 
 def test_download_of_a_plain_file_checks_it_and_renames_it(tmp_path: Path) -> None:
@@ -189,7 +192,7 @@ def test_a_failed_download_leaves_no_file(body: bytes, status: int, tmp_path: Pa
 
 
 def test_download_of_a_hub_entry_pins_the_revision_and_writes_the_ref(tmp_path: Path) -> None:
-    model = small(BY_ID["sam-audio-judge"])
+    model = two_snapshots()
     calls: list[tuple[str, str, bool]] = []
 
     def fake_fetch(repo_id, filename, revision, cache_dir, force_download, token) -> None:
@@ -204,12 +207,12 @@ def test_download_of_a_hub_entry_pins_the_revision_and_writes_the_ref(tmp_path: 
         (snapshot.revision, False) for snapshot in model.snapshots
     }
     refs = tmp_path / model.folder / "refs"
-    assert (refs / "sam_audio").read_text() == model.snapshots[0].revision
-    assert (refs / "main").read_text() == model.snapshots[1].revision
+    assert (refs / "main").read_text() == model.snapshots[0].revision
+    assert (refs / "other").read_text() == model.snapshots[1].revision
 
 
 def test_download_replaces_only_the_damaged_file(tmp_path: Path) -> None:
-    model = small(BY_ID["wespeaker-resnet34-LM"])
+    model = small(BY_ID["t5-base"])
     fill(model, tmp_path)
     damaged = first_path(model, tmp_path)
     damaged.write_bytes(b"broken")
@@ -249,7 +252,7 @@ def test_cards_and_index_are_written_and_report_presence(tmp_path: Path) -> None
 
 
 def test_list_extra_names_unlisted_files_and_deletes_nothing(tmp_path: Path) -> None:
-    models = [small(BY_ID["ast-audioset"]), small(BY_ID["silero-vad"])]
+    models = [small(BY_ID["t5-base"]), small(BY_ID["silero-vad"])]
     for model in models:
         fill(model, tmp_path)
     repo = tmp_path / models[0].folder
@@ -282,8 +285,7 @@ def test_main_verify_exit_code_and_no_writes(
 
     assert store_module.main(args) == 1
 
-    wanted = len([model for model in MODELS if not model.on_demand])
-    assert f"0 of {wanted} entries are complete" in capsys.readouterr().out
+    assert f"0 of {len(MODELS)} entries are complete" in capsys.readouterr().out
     assert list(tmp_path.iterdir()) == []
 
 

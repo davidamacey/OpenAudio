@@ -65,36 +65,24 @@ write('../docs/api-reference/routes.md', [
 
 // What the code does with each entry: what it is for, and where the model catalog
 // (backend/app/ml/catalog.py) runs it. A manifest entry without a row here fails the build.
-const NOT_LOADED = 'Not loaded';
 const USE = {
   dpdfnet: ['Noise removal', 'CPU'],
   'silero-vad': ['Speech detection', 'CPU'],
   'ced-base': ['Sound events', 'GPU'],
   'ced-labels': ['Class names for CED', 'data file'],
-  'ast-audioset': ['Fallback sound tagger', NOT_LOADED],
   'pyannote-community-1': ['Who spoke when', 'GPU'],
-  'wespeaker-resnet34-LM': ['Speaker embeddings; the pyannote pipeline carries its own', NOT_LOADED],
   'emotion2vec-plus-large': ['Emotion', 'GPU'],
   'parakeet-tdt-0.6b-v3': ['Transcription, 25 European languages', 'GPU'],
   'whisper-large-v3-turbo': ['Transcription, other languages', 'GPU'],
   'sam-audio-small': ['Extract by description (default)', 'GPU'],
   'sam-audio-base': ['Extract by description (finer)', 'GPU'],
-  'sam-audio-judge': ['SAM Audio re-ranker', NOT_LOADED],
-  'pe-a-frame-large': ['SAM Audio span predictor', NOT_LOADED],
-  'laion-clap-checkpoints': ['SAM Audio re-ranker checkpoint', NOT_LOADED],
-  'imagebind-huge': ['SAM Audio re-ranker', NOT_LOADED],
   't5-base': ['Text encoder of SAM Audio', 'GPU'],
-  'roberta-base': ['Needed by the laion_clap package', 'support file'],
-  'bert-base-uncased': ['Tokenizer for the laion_clap package', 'support file'],
-  'bart-base': ['Tokenizer for the laion_clap package', 'support file'],
   'speechbrain-lid-voxlingua107': ['Language of each turn', 'GPU'],
   'clap2-large': ['Search by description', 'GPU; query text on CPU'],
-  'clap2-small': ['Smaller search model', NOT_LOADED],
   'audiobox-aesthetics': ['Quality scores', 'GPU'],
   'df-arena-1b': ['Synthetic voice hint', 'GPU'],
   'wav2vec2-xls-r-1b-config': ['Configuration for DF Arena', 'data file'],
   'voxtral-mini-3b': ['"Listen" questions and captions', 'GPU'],
-  'gemma-4-e2b-it': ['Fallback for Voxtral', NOT_LOADED],
 };
 
 const manifest = yaml.load(read('../../models/manifest.yaml'));
@@ -110,7 +98,7 @@ const card = (id) => `https://github.com/davidamacey/OpenAudio/blob/main/models/
 const rows = manifest.models.map((model) => {
   const use = USE[model.id];
   if (!use) throw new Error(`models/manifest.yaml entry ${model.id} has no row in gen-reference.mjs`);
-  const name = `[${model.id}](${card(model.id)})${model.on_demand ? ' (on demand)' : ''}`;
+  const name = `[${model.id}](${card(model.id)})`;
   return `| ${name} | ${model.task} | ${use[0]} | ${size(bytes(model))} | ${cell(model.licence)} | ${model.gated ? 'yes' : 'no'} | ${use[1]} |`;
 });
 
@@ -123,9 +111,7 @@ write('../docs/models/overview.md', [
   '',
   generatedFrom('models/manifest.yaml'),
   '',
-  `The default download is ${total(manifest.models.filter((m) => !m.on_demand))}. Entries marked "on demand" add`,
-  `${total(manifest.models.filter((m) => m.on_demand))} and are fetched only with \`--only\`. See`,
-  '[Download the models](../installation/download-models.md).',
+  `The default download is ${total(manifest.models)}. See [Download the models](../installation/download-models.md).`,
   '',
   'Each model keeps its own licence. Some are non-commercial. Read the card before you use the output',
   'commercially.',
@@ -133,8 +119,6 @@ write('../docs/models/overview.md', [
   '| Model (card) | Task | Used for | Size | Licence | Gated | Runs on |',
   '| --- | --- | --- | --- | --- | --- | --- |',
   ...rows,
-  '',
-  '"Not loaded" means the download includes the files, or offers them, but the current code does not load them.',
   '',
   '## Not in the store',
   '',
