@@ -10,9 +10,16 @@ from typing import Any
 from app.core.hashing import sha256_file
 
 
-@lru_cache
 def file_revision(path: Path) -> str:
     """sha256 prefix of a weights file: the revision recorded for plain-file models."""
+    stat = path.stat()
+    return _revision(path, stat.st_size, stat.st_mtime_ns)
+
+
+@lru_cache
+def _revision(path: Path, _size: int, _mtime_ns: int) -> str:
+    """Hashed once per version of the file: size and mtime are the cache key, so weights replaced
+    at the same path are hashed again."""
     return f"sha256:{sha256_file(path)[:16]}"
 
 
