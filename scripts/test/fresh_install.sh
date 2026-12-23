@@ -1,0 +1,147 @@
+#!/bin/bash
+# A fresh install as a new user makes it, from this checkout, beside any running instance: the one-line
+# installer (setup-openaudio.sh fed on stdin, files from file://), first start, health, the web page, an
+# upload, a clean, the README's backup and restore, and purge. Once with the GPU, once without (a failing
+# nvidia-smi first on PATH). It uses the images already on this machine (scripts/build-push.sh --no-push
+# builds them) and an existing model store, which it never writes to.
+#
+# usage: MODEL_STORE_DIR=/path/to/models [GPU_DEVICE_ID=N] [FRESH_MODES="gpu nogpu"] scripts/test/fresh_install.sh
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+: "${MODEL_STORE_DIR:?set MODEL_STORE_DIR to an existing model store; this test never downloads models}"
+[[ -d "$MODEL_STORE_DIR" ]] || {
+    echo "no model store at $MODEL_STORE_DIR" >&2
+    exit 2
+}
+ROOT="${FRESH_DIR:-$REPO/.claude/tmp/fresh}"
+MODES="${FRESH_MODES:-gpu nogpu}"
+WEB_PORT=6473 API_PORT=6474
+API="http://localhost:$API_PORT"
+
+current=""
+cleanup() {
+    if [[ -n "$current" && -f "$current/.env" ]]; then
+        (cd "$current" && ASSUME_YES=true ./openaudio.sh purge) || true
+    fi
+    [[ -z "$current" ]] || rm -rf "$current"
+}
+trap cleanup EXIT
+
+step() { printf '\n== %s\n' "$*"; }
+fail() {
+    echo "FAIL: $*" >&2
+    exit 1
+}
+json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
+
+wait_job() {
+    local id="$1" status
+    for _ in $(seq 1 600); do
+        status="$(curl -sf "$API/api/v1/jobs/$id" | json 'd["status"]')"
+        case "$status" in
+            succeeded) return 0 ;;
+            failed | cancelled | skipped) fail "job $id ended $status" ;;
+        esac
+        sleep 1
+    done
+    fail "job $id did not finish in 10 minutes"
+}
+
+sample_wav() {
+    python3 - "$1" << 'EOF'
+import math, random, struct, sys, wave
+random.seed(7)
+rate = 16000
+with wave.open(sys.argv[1], "wb") as w:
+    w.setnchannels(1)
+    w.setsampwidth(2)
+    w.setframerate(rate)
+    frames = (
+        0.3 * math.sin(2 * math.pi * 220 * i / rate) * (i > rate) + random.gauss(0, 0.05)
+        for i in range(3 * rate)
+    )
+    w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, x)) * 32767)) for x in frames))
+EOF
+}
+
+run_mode() {
+    local mode="$1" dir="$ROOT/$1" project="openaudio-fresh-$1" path="$PATH" gpu="${GPU_DEVICE_ID:-0}"
+    [[ ! -e "$dir" ]] || fail "$dir exists; remove it (and purge its instance) first"
+    if [[ "$mode" == nogpu ]]; then
+        mkdir -p "$ROOT/fakebin"
+        printf '#!/bin/sh\necho "NVIDIA-SMI has failed" >&2\nexit 9\n' > "$ROOT/fakebin/nvidia-smi"
+        chmod +x "$ROOT/fakebin/nvidia-smi"
+        path="$ROOT/fakebin:$PATH"
+    fi
+    current="$dir"
+
+    step "$mode: install with the one-line installer"
+    PATH="$path" OPENAUDIO_RAW_BASE="file://$REPO" OPENAUDIO_DIR="$dir" COMPOSE_PROJECT_NAME="$project" \
+        MODEL_STORE_DIR="$MODEL_STORE_DIR" GPU_DEVICE_ID="$gpu" \
+        FRONTEND_PORT=$WEB_PORT BACKEND_PORT=$API_PORT FLOWER_PORT=6475 POSTGRES_PORT=6476 REDIS_PORT=6477 \
+        PUBLIC_BASE_URL="http://localhost:$WEB_PORT" \
+        bash -s -- --yes --no-models < "$REPO/setup-openaudio.sh"
+    cd "$dir"
+    [[ -f .env && -x openaudio.sh ]] || fail "the installer left no .env or openaudio.sh"
+
+    step "$mode: first start and health"
+    PATH="$path" ./openaudio.sh start
+    PATH="$path" ./openaudio.sh health
+    [[ "$(curl -sf "$API/health/ready" | json 'd["status"]')" == ok ]] || fail "/health/ready is not ok"
+    [[ "$(curl -sf "http://localhost:$WEB_PORT/")" == *OpenAudio* ]] || fail "the web page does not load"
+    if [[ "$mode" == nogpu ]]; then
+        [[ -z "$(docker compose ps -q celery-gpu-worker)" ]] || fail "a GPU worker started without a GPU"
+    fi
+
+    step "$mode: upload and clean"
+    sample_wav "$dir/sample.wav"
+    local body rec job child
+    body="$(curl -sf -F "file=@$dir/sample.wav" -F analyze=false "$API/api/v1/recordings")"
+    rec="$(json 'd["recording"]["id"]' <<< "$body")"
+    wait_job "$(json 'd["job"]["id"]' <<< "$body")"
+    job="$(curl -sf -H 'Content-Type: application/json' -d '{"strength": 1.0}' \
+        "$API/api/v1/recordings/$rec/clean" | json 'd["id"]')"
+    wait_job "$job"
+    child="$(curl -sf "$API/api/v1/jobs/$job" | json 'd["outputs"][0]["recording_id"]')"
+    [[ "$(curl -sf "$API/api/v1/recordings/$child" | json 'd["derivation"]')" == cleaned ]] \
+        || fail "the cleaned recording is not marked cleaned"
+
+    step "$mode: backup, delete, restore (README commands)"
+    ./openaudio.sh db backup
+    docker compose run --rm --no-deps -T --entrypoint tar backend -C /data --exclude=./scratch -czf - . \
+        > backups/media.tar.gz
+    curl -sf -X DELETE "$API/api/v1/recordings/$rec" > /dev/null
+    [[ "$(curl -s -o /dev/null -w '%{http_code}' "$API/api/v1/recordings/$rec")" == 404 ]] \
+        || fail "the recording is still there after delete"
+    local dump
+    dump="$(ls -t backups/openaudio_*.dump | head -1)"
+    ASSUME_YES=true ./openaudio.sh db restore "$dump"
+    docker compose run --rm --no-deps -T --entrypoint tar backend -C /data -xzf - < backups/media.tar.gz
+    PATH="$path" ./openaudio.sh restart
+    PATH="$path" ./openaudio.sh health
+    curl -sf -o /dev/null "$API/api/v1/recordings/$rec/audio" || fail "restored recording has no audio"
+    curl -sf -o /dev/null "$API/api/v1/recordings/$child/audio" || fail "restored child has no audio"
+
+    step "$mode: purge"
+    ASSUME_YES=true ./openaudio.sh purge
+    [[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project")" ]] \
+        || fail "containers of $project remain after purge"
+    [[ -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$project")" ]] \
+        || fail "volumes of $project remain after purge"
+    cd "$REPO"
+    rm -rf "$dir"
+    current=""
+    echo "$mode: PASS"
+}
+
+mkdir -p "$ROOT"
+marker="$ROOT/.started"
+touch "$marker"
+for mode in $MODES; do
+    run_mode "$mode"
+done
+step "model store untouched"
+[[ -z "$(find "$MODEL_STORE_DIR" -newer "$marker" -print -quit)" ]] || fail "something wrote to $MODEL_STORE_DIR"
+rm -rf "$ROOT"
+echo "fresh install: PASS ($MODES)"

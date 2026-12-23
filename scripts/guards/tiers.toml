@@ -67,3 +67,10 @@ description = "Playwright flows and screenshots against the running stack."
 runs = "BASE_URL=<app url> npm run test:e2e (in frontend/)"
 needs = ["running stack", "GPU worker", "browser", "samples/"]
 paths = ["frontend/e2e/**"]
+
+[tier.release]
+description = "The release round: every tier above, the image gate and a fresh install, on one pinned commit."
+runs = "scripts/test/round.sh --expect-head <sha> (MODEL_STORE_DIR and GPU_DEVICE_ID set)"
+needs = ["docker", "trivy", "the model store", "a free GPU", "ports 6473-6477 free"]
+paths = ["scripts/test/**"]
+markers = []
