@@ -27,6 +27,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   libxml2 nor pull in another file. Formats now refused include MXF, DV, RealMedia, raw DTS, TrueHD,
   TTA, TAK, Musepack, SPHERE, DSF and tracker modules; convert them to WAV or FLAC first.
 - The backend image no longer ships curl; its healthchecks use Python.
+- The PostgreSQL image runs as the `postgres` user (999:999), never root, and no longer ships gosu. An
+  existing database volume already belongs to that user and needs no change.
 
 ### Added
 

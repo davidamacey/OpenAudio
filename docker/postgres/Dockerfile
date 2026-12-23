@@ -9,7 +9,9 @@
 # builds pgvector from source), so only the library and extension files are unpacked and copied.
 # vchord must be preloaded (`-c shared_preload_libraries=vchord,...`, set by docker-compose.yml); the
 # sample configuration is edited too, so a plain `docker run` preloads it.
-# No USER line: the entrypoint starts as root to own the data folder and then drops to postgres with gosu.
+# It runs as postgres (999:999), never root: the data folder and the named volume made from it already
+# belong to that user, and the entrypoint calls gosu only when started as root, so gosu is removed. The
+# database password comes from the environment, not from secret files a non-root user could not read.
 ARG BASE=pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
 
 FROM ${BASE} AS vchord
@@ -21,18 +23,6 @@ RUN mkdir /out \
     && test -f /out/usr/lib/postgresql/18/lib/vchord.so \
     && test -f /out/usr/share/postgresql/18/extension/vchord.control
 
-# The base ships a gosu built with an old Go toolchain that fails the CVE gate (CVE-2025-68121). Rebuild
-# the pinned release tag with a current Go, using the flags of gosu's own Dockerfile.
-FROM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS gosu
-ENV CGO_ENABLED=0 GOTOOLCHAIN=local
-WORKDIR /src
-SHELL ["/bin/ash", "-o", "pipefail", "-c"]
-ADD --checksum=sha256:207a2045e890d3ca3326027c5f585733085960b401a49dbc00e3bb628c054cf8 \
-    https://github.com/tianon/gosu/archive/refs/tags/1.20.tar.gz /tmp/gosu.tar.gz
-RUN tar -xzf /tmp/gosu.tar.gz --strip-components=1 \
-    && go build -trimpath -ldflags '-d -w' -buildvcs=false -o /out/gosu . \
-    && /out/gosu nobody true
-
 FROM ${BASE}
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Debian security fixes the pinned base predates. Packages from the PostgreSQL apt repository are held, so
@@ -43,8 +33,7 @@ RUN dpkg-query -W -f='${Package} ${Version}\n' | awk '$2 ~ /pgdg/ {print $1}' | 
     && apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get purge -y --auto-remove gnupg dirmngr gpg gpg-agent gpgsm gpgconf gnupg-l10n \
-    && rm -rf /var/lib/apt/lists/*
-COPY --from=gosu /out/gosu /usr/local/bin/gosu
+    && rm -rf /var/lib/apt/lists/* /usr/local/bin/gosu
 COPY --from=vchord /out/usr/lib/postgresql/18/lib/ /usr/lib/postgresql/18/lib/
 COPY --from=vchord /out/usr/share/postgresql/18/extension/ /usr/share/postgresql/18/extension/
 RUN sed -i "s/^#shared_preload_libraries = ''/shared_preload_libraries = 'vchord'/" \
@@ -53,3 +42,4 @@ RUN sed -i "s/^#shared_preload_libraries = ''/shared_preload_libraries = 'vchord
 LABEL org.opencontainers.image.title="openaudio-postgres" \
       org.opencontainers.image.description="PostgreSQL 18 with pgvector 0.8.7 and VectorChord 1.5.0" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
+USER 999:999
