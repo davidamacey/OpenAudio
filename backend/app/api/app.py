@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.api.routes import (
@@ -30,6 +31,7 @@ from app.core.version import app_version
 from app.schemas.common import ErrorBody
 
 API_PREFIX = "/api/v1"
+TOO_LARGE = "the upload is larger than MAX_UPLOAD_MB"
 ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
     code: {"model": ErrorBody} for code in (400, 404, 409, 413, 422, 503)
 }
@@ -55,6 +57,8 @@ def _install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+        if exc.status_code == 413:  # the body limit, raised while the body is received
+            return _error(413, TOO_LARGE, "too_large")
         return _error(exc.status_code, str(exc.detail), f"http_{exc.status_code}")
 
     @app.exception_handler(PoolTimeout)
@@ -63,22 +67,24 @@ def _install_error_handlers(app: FastAPI) -> None:
 
 
 class UploadLimit:
-    """Refuse a request body over MAX_UPLOAD_MB from its Content-Length, before anything reads it
-    (FastAPI parses forms before route dependencies run). The copy also counts bytes, for bodies
-    sent without a length."""
+    """Refuse a request body over MAX_UPLOAD_MB (FastAPI parses forms before route dependencies
+    run). A declared Content-Length over it is answered before anything is read; Starlette's
+    RequestBodyLimitMiddleware counts the bytes as they arrive, for bodies sent without a length.
+    https://starlette.dev/middleware/"""
 
     def __init__(self, app: ASGIApp, max_bytes: int) -> None:
-        self.app = app
         self.max_bytes = max_bytes + 1024 * 1024  # room for the multipart envelope
+        self.counted = RequestBodyLimitMiddleware(app, max_body_size=self.max_bytes)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             length = dict(scope["headers"]).get(b"content-length", b"")
             if length.isdigit() and int(length) > self.max_bytes:
-                response = _error(413, "the upload is larger than MAX_UPLOAD_MB", "too_large")
+                # Answered here: Starlette's own answer to this is plain text, not our error shape.
+                response = _error(413, TOO_LARGE, "too_large")
                 await response(scope, receive, send)
                 return
-        await self.app(scope, receive, send)
+        await self.counted(scope, receive, send)
 
 
 def create_app(
