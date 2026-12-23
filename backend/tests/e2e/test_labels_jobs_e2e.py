@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import io
 import os
+import time
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 
-from tests.e2e.conftest import BASE, Api, padded, sample
+from tests.e2e.conftest import BASE, TERMINAL, Api, padded, sample
 
 pytestmark = pytest.mark.e2e
 FORMATS = ["rttm", "audacity", "csv", "json", "srt", "vtt", "textgrid"]
@@ -111,6 +113,17 @@ def test_audio_speaker_and_collection_exports(api: Api) -> None:
     assert names == {f"{rec['id']}.flac", f"{rec['id']}.json", "collection.json"}
 
 
+def _wait_for_steps(api: Api, job_id: str, timeout_s: float = 300) -> list[dict[str, Any]]:
+    """The job's steps once all have ended, or as they are at the deadline. A cancelled parent ends
+    at once, while a running step is `cancelling` until it next checks, between chunks."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        steps: list[dict[str, Any]] = api.get(f"/api/v1/jobs/{job_id}")["steps"]
+        if all(s["status"] in TERMINAL for s in steps) or time.monotonic() >= deadline:
+            return steps
+        time.sleep(1.0)
+
+
 def test_cancel_retry_and_skipped_steps(api: Api) -> None:
     rec = api.upload(sample("diarization/two_speakers.wav"))
     job = api.post(
@@ -119,8 +132,8 @@ def test_cancel_retry_and_skipped_steps(api: Api) -> None:
     )
     cancelled = api.post(f"/api/v1/jobs/{job['id']}/cancel", expect=200)
     assert cancelled["status"] == "cancelled"
-    final = api.wait(job["id"])
-    assert all(s["status"] in ("cancelled", "skipped", "succeeded") for s in final["steps"])
+    steps = _wait_for_steps(api, job["id"])
+    assert steps and all(s["status"] in ("cancelled", "skipped", "succeeded") for s in steps), steps
     retried = api.post(f"/api/v1/jobs/{job['id']}/retry")
     assert retried["params"] == job["params"]
     assert api.wait(retried["id"])["status"] == "succeeded"
