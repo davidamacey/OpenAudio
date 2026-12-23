@@ -11,6 +11,7 @@
   import { isFinished } from '#lib/jobs.js';
   import { DERIVATION_LABEL, descendants, formatLine } from '#lib/recordings.js';
   import { labelClassStore } from '#lib/stores/labelClasses.svelte.js';
+  import { listenStore } from '#lib/stores/listen.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import { buildLanes } from '#lib/workbench/lanes.js';
   import { toMs, type Region } from '#lib/workbench/region.js';
@@ -96,6 +97,7 @@
   onMount(() => {
     void workbench.load();
     void labelClassStore.refresh();
+    void listenStore.refresh();
     return workbench.watch();
   });
 
@@ -116,20 +118,24 @@
     void workbench.start(() => analyze(id, steps));
   }
 
-  const analyzeItems = [
+  const analyzeItems = $derived([
     {
       id: 'all',
       label: 'Full analysis',
       hint: 'Every step below that is not optional',
       onselect: () => run(ALL_STEPS),
     },
-    ...STEPS.map((s) => ({
-      id: s.value,
-      label: s.label,
-      hint: s.optional ? `Optional. ${s.hint}` : s.hint,
-      onselect: () => run([s.value]),
-    })),
-  ];
+    ...STEPS.map((s) => {
+      const off = listenStore.stepOff(s.value);
+      return {
+        id: s.value,
+        label: s.label,
+        hint: off || (s.optional ? `Optional. ${s.hint}` : s.hint),
+        disabled: !!off,
+        onselect: () => run([s.value]),
+      };
+    }),
+  ]);
 
   /** Other audio that sounds like the picked range. */
   function findSimilar() {

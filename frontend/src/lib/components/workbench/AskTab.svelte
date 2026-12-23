@@ -46,6 +46,8 @@
   let problem = $state('');
 
   const info = $derived(engines?.find((e) => e.engine === engine));
+  /** Captions are heard by the listen engine; the reason it is off is shown below the question. */
+  const cannotDescribe = $derived(engines?.find((e) => e.engine === 'listen')?.ready === false);
   const ready = $derived(!!text.trim() && !!info?.ready && !sending);
   /** Seconds the question is about, and whether the engine takes that many. */
   const asked = $derived(
@@ -139,8 +141,9 @@
     <button
       type="button"
       class="btn w-full"
-      aria-disabled={describing}
-      onclick={() => !describing && workbench.start(() => analyze(workbench.id, ['caption']))}
+      aria-disabled={describing || cannotDescribe}
+      onclick={() =>
+        !describing && !cannotDescribe && workbench.start(() => analyze(workbench.id, ['caption']))}
     >
       <Icon name="message-square-text" />
       {describing ? 'Describing' : captions.length ? 'Describe again' : 'Describe the audio'}

@@ -34,14 +34,23 @@ def listen_key(settings: Settings) -> str | None:
     return next((k for k in catalog.LISTEN_KEYS if catalog.BY_KEY[k].present(settings)), None)
 
 
+def listen_off_reason(settings: Settings) -> str | None:
+    """Why nothing can hear audio now, or None."""
+    key = listen_key(settings)
+    if key is None:
+        return "no audio-language model in the store; run download-models"
+    return catalog.vram_shortfall(catalog.BY_KEY[key], catalog.read_gpu(settings))
+
+
 def engines(settings: Settings) -> list[AskEngineInfo]:
     listen = listen_key(settings)
+    listen_off = listen_off_reason(settings)
     read_ready = catalog.BY_KEY[catalog.TEXT_LLM_KEY].present(settings)
     return [
         AskEngineInfo(
             engine=AskEngine.listen,
-            ready=listen is not None,
-            reason=None if listen else "no audio-language model in the store; run download-models",
+            ready=listen_off is None,
+            reason=listen_off,
             model_key=listen,
             max_audio_s=settings.ask_max_audio_s,
         ),

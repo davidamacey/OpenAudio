@@ -19,6 +19,7 @@ from app.db.enums import TERMINAL_STATUSES, JobKind, JobStatus
 from app.db.session import session_scope
 from app.jobs import claims, flow
 from app.jobs.params import PARENT_KINDS
+from app.ml import catalog
 from app.workers.context import Handler, execute
 
 # kind -> "module:function" under app.workers.handlers
@@ -83,6 +84,11 @@ def embed_text(text: str) -> list[float]:
     from app.workers.handlers.search import embed_text as embed
 
     return embed(text)
+
+
+@worker_ready.connect
+def report_gpu_budget(**_: object) -> None:
+    catalog.publish_gpu()
 
 
 @worker_ready.connect
