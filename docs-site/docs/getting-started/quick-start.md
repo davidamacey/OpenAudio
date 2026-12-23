@@ -11,7 +11,7 @@ optional.
 ## One-line install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/main/setup-openaudio.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/v0.2.0/setup-openaudio.sh | bash
 cd ~/openaudio
 ./openaudio.sh start
 ```
@@ -48,7 +48,8 @@ Then open the app:
 | Interactive API documentation | `http://localhost:5474/docs` |
 
 There are no user accounts, and the web app and API listen on every network interface. Run OpenAudio on a
-network you trust, or set `API_BIND_ADDRESS=127.0.0.1` in `.env`. Set `API_TOKEN` to protect `/v1`.
+network you trust, or set `API_BIND_ADDRESS=127.0.0.1` in `.env`. Setup generates `API_TOKEN`, which protects
+`/v1`. To open the web app by a host name other than this machine's, add it to `ALLOWED_HOSTS`.
 
 ## Next
 

@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     cors_allow_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5473", "http://localhost:5173"]
     )
+    # Host names a browser may use besides localhost, IP literals, the compose names and the host of
+    # PUBLIC_BASE_URL (app/api/browser_guard.py). setup-openaudio.sh writes this machine's names.
+    allowed_hosts: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Prefixes the container names and the Open WebUI alias (<name>-api), which a browser may also use.
+    compose_project_name: str = "openaudio"
 
     postgres_host: str = "postgres"
     postgres_user: str = "openaudio"
@@ -99,6 +104,13 @@ class Settings(BaseSettings):
             if "*" in origins:
                 raise ValueError("CORS_ALLOW_ORIGINS must list origins; '*' is refused")
             return origins
+        return value
+
+    @field_validator("allowed_hosts", mode="before")
+    @classmethod
+    def _split_hosts(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [h.strip() for h in value.split(",") if h.strip()]
         return value
 
     @field_validator("postgres_password", "redis_password")

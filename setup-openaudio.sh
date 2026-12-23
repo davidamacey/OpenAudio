@@ -4,9 +4,12 @@
 # Options and environment variables: ./setup-openaudio.sh --help
 set -euo pipefail
 
+# The release these files belong to; tests/shell/test_setup.sh keeps it equal to VERSION. The one-line
+# installer fetches the files of this tag, and .env gets the images of the same release.
+OPENAUDIO_VERSION="0.2.0"
 # Empty when bash reads this script from stdin, as the one-line installer does.
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
-RAW_BASE="${OPENAUDIO_RAW_BASE:-https://raw.githubusercontent.com/davidamacey/OpenAudio/main}"
+RAW_BASE="${OPENAUDIO_RAW_BASE:-https://raw.githubusercontent.com/davidamacey/OpenAudio/v$OPENAUDIO_VERSION}"
 STANDALONE_FILES=(
     docker-compose.yml
     docker-compose.prod.yml
@@ -45,9 +48,11 @@ Any setting of .env.example that is set in the environment is written to .env, f
   MODEL_STORE_DIR=/srv/models GPU_DEVICE_ID=1 ./setup-openaudio.sh --yes
 
 The one-line installer also reads OPENAUDIO_DIR (the install folder, default $HOME/openaudio) and
-OPENAUDIO_RAW_BASE (where the files are fetched from).
+OPENAUDIO_RAW_BASE (where the files are fetched from; default the release tag of this installer).
+IMAGE_TAG in .env is set to the release of the compose files on every run, unless given in the environment.
 
-.env is created once. Running setup again keeps it and only fills passwords that are still placeholders.
+.env is created once. Running setup again keeps it and only fills the passwords that are still placeholders,
+and API_TOKEN and ALLOWED_HOSTS while they are empty.
 EOF
 }
 
@@ -152,6 +157,16 @@ apply_environment() {
     done < <(example_keys)
 }
 
+# The images of the release these compose files belong to, unless IMAGE_TAG is given in the environment.
+pin_images() {
+    local current
+    [[ -z "${IMAGE_TAG:-}" ]] || return 0
+    current="$(get_env_value IMAGE_TAG)"
+    [[ "$current" != "$OPENAUDIO_VERSION" ]] || return 0
+    set_env_value IMAGE_TAG "$OPENAUDIO_VERSION"
+    log_success "IMAGE_TAG=$OPENAUDIO_VERSION, the release of these compose files (was ${current:-unset})"
+}
+
 # A --dev or --build asked for on the command line; the Open WebUI overlay stays.
 apply_mode() {
     local files
@@ -180,6 +195,32 @@ fill_passwords() {
             fi
         fi
     done
+}
+
+# This machine's names, comma-separated: a browser that opens OpenAudio by one of them is let through.
+machine_hosts() {
+    {
+        hostname 2> /dev/null || true
+        hostname -f 2> /dev/null || true
+    } \
+        | awk 'NF && !seen[$0]++' | paste -sd, -
+}
+
+# The /v1 token and the host names browsers may use; each only while it is empty, so a choice is kept.
+fill_access() {
+    local hosts
+    if [[ -z "$(get_env_value API_TOKEN)" ]]; then
+        set_env_value API_TOKEN "$(generate_password)"
+        log_success "Generated API_TOKEN: the tool API (/v1) now needs \"Authorization: Bearer <API_TOKEN>\""
+        log_info "Open WebUI: put API_TOKEN from $PWD/.env in the api_key Valve of the OpenAudio tool."
+    fi
+    if [[ -z "$(get_env_value ALLOWED_HOSTS)" ]]; then
+        hosts="$(machine_hosts)"
+        if [[ -n "$hosts" ]]; then
+            set_env_value ALLOWED_HOSTS "$hosts"
+            log_success "ALLOWED_HOSTS=$hosts (browsers may also use localhost and IP addresses)"
+        fi
+    fi
 }
 
 report_unused() {
@@ -216,8 +257,10 @@ setup_env() {
         log_info "Keeping the existing .env"
     fi
     apply_environment
+    pin_images
     apply_mode
     fill_passwords
+    fill_access
     ask_settings
     report_unused
 }

@@ -52,6 +52,50 @@ check "a missing key is appended" "NEW=value" "$(tail -n 1 "$env_file")"
 check "the file is private" "600" "$(stat -c %a "$env_file")"
 printf 'Q="quoted value"\n' >> "$env_file"
 check "surrounding quotes are removed" "quoted value" "$(get_env_value Q "$env_file")"
+# Compose's .env rules: https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/
+compose_env="$tmp/compose.env"
+cat > "$compose_env" << 'ENV'
+SINGLE='oa2'
+SINGLE_HASH='a # b'
+SINGLE_ESCAPED='Let\'s go!'
+SINGLE_LITERAL='${OTHER} \t'
+DOUBLE="a # b" # a comment after the quote
+DOUBLE_ESCAPED="say \"hi\" \\ done"
+DOUBLE_TAB="a\tb"
+INLINE=value # a comment
+NOT_COMMENT=value# not a comment
+COLON: by colon
+  INDENTED=yes
+EMPTY_COMMENT= # only a comment
+HASH_START=#kept
+NAME=first
+NAME=last
+NAME_LONGER=other
+ENV
+printf 'SPACED = padded value   \n' >> "$compose_env"
+env_value() { get_env_value "$1" "$compose_env"; }
+check "single quotes are removed" "oa2" "$(env_value SINGLE)"
+check "a # inside single quotes is kept" "a # b" "$(env_value SINGLE_HASH)"
+check "an escaped single quote" "Let's go!" "$(env_value SINGLE_ESCAPED)"
+check "single quotes are literal" '${OTHER} \t' "$(env_value SINGLE_LITERAL)"
+check "a comment after double quotes is dropped" "a # b" "$(env_value DOUBLE)"
+check "escapes in double quotes" 'say "hi" \ done' "$(env_value DOUBLE_ESCAPED)"
+check "a tab in double quotes" $'a\tb' "$(env_value DOUBLE_TAB)"
+check "an inline comment on an unquoted value is dropped" "value" "$(env_value INLINE)"
+check "a # without a space before it is part of the value" "value# not a comment" "$(env_value NOT_COMMENT)"
+check "spaces around the value are dropped" "padded value" "$(env_value SPACED)"
+check "a colon separates too" "by colon" "$(env_value COLON)"
+check "an indented line is read" "yes" "$(env_value INDENTED)"
+check "a value that is only a comment is empty" "" "$(env_value EMPTY_COMMENT)"
+check "a # at the start of a value is kept" "#kept" "$(env_value HASH_START)"
+check "the last line wins" "last" "$(env_value NAME)"
+check "a missing key is empty" "" "$(env_value MISSING)"
+
+# A quoted instance name names the volumes that db reset and purge remove.
+printf "COMPOSE_PROJECT_NAME='oa2'\n" > "$tmp/project.env"
+check "a single-quoted project name" "oa2" \
+    "$(cd "$tmp" && cp project.env .env && unset COMPOSE_PROJECT_NAME && project_name)"
+
 status=0
 (set_env_value A $'two\nlines' "$env_file") 2> /dev/null || status=$?
 check "a value with a newline is refused" 1 "$status"

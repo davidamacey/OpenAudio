@@ -7,13 +7,13 @@ sidebar_position: 2
 ## One line
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/main/setup-openaudio.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/v0.2.0/setup-openaudio.sh | bash
 cd ~/openaudio
 ./openaudio.sh start
 ```
 
-The installer fetches the compose files and scripts into `~/openaudio`. Set `OPENAUDIO_DIR` to use another
-folder.
+The installer fetches the compose files and scripts of its release (here 0.2.0) into `~/openaudio`, and the
+images of the same release. Set `OPENAUDIO_DIR` to use another folder.
 
 ## From a clone
 
@@ -26,12 +26,15 @@ cd OpenAudio
 
 ## What setup does
 
-1. Copies `.env.example` to `.env` and generates the database and Redis passwords. Only you can read the file.
+1. Copies `.env.example` to `.env` and generates the database and Redis passwords and `API_TOKEN`. Only you can
+   read the file. It sets `IMAGE_TAG` to the release of the compose files and `ALLOWED_HOSTS` to this machine's
+   names.
 2. Asks for the model store folder and, optionally, a Hugging Face token.
 3. Pulls the images that are missing.
 4. Downloads the models. This is tens of gigabytes, and it asks first.
 
-Running setup again keeps your `.env`. It fills in passwords that are still placeholders and warns about
+Running setup again keeps your `.env`. It fills in passwords that are still placeholders, `API_TOKEN` and
+`ALLOWED_HOSTS` while they are empty, moves `IMAGE_TAG` to the release of the compose files, and warns about
 settings nothing reads.
 
 ## Options

@@ -70,13 +70,56 @@ generate_password() {
     fi
 }
 
-# get_env_value KEY [FILE]: the value of the last KEY= line, without surrounding quotes.
+# get_env_value KEY [FILE]: the value of the last KEY line, read the way Compose reads .env
+# (https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/#env-file-syntax):
+# `=` or `:`, spaces around the value dropped; single quotes literal with \' escaped; double quotes with
+# \n \r \t and \\ escapes; a comment after the closing quote, or after a space on an unquoted value, dropped.
+# Not done: ${VAR} interpolation and values over several lines.
 get_env_value() {
-    local key="$1" file="${2:-.env}" value=""
+    local key="$1" file="${2:-.env}"
     [[ -f "$file" ]] || return 0
-    value="$(KEY="$key" awk -F= '$1 == ENVIRON["KEY"] { v = substr($0, length($1) + 2) } END { print v }' "$file")"
-    value="${value#\"}"
-    printf '%s\n' "${value%\"}"
+    # The single quote comes in as `sq`: not every awk reads \x27.
+    KEY="$key" awk -v sq="'" '
+        function quoted(s, q,    out, i, c, n) {
+            out = ""
+            for (i = 2; i <= length(s); i++) {
+                c = substr(s, i, 1)
+                if (c == q) return out
+                if (c == "\\" && i < length(s)) {
+                    n = substr(s, i + 1, 1)
+                    if (q == sq) {
+                        if (n == q) { out = out q; i++; continue }
+                    } else if (n == "n") { out = out "\n"; i++; continue }
+                    else if (n == "r") { out = out "\r"; i++; continue }
+                    else if (n == "t") { out = out "\t"; i++; continue }
+                    else if (n != "$") { out = out n; i++; continue }
+                }
+                out = out c
+            }
+            return out
+        }
+        {
+            line = $0
+            sub(/^[ \t]+/, "", line)
+            k = ENVIRON["KEY"]
+            if (substr(line, 1, length(k)) != k) next
+            rest = substr(line, length(k) + 1)
+            if (rest !~ /^[ \t]*[=:]/) next
+            sub(/^[ \t]*[=:]/, "", rest)
+            first = rest
+            sub(/^[ \t]+/, "", first)
+            first = substr(first, 1, 1)
+            if (first == "\"" || first == sq) {
+                sub(/^[ \t]+/, "", rest)
+                value = quoted(rest, first)
+            } else {
+                if (match(rest, /[ \t]#/)) rest = substr(rest, 1, RSTART - 1)
+                gsub(/^[ \t]+|[ \t]+$/, "", rest)
+                value = rest
+            }
+        }
+        END { print value }
+    ' "$file"
 }
 
 # set_env_value KEY VALUE [FILE]: replace the KEY= line or append one. The value is written literally.

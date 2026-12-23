@@ -88,6 +88,8 @@ check "a GPU worker that exists and is down is a failure" 1 "$status"
 # The update follows the mode: published images are pulled, a checkout is built.
 run update
 check "update pulls published images" 1 "$(grep -c '^compose pull' "$DOCKER_LOG" || true)"
+check_contains "it names the release it pulls" "release latest" "$output"
+check_contains "and how to move to a newer one" "installer of the newer release" "$output"
 sed -i 's/^COMPOSE_FILE=.*/COMPOSE_FILE=docker-compose.yml/' "$project/.env"
 run update
 check "update of a build does not pull over it" 0 "$(grep -c '^compose pull' "$DOCKER_LOG" || true)"

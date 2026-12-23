@@ -21,6 +21,9 @@ x-env: &env
   REDIS_HOST: redis
   REDIS_PASSWORD: ${REDIS_PASSWORD:?run ./setup-openaudio.sh}
   API_TOKEN: ${API_TOKEN:-}
+  ALLOWED_HOSTS:
+  # The container names and the Open WebUI alias, which the browser guard also accepts as Host.
+  COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-openaudio}
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${FRONTEND_PORT:-5473}}
   CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:${FRONTEND_PORT:-5473},http://localhost:5173}
   MEDIA_DIR: /data/media
