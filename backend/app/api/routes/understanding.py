@@ -68,7 +68,7 @@ async def search_audio(
     limit: Annotated[int, Query(ge=1, le=MAX_SEARCH_LIMIT)] = 20,
 ) -> SearchResults:
     """Recordings and time ranges that sound like a description ("a dog barks near traffic")."""
-    vector = await run_in_threadpool(search.embed_query, settings, q.strip())
+    vector = await search.embed_query(settings, q.strip())
     return await run_in_threadpool(
         lambda: search.search(db, vector, collection=collection, limit=limit)
     )
