@@ -1,9 +1,11 @@
-"""Recordings: list, read, rename, delete with children and files, audio, peaks, integrity."""
+"""Recordings: list, read, rename, delete with children and files (many at once in a worker),
+audio, peaks, integrity."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Literal
+from dataclasses import dataclass
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from celery import states
@@ -21,15 +23,17 @@ from app.repositories import jobs as jobs_repo
 from app.repositories import recordings as repo
 from app.repositories.paging import decode_cursor, encode_cursor, split_page
 from app.schemas.common import Page
-from app.schemas.recordings import IntegrityCheck, IntegrityReport, RecordingUpdate
+from app.schemas.recordings import BulkDelete, IntegrityCheck, IntegrityReport, RecordingUpdate
 from app.schemas.recordings import Recording as RecordingOut
 from app.services import views
 from app.services.served import ServedFile
 from app.storage.base import Storage, recording_prefix
 
 ORIGINAL_MEDIA_TYPE = "application/octet-stream"
-# A check no worker has picked up after this long is dropped, and then reads as failed.
-VERIFY_EXPIRES_S = 3600
+# A check or delete no worker has picked up after this long is dropped, and then reads as failed.
+TASK_EXPIRES_S = 3600
+# The `kind` of a bulk delete's result, so another task's result is never shown as one.
+DELETE_RESULT_KIND = "recordings_deleted"
 QUEUE_ERRORS = (OperationalError, RedisError, OSError)
 # A delete starts again when new work starts on the recordings while it runs; this many times.
 DELETE_ATTEMPTS = 3
@@ -99,11 +103,68 @@ def delete_recording(db: Session, store: Storage, recording_id: UUID) -> None:
     _delete_families(db, store, [get_row(db, recording_id).public_id])
 
 
-def delete_recordings(db: Session, store: Storage, recording_ids: list[UUID]) -> int:
-    """`delete_recording` for a list, in one transaction. Unknown ids are passed over; returns how
-    many of the named recordings were deleted."""
-    family = _delete_families(db, store, recording_ids)
-    return len({r.public_id for r in family} & set(recording_ids))
+@dataclass(frozen=True)
+class BulkDeleted:
+    """How many of the named recordings were deleted, and how many families were left because
+    new work kept starting on them."""
+
+    deleted: int
+    busy: int
+
+
+def delete_recordings(db: Session, store: Storage, recording_ids: list[UUID]) -> BulkDeleted:
+    """`delete_recording` for a list, one family per transaction, each family's files removed
+    after its own commit: run by the worker task (`workers.deletes`), not in a request. Unknown ids
+    are passed over, and a version named beside its original goes with the original."""
+    named = list(dict.fromkeys(recording_ids))
+    gone: set[UUID] = set()
+    busy = 0
+    for public_id in named:
+        if public_id in gone:
+            continue
+        try:
+            family = _delete_families(db, store, [public_id])
+        except Conflict:
+            db.rollback()
+            busy += 1
+            continue
+        gone |= {r.public_id for r in family}
+    return BulkDeleted(deleted=len(gone & set(named)), busy=busy)
+
+
+def start_bulk_delete(recording_ids: list[UUID]) -> BulkDelete:
+    """Queue `delete_recordings` for a worker; the page polls `bulk_delete_status`."""
+    from app.core.celery import DELETE_TASK
+
+    delete_id = uuid4()
+    _queue(
+        DELETE_TASK,
+        {"recording_ids": [str(i) for i in recording_ids]},
+        delete_id,
+        "the delete could not be queued; retry shortly",
+    )
+    return BulkDelete(delete_id=delete_id, status="pending")
+
+
+def bulk_delete_status(delete_id: UUID) -> BulkDelete:
+    """Where a queued bulk delete stands. An id the result store does not know reads as pending."""
+    state, value = _task_result(delete_id, "the delete's result cannot be read; retry shortly")
+    run = BulkDelete(delete_id=delete_id, status="pending")
+    if state == states.SUCCESS:
+        # The result store is shared: show only the result of a bulk delete.
+        if not isinstance(value, dict) or value.get("kind") != DELETE_RESULT_KIND:
+            raise NotFound("delete not found")
+        run.status, run.count = "done", int(value["deleted"])
+        if value.get("busy"):
+            run.error = (
+                f"{value['busy']} could not be deleted while new work kept starting on them; "
+                "try again"
+            )
+    elif state == states.REVOKED:
+        run.status, run.error = "failed", "no worker picked the delete up; check the workers"
+    elif state == states.FAILURE:
+        run.status, run.error = "failed", "the delete failed; see the worker log"
+    return run
 
 
 def _delete_families(db: Session, store: Storage, public_ids: Sequence[UUID]) -> list[Recording]:
@@ -190,37 +251,25 @@ def verify_original(db: Session, store: Storage, recording_id: UUID) -> Integrit
 
 def start_verify(db: Session, recording_id: UUID) -> IntegrityCheck:
     """Queue verify_original for a worker."""
-    from app.core.celery import VERIFY_TASK, celery_app
+    from app.core.celery import VERIFY_TASK
 
     public_id = get_row(db, recording_id).public_id
     db.commit()  # no transaction while the broker is called
     check_id = uuid4()
-    try:
-        celery_app.send_task(
-            VERIFY_TASK,
-            kwargs={"recording_id": str(public_id)},
-            task_id=str(check_id),
-            queue="cpu",
-            expires=VERIFY_EXPIRES_S,
-            ignore_result=False,
-        )
-    except QUEUE_ERRORS as exc:
-        raise Unavailable("the check could not be queued; retry shortly") from exc
+    _queue(
+        VERIFY_TASK,
+        {"recording_id": str(public_id)},
+        check_id,
+        "the check could not be queued; retry shortly",
+    )
     return IntegrityCheck(check_id=check_id, recording_id=public_id, status="pending")
 
 
 def verify_status(db: Session, recording_id: UUID, check_id: UUID) -> IntegrityCheck:
     """Where a queued check stands. An id the result store does not know reads as pending."""
-    from app.core.celery import celery_app
-
     public_id = get_row(db, recording_id).public_id
     db.commit()  # no transaction while the result store is called
-    try:
-        result = celery_app.AsyncResult(str(check_id))
-        state = result.state
-        value = result.result if state == states.SUCCESS else None
-    except QUEUE_ERRORS as exc:
-        raise Unavailable("the check's result cannot be read; retry shortly") from exc
+    state, value = _task_result(check_id, "the check's result cannot be read; retry shortly")
     check = IntegrityCheck(check_id=check_id, recording_id=public_id, status="pending")
     if state == states.SUCCESS:
         # The result store is shared: show only a report of this recording.
@@ -232,3 +281,32 @@ def verify_status(db: Session, recording_id: UUID, check_id: UUID) -> IntegrityC
     elif state == states.FAILURE:
         check.status, check.error = "failed", "the check failed; see the worker log"
     return check
+
+
+def _queue(task: str, kwargs: dict[str, Any], task_id: UUID, unavailable: str) -> None:
+    """Send a task whose result the API polls; dropped if no worker takes it within the hour."""
+    from app.core.celery import celery_app
+
+    try:
+        celery_app.send_task(
+            task,
+            kwargs=kwargs,
+            task_id=str(task_id),
+            queue="cpu",
+            expires=TASK_EXPIRES_S,
+            ignore_result=False,
+        )
+    except QUEUE_ERRORS as exc:
+        raise Unavailable(unavailable) from exc
+
+
+def _task_result(task_id: UUID, unavailable: str) -> tuple[str, Any]:
+    """A polled task's state, and its value once it succeeded."""
+    from app.core.celery import celery_app
+
+    try:
+        result = celery_app.AsyncResult(str(task_id))
+        state = result.state
+        return state, (result.result if state == states.SUCCESS else None)
+    except QUEUE_ERRORS as exc:
+        raise Unavailable(unavailable) from exc

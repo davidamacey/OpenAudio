@@ -781,6 +781,53 @@
         "title": "Body_upload_recording_api_v1_recordings_post",
         "type": "object"
       },
+      "BulkDelete": {
+        "description": "A queued delete of many recordings, one family (a recording and its versions) at a time.\nPoll it while `status` is `pending`. When it is `done`, `count` says how many of the named\nrecordings were deleted, and `error` names any left because new work kept starting on them;\nwhen it `failed`, `error` says why. A result is kept for five minutes.",
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "delete_id": {
+            "format": "uuid",
+            "title": "Delete Id",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "done",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "delete_id",
+          "status"
+        ],
+        "title": "BulkDelete",
+        "type": "object"
+      },
       "BulkRequest": {
         "additionalProperties": false,
         "description": "Exactly one of `set`, `delete` or `accept` (accept marks model rows as reviewed).",
@@ -8636,6 +8683,7 @@
     },
     "/api/v1/recordings/bulk-delete": {
       "post": {
+        "description": "Queue a delete of the recordings with their versions and files, one family at a time;\npoll the answer's `delete_id`.",
         "operationId": "delete_recordings_api_v1_recordings_bulk_delete_post",
         "requestBody": {
           "content": {
@@ -8648,11 +8696,11 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Count"
+                  "$ref": "#/components/schemas/BulkDelete"
                 }
               }
             },
@@ -8720,6 +8768,99 @@
           }
         },
         "summary": "Delete Recordings",
+        "tags": [
+          "recordings"
+        ]
+      }
+    },
+    "/api/v1/recordings/bulk-delete/{delete_id}": {
+      "get": {
+        "operationId": "get_bulk_delete_api_v1_recordings_bulk_delete__delete_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "delete_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Delete Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDelete"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Bulk Delete",
         "tags": [
           "recordings"
         ]

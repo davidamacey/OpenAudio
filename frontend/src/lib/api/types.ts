@@ -160,6 +160,13 @@ export type BodyUploadRecordingApiV1RecordingsPost = {
   file: Blob | File;
 };
 
+export type BulkDelete = {
+  count?: number | null;
+  delete_id: string;
+  error?: string | null;
+  status: 'pending' | 'done' | 'failed';
+};
+
 export type BulkRequest = {
   accept?: boolean;
   delete?: boolean;

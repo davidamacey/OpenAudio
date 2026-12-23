@@ -1,2 +1,4 @@
 # Parity ledger: one row per deleted or renamed test. <test id><TAB><replacement id or reason>
 frontend/e2e/review.spec.ts::review uncertain labels with the keyboard and search them	Split in two so only its own labels are touched: 'accept an uncertain label from the review queue' and 'search labels, then fix and delete them with the keyboard'
+backend/tests/test_bulk_delete.py::test_recordings_go_in_one_transaction_and_files_after_it	backend/tests/test_bulk_delete.py::test_each_family_goes_in_its_own_transaction_and_files_after_it (review item 5: a bulk delete runs family by family, one transaction each)
+frontend/src/lib/api/bulkDelete.test.ts::splits a selection over the server bound	frontend/src/lib/api/bulkDelete.test.ts::splits a selection over the server bound and adds up the counts (review item 5: each run is now a queued delete that is polled)

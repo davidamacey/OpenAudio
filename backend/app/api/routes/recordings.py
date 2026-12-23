@@ -10,8 +10,9 @@ from fastapi.responses import FileResponse
 
 from app.api.deps import Config, Db, Store
 from app.db.enums import Derivation, RecordingStatus, RequestedVia
-from app.schemas.common import Count, DeleteIds, Limit, Page
+from app.schemas.common import DeleteIds, Limit, Page
 from app.schemas.recordings import (
+    BulkDelete,
     IngestAccepted,
     IntegrityCheck,
     Peaks,
@@ -53,9 +54,16 @@ def import_url(db: Db, settings: Config, body: UrlImport) -> IngestAccepted:
     return ingest.accept_url(db, settings, body, via=RequestedVia.ui)
 
 
-@router.post("/bulk-delete")
-def delete_recordings(db: Db, store: Store, body: DeleteIds) -> Count:
-    return Count(count=recordings.delete_recordings(db, store, body.ids))
+@router.post("/bulk-delete", status_code=status.HTTP_202_ACCEPTED)
+def delete_recordings(body: DeleteIds) -> BulkDelete:
+    """Queue a delete of the recordings with their versions and files, one family at a time;
+    poll the answer's `delete_id`."""
+    return recordings.start_bulk_delete(body.ids)
+
+
+@router.get("/bulk-delete/{delete_id}")
+def get_bulk_delete(delete_id: UUID) -> BulkDelete:
+    return recordings.bulk_delete_status(delete_id)
 
 
 @router.get("")

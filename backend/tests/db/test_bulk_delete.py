@@ -36,7 +36,8 @@ def test_recordings_their_versions_and_files_go(db: Session, tmp_path: Path) -> 
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"x")
     # The child is named twice over (itself and through its parent); an unknown id is passed over.
-    assert recordings.delete_recordings(db, store, [ids[0], ids[1], ids[2], uuid.uuid4()]) == 3
+    done = recordings.delete_recordings(db, store, [ids[0], ids[1], ids[2], uuid.uuid4()])
+    assert (done.deleted, done.busy) == (3, 0)
     left = recordings.list_recordings(
         db, collection=None, status=None, derivation=None, q=None, cursor=None, limit=50
     )
@@ -75,7 +76,7 @@ def test_deleting_the_active_recordings_of_a_batch_starts_its_next_wave(
     assert [k.celery_id is not None for k in kids] == [True, True, False, False, False]
     active = [k.recording_id for k in kids[:2]]
     named = [r.public_id for r in recordings_repo.by_ids(db, [i for i in active if i])]
-    assert recordings.delete_recordings(db, LocalStorage(tmp_path), named) == 2
+    assert recordings.delete_recordings(db, LocalStorage(tmp_path), named).deleted == 2
     left = jobs_repo.children(db, batch.id)
     assert len(left) == 3 and all(k.celery_id is not None for k in left[:2])
     db.refresh(batch)
@@ -88,6 +89,6 @@ def test_deleting_every_recording_of_a_batch_finishes_it(
     monkeypatch.setattr(flow, "get_settings", lambda: SimpleNamespace(batch_wave_size=2))
     batch, kids = _clean_batch(db, 3)
     named = [r.public_id for r in recordings_repo.by_ids(db, [k.recording_id or 0 for k in kids])]
-    assert recordings.delete_recordings(db, LocalStorage(tmp_path), named) == 3
+    assert recordings.delete_recordings(db, LocalStorage(tmp_path), named).deleted == 3
     db.refresh(batch)
     assert batch.status == JobStatus.failed and "the recording was deleted" in (batch.error or "")
