@@ -81,6 +81,8 @@ def test_card_of_every_entry_states_what_the_manifest_says(model_id: str) -> Non
     assert card.startswith(f"# {model_id}\n")
     assert model.licence in card
     assert model.homepage in card
+    assert f"| Used for | {model.purpose} |" in card
+    assert f"| Runs on | {model.runs_on} |" in card
     assert f"`{model.folder}`" in card
     for snapshot in model.snapshots:
         assert snapshot.revision in card
@@ -247,6 +249,8 @@ def test_cards_and_index_are_written_and_report_presence(tmp_path: Path) -> None
     rows = {line.split("]")[0].lstrip("| ["): line for line in index.splitlines() if "](" in line}
     assert rows["silero-vad"].endswith("| yes |")
     assert rows["dpdfnet"].endswith("| no |")
+    assert f"| {BY_ID['dpdfnet'].purpose} |" in rows["dpdfnet"]
+    assert f"| {BY_ID['dpdfnet'].runs_on} |" in rows["dpdfnet"]
     assert (tmp_path / "cards/dpdfnet.md").read_text().startswith("# dpdfnet\n")
     assert "_legacy" not in index
 
@@ -297,15 +301,47 @@ def test_main_rejects_an_unknown_entry(tmp_path: Path, capsys: pytest.CaptureFix
     assert "not in the manifest: nope" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("path", ["../x", "/etc/x"])
-def test_a_manifest_path_cannot_leave_the_store(path: str, tmp_path: Path) -> None:
+def one_entry(tmp_path: Path, fields: str, path: str = "x") -> Path:
+    """A manifest of one folder entry with the given ``purpose`` and ``runs_on`` fields."""
     manifest = tmp_path / "manifest.yaml"
     manifest.write_text(
         "models:\n"
         "- {id: a, task: vad, status: required, licence: MIT, gated: false, layout: folder,\n"
-        "   target: t, homepage: h, snapshots: [{revision: r, files:\n"
+        f"   target: t, homepage: h, {fields} snapshots: [{{revision: r, files:\n"
         f"   [{{path: '{path}', size: 1, sha256: aa, url: 'https://x/y'}}]}}]}}\n"
     )
+    return manifest
+
+
+DESCRIBED = "purpose: Speech detection, runs_on: CPU,"
+
+
+@pytest.mark.parametrize("path", ["../x", "/etc/x"])
+def test_a_manifest_path_cannot_leave_the_store(path: str, tmp_path: Path) -> None:
+    manifest = one_entry(tmp_path, DESCRIBED, path)
 
     with pytest.raises(store_module.StoreError, match="unsafe path"):
         store_module.load_manifest(manifest)
+
+
+def test_a_described_entry_loads(tmp_path: Path) -> None:
+    [model] = store_module.load_manifest(one_entry(tmp_path, DESCRIBED))
+
+    assert (model.purpose, model.runs_on) == ("Speech detection", "CPU")
+
+
+@pytest.mark.parametrize(
+    ("fields", "wrong"),
+    [
+        ("runs_on: CPU,", "purpose"),
+        ("purpose: '', runs_on: CPU,", "purpose"),
+        ("purpose: Speech detection,", "runs_on"),
+        ("purpose: Speech detection, runs_on: '',", "runs_on"),
+        ("purpose: Speech detection, runs_on: TPU,", "runs_on"),
+    ],
+)
+def test_an_entry_must_say_what_it_is_for_and_where_it_runs(
+    fields: str, wrong: str, tmp_path: Path
+) -> None:
+    with pytest.raises(store_module.StoreError, match=wrong):
+        store_module.load_manifest(one_entry(tmp_path, fields))

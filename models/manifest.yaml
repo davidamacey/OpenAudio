@@ -2,12 +2,15 @@
 # commit, every file with its size and a checksum: sha256, or git_sha1 (git's blob id) for the small files
 # Hugging Face does not keep in LFS. layout `hub` is a Hugging Face cache under hub/ (ref: the name the
 # loading library asks for), `folder` is a plain folder `target`. status: required, fallback (used when the
-# required one cannot be) or support (loaded by another model). Only models the code loads are listed.
-# Notes for each entry: cards/<id>.md.
+# required one cannot be) or support (loaded by another model). purpose: what OpenAudio uses the entry for,
+# one line; runs_on: CPU, GPU or data file. Only models the code loads are listed. Notes for each entry:
+# cards/<id>.md.
 version: 1
 models:
   - id: dpdfnet
     task: enhance
+    purpose: Noise removal
+    runs_on: CPU
     status: required
     licence: Apache-2.0
     gated: false
@@ -29,6 +32,8 @@ models:
             url: https://huggingface.co/Ceva-IP/DPDFNet/resolve/dd6818d00f50c836fed43a6243ebe49116de5964/onnx/dpdfnet8_48khz_hr.onnx
   - id: silero-vad
     task: vad
+    purpose: Speech detection
+    runs_on: CPU
     status: required
     licence: MIT
     gated: false
@@ -44,6 +49,8 @@ models:
             url: https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/src/silero_vad/data/silero_vad.onnx
   - id: ced-base
     task: events
+    purpose: Sound events
+    runs_on: GPU
     status: required
     licence: Apache-2.0
     gated: false
@@ -74,6 +81,8 @@ models:
             sha256: 314935693ed1dcef07576ca0c41277c51c642f3847bc5eb03918c5277eb79af9
   - id: ced-labels
     task: events
+    purpose: Class names for CED
+    runs_on: data file
     status: required
     licence: MIT
     gated: false
@@ -89,6 +98,8 @@ models:
             git_sha1: 3a2767e81114adecde59992cf6607f31c1862f4c
   - id: pyannote-community-1
     task: diarization
+    purpose: Who spoke when
+    runs_on: GPU
     status: required
     licence: CC-BY-4.0
     gated: true
@@ -116,6 +127,8 @@ models:
             sha256: 7ad24338d844fb95985486eb1a464e32d229f6d7a03c9abe60f978bacf3f816e
   - id: emotion2vec-plus-large
     task: emotion
+    purpose: Emotion
+    runs_on: GPU
     status: required
     licence: FunASR model licence (Apache-2.0 in the ModelScope card)
     gated: false
@@ -143,6 +156,8 @@ models:
             url: https://huggingface.co/emotion2vec/emotion2vec_plus_large/resolve/6c303ba987b86b93193de93e34bb2b077a6bedc4/tokens.txt
   - id: parakeet-tdt-0.6b-v3
     task: transcription
+    purpose: Transcription, 25 European languages
+    runs_on: GPU
     status: required
     licence: CC-BY-4.0
     gated: false
@@ -158,6 +173,8 @@ models:
             sha256: 3cbdc85877e668ca7b82d0d56770eb1fac76691f55d6b97545e8d61ca588d10d
   - id: whisper-large-v3-turbo
     task: transcription
+    purpose: Transcription, other languages
+    runs_on: GPU
     status: fallback
     licence: MIT
     gated: false
@@ -203,6 +220,8 @@ models:
             git_sha1: 0f3456460629e21d559c6daa23ab6ce3644e8271
   - id: sam-audio-small
     task: separation
+    purpose: Extract by description (default)
+    runs_on: GPU
     status: required
     licence: SAM License
     gated: true
@@ -224,6 +243,8 @@ models:
             git_sha1: 98468f2f3fd1ded5a9c44c74a3cd61f3bf79f48b
   - id: sam-audio-base
     task: separation
+    purpose: Extract by description (finer)
+    runs_on: GPU
     status: required
     licence: SAM License
     gated: true
@@ -245,6 +266,8 @@ models:
             git_sha1: a876d21af42e1960f0d7cc738c95d0fb979270cb
   - id: t5-base
     task: separation
+    purpose: Text encoder of SAM Audio
+    runs_on: GPU
     status: support
     licence: Apache-2.0
     gated: false
@@ -269,6 +292,8 @@ models:
             git_sha1: 41911369be79611d82d152725113e66206bd7b79
   - id: speechbrain-lid-voxlingua107
     task: language
+    purpose: Language of each turn
+    runs_on: GPU
     status: required
     licence: Apache-2.0
     gated: false
@@ -296,6 +321,8 @@ models:
             sha256: ab750d5c06d713477045fa798fab5d33e959dbc0dfe4de510a9a47844c79a19a
   - id: clap2-large
     task: audio_embedding
+    purpose: Search by description (query text runs on the CPU)
+    runs_on: GPU
     status: required
     licence: Apache-2.0
     gated: false
@@ -320,6 +347,8 @@ models:
             git_sha1: 3480e077d2fc94c521e1cadb2e66cde18138b3ef
   - id: audiobox-aesthetics
     task: quality
+    purpose: Quality scores
+    runs_on: GPU
     status: required
     licence: CC-BY-4.0
     gated: false
@@ -338,6 +367,8 @@ models:
             sha256: a5a3c2412649cc2384ec525ffd5180ce6c4778f43bed6108e0a1303de04d014e
   - id: df-arena-1b
     task: antispoof
+    purpose: Synthetic voice hint
+    runs_on: GPU
     status: required
     licence: Non-commercial (LICENSE.txt in the repository)
     gated: false
@@ -380,6 +411,8 @@ models:
             sha256: 780bc14fd4c15e65d58efdef728427cf03cd29cd60be528e97badf8c89087988
   - id: wav2vec2-xls-r-1b-config
     task: antispoof
+    purpose: Configuration for DF Arena
+    runs_on: data file
     status: support
     licence: Apache-2.0
     gated: false
@@ -395,6 +428,8 @@ models:
             git_sha1: 45370717b93e0c881b735d13debbbadb937d1eaa
   - id: voxtral-mini-3b
     task: captioning
+    purpose: '"Listen" questions and captions'
+    runs_on: GPU
     status: required
     licence: Apache-2.0
     gated: false

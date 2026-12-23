@@ -43,6 +43,7 @@ TASKS = (
     "antispoof",
 )
 STATUSES = ("required", "fallback", "support")
+RUNS_ON = ("CPU", "GPU", "data file")
 HubFetch = Callable[..., object]
 
 
@@ -79,6 +80,9 @@ class Model:
     target: str
     homepage: str
     snapshots: tuple[Snapshot, ...]
+    # Both are required; the empty default makes a missing one a StoreError in _validate.
+    purpose: str = ""  # what OpenAudio uses it for, one line
+    runs_on: str = ""  # one of RUNS_ON
 
     @property
     def size(self) -> int:
@@ -132,6 +136,10 @@ def load_manifest(path: Path) -> list[Model]:
 def _validate(model: Model) -> None:
     if model.task not in TASKS or model.status not in STATUSES:
         raise StoreError(f"{model.id}: unknown task or status")
+    if not model.purpose:
+        raise StoreError(f"{model.id}: no purpose")
+    if model.runs_on not in RUNS_ON:
+        raise StoreError(f"{model.id}: runs_on must be one of {', '.join(RUNS_ON)}")
     if model.layout == "hub" and not (model.repo and all(s.ref for s in model.snapshots)):
         raise StoreError(f"{model.id}: a hub entry needs a repo and a ref per snapshot")
     if model.layout == "folder" and not model.target:
@@ -284,6 +292,8 @@ def render_card(model: Model, notes: str) -> str:
         f"# {model.id}\n\n"
         "| | |\n|---|---|\n"
         f"| Task | {model.task} |\n"
+        f"| Used for | {model.purpose} |\n"
+        f"| Runs on | {model.runs_on} |\n"
         f"| Status in OpenAudio | {model.status} |\n"
         f"| Source | {model.homepage} |\n"
         f"| Revision | {revisions} |\n"
@@ -300,17 +310,16 @@ def render_index(models: list[Model], store: Path) -> str:
     for model in models:
         present = "no" if verify_model(model, store, quick=True) else "yes"
         rows.append(
-            f"| [{model.id}](cards/{model.id}.md) | {model.task} | {model.status} | {model.licence} "
-            f"| {model.size / 1e9:.2f} GB | {present} |"
+            f"| [{model.id}](cards/{model.id}.md) | {model.task} | {model.purpose} | {model.status} "
+            f"| {model.licence} | {model.size / 1e9:.2f} GB | {model.runs_on} | {present} |"
         )
     return (
         "# OpenAudio models\n\n"
         "Written by `scripts/download-models.sh` from `models/manifest.yaml`; do not edit by hand.\n"
         "`hub/` is a Hugging Face cache (set `HF_HOME` to this folder); the other folders are plain\n"
         "checkpoints. Third-party weights, not trained here. Licences differ; some are non-commercial.\n\n"
-        "| Model | Task | Status | Licence | Size | Present |\n|---|---|---|---|---|---|\n"
-        + "\n".join(rows)
-        + "\n"
+        "| Model | Task | Used for | Status | Licence | Size | Runs on | Present |\n"
+        "|---|---|---|---|---|---|---|---|\n" + "\n".join(rows) + "\n"
     )
 
 
