@@ -13,7 +13,6 @@ from typing import Literal
 import redis
 from kombu.exceptions import OperationalError
 from redis.exceptions import RedisError
-from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -21,6 +20,7 @@ from app.core.config import Settings
 from app.core.version import app_version
 from app.db.session import get_engine
 from app.ml import catalog
+from app.repositories import system as repo
 from app.schemas.system import (
     AnalysisSettings,
     Check,
@@ -42,8 +42,7 @@ BROKER_ERRORS = (OperationalError, RedisError, OSError, TimeoutError)
 def _check_db() -> Check:
     try:
         with get_engine().connect() as conn:
-            conn.execute(text("SET LOCAL statement_timeout = 2000"))
-            conn.execute(text("SELECT 1"))
+            repo.ping(conn)
         return Check(status="ok")
     except (SQLAlchemyError, OSError) as exc:
         return Check(status="fail", detail=f"database: {type(exc).__name__}")

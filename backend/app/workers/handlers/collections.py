@@ -12,7 +12,7 @@ from app.db.models import Identity
 from app.repositories import recordings as rec_repo
 from app.repositories import speakers as speakers_repo
 from app.schemas.collections import AlignRequest, ClusterRequest
-from app.services.speakers import refresh_centroid
+from app.services.speakers import refresh_centroids
 from app.sound import audio as media_audio
 from app.sound import ffmpeg
 from app.workers.context import JobContext, JobFailed, RecordingRef
@@ -57,10 +57,7 @@ def run_cluster(ctx: JobContext) -> None:
                     linked += 1
             touched.add(identity_id)
         db.flush()
-        for iid in touched:
-            ident_row = db.get(Identity, iid)
-            if ident_row is not None:
-                refresh_centroid(db, ident_row)
+        refresh_centroids(db, touched)
     ctx.summary = (
         f"Grouped {len(speakers)} speakers into {len(groups)} people; "
         f"{created} new identities proposed, {linked} speakers linked."
