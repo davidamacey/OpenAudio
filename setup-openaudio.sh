@@ -1,20 +1,11 @@
 #!/bin/bash
-# OpenAudio setup.
-#
-#   From a clone:  ./setup-openaudio.sh [--yes] [--env-only] [--new-passwords]
-#   One-liner:     curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/main/setup-openaudio.sh | bash
-#                  (fetches the compose files and scripts; the images come from Docker Hub)
-#
-#   --yes            answer yes to every question (no prompts)
-#   --env-only       write .env and the folders, then stop
-#   --new-passwords  replace the database and Redis passwords (only for an empty database volume)
-#
-# Any setting of .env.example that is set in the environment is written to .env, for example:
-#   MODEL_STORE_DIR=/srv/models GPU_DEVICE_ID=1 ./setup-openaudio.sh --yes
-#
-# .env is created once. Running setup again keeps it and only fills passwords that are still placeholders.
+# OpenAudio setup: writes .env, then gets the images and the models. Run it from a clone, or as the one-line
+# installer in README.md, which fetches the compose files and scripts (the images come from Docker Hub).
+# Options and environment variables: ./setup-openaudio.sh --help
 set -euo pipefail
 
+# Empty when bash reads this script from stdin, as the one-line installer does.
+SCRIPT_PATH="${BASH_SOURCE[0]:-}"
 RAW_BASE="${OPENAUDIO_RAW_BASE:-https://raw.githubusercontent.com/davidamacey/OpenAudio/main}"
 STANDALONE_FILES=(
     docker-compose.yml
@@ -22,6 +13,7 @@ STANDALONE_FILES=(
     docker-compose.openwebui.yml
     .env.example
     openaudio.sh
+    setup-openaudio.sh
     scripts/common.sh
     scripts/download-models.sh
     scripts/model_store.py
@@ -32,7 +24,41 @@ STANDALONE_FILES=(
 export ASSUME_YES=false
 ENV_ONLY=false
 NEW_PASSWORDS=false
-STANDALONE=false
+NO_MODELS=false
+MODE="" # empty (keep .env; published images when it is new), dev or build
+
+usage() {
+    cat << 'EOF'
+Usage: ./setup-openaudio.sh [options]
+The one-line installer (README.md) takes the same options after `bash -s --`.
+
+Without a mode a new .env uses the published images, and an existing .env keeps its mode.
+  --dev            development: local images, source mounted, live reload (needs a clone)
+  --build          production images built from this checkout (needs a clone)
+
+  --yes            answer yes to every question (no prompts)
+  --env-only       write .env and the folders, then stop
+  --no-models      do not download models (for a model store that is already filled)
+  --new-passwords  replace the database and Redis passwords (only for an empty database volume)
+
+Any setting of .env.example that is set in the environment is written to .env, for example:
+  MODEL_STORE_DIR=/srv/models GPU_DEVICE_ID=1 ./setup-openaudio.sh --yes
+
+The one-line installer also reads OPENAUDIO_DIR (the install folder, default $HOME/openaudio) and
+OPENAUDIO_RAW_BASE (where the files are fetched from).
+
+.env is created once. Running setup again keeps it and only fills passwords that are still placeholders.
+EOF
+}
+
+# set_mode dev|build
+set_mode() {
+    if [[ -n "$MODE" && "$MODE" != "$1" ]]; then
+        echo "--dev and --build exclude each other" >&2
+        exit 1
+    fi
+    MODE="$1"
+}
 
 parse_args() {
     local arg
@@ -40,9 +66,12 @@ parse_args() {
         case "$arg" in
             --yes | -y) ASSUME_YES=true ;;
             --env-only) ENV_ONLY=true ;;
+            --no-models) NO_MODELS=true ;;
             --new-passwords) NEW_PASSWORDS=true ;;
+            --dev) set_mode dev ;;
+            --build) set_mode build ;;
             --help | -h)
-                sed -n '2,16p' "${BASH_SOURCE[0]}"
+                usage
                 exit 0
                 ;;
             *)
@@ -51,6 +80,16 @@ parse_args() {
                 ;;
         esac
     done
+}
+
+# The sources the images are built from: a clone has them, a one-line install does not.
+has_source() {
+    [[ -f backend/Dockerfile && -f frontend/Dockerfile.prod ]]
+}
+
+need_source() {
+    echo "--$MODE builds from source. Clone https://github.com/davidamacey/OpenAudio and run it there." >&2
+    exit 1
 }
 
 # fetch RELATIVE_PATH DEST: download through a .part file, so a broken transfer leaves nothing behind.
@@ -68,22 +107,24 @@ fetch() {
 # Set the project folder, fetching the files first when there is no clone.
 locate_project() {
     local here=""
-    [[ -z "${BASH_SOURCE[0]:-}" ]] || here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    [[ -z "$SCRIPT_PATH" ]] || here="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
     if [[ -n "$here" && -f "$here/docker-compose.yml" && -f "$here/scripts/common.sh" ]]; then
         cd "$here"
         # shellcheck source=scripts/common.sh
         source scripts/common.sh
+        [[ -z "$MODE" ]] || has_source || need_source
         return
     fi
 
-    STANDALONE=true
+    [[ -z "$MODE" ]] || need_source
     local lib target path id
     lib="$(mktemp)"
     fetch scripts/common.sh "$lib"
     # shellcheck source=scripts/common.sh
     source "$lib"
     rm -f "$lib"
-    target="$(prompt_user "Install directory [$HOME/openaudio]: " "$HOME/openaudio")"
+    target="${OPENAUDIO_DIR:-}"
+    [[ -n "$target" ]] || target="$(prompt_user "Install directory [$HOME/openaudio]: " "$HOME/openaudio")"
     mkdir -p "$target"
     cd "$target"
     log_header "Downloading OpenAudio into $target"
@@ -93,7 +134,7 @@ locate_project() {
     while read -r id; do
         fetch "models/cards/$id.md" "models/cards/$id.md"
     done < <(awk '$1 == "-" && $2 == "id:" { print $3 }' models/manifest.yaml)
-    chmod +x openaudio.sh scripts/download-models.sh
+    chmod +x openaudio.sh setup-openaudio.sh scripts/download-models.sh
 }
 
 # Every setting .env.example names, also the commented-out optional ones.
@@ -111,16 +152,31 @@ apply_environment() {
     done < <(example_keys)
 }
 
+# A --dev or --build asked for on the command line; the Open WebUI overlay stays.
+apply_mode() {
+    local files
+    case "$MODE" in
+        dev) files="docker-compose.yml:docker-compose.override.yml" ;;
+        build) files="docker-compose.yml" ;;
+        *) return 0 ;;
+    esac
+    [[ "$(get_env_value COMPOSE_FILE)" != *docker-compose.openwebui.yml* ]] \
+        || files+=":docker-compose.openwebui.yml"
+    set_env_value COMPOSE_FILE "$files"
+}
+
 fill_passwords() {
-    local key value
+    local key value volume
+    volume="$(project_name)_pg18_data"
     for key in POSTGRES_PASSWORD REDIS_PASSWORD; do
         value="$(get_env_value "$key")"
         if [[ "$NEW_PASSWORDS" == true || -z "$value" || "$value" == CHANGE_ME* ]]; then
             set_env_value "$key" "$(generate_password)"
             log_success "Generated $key"
-            if [[ "$key" == POSTGRES_PASSWORD ]] && docker volume inspect openaudio_pg18_data > /dev/null 2>&1; then
-                log_warn "The database volume already exists and keeps its old password."
-                log_warn "Restore the old .env, or delete the database with ./openaudio.sh db reset."
+            if [[ "$key" == POSTGRES_PASSWORD ]] && docker volume inspect "$volume" > /dev/null 2>&1; then
+                log_warn "The database volume $volume already exists and keeps its old password."
+                log_warn "For a second instance, set COMPOSE_PROJECT_NAME in .env (see README.md)."
+                log_warn "For the same one, restore the old .env, or delete it with ./openaudio.sh db reset."
             fi
         fi
     done
@@ -155,14 +211,12 @@ setup_env() {
             umask 077
             cp .env.example .env
         )
-        if [[ "$STANDALONE" == true ]]; then
-            set_env_value COMPOSE_FILE "docker-compose.yml:docker-compose.prod.yml"
-        fi
         log_success "Created .env"
     else
         log_info "Keeping the existing .env"
     fi
     apply_environment
+    apply_mode
     fill_passwords
     ask_settings
     report_unused
@@ -180,16 +234,44 @@ setup_folders() {
     log_success "Model store: $store"
 }
 
-setup_images_and_models() {
-    local action=build
-    [[ "$(get_env_value COMPOSE_FILE)" != *docker-compose.prod.yml* ]] || action=pull
-    if confirm "Run 'docker compose $action' now? It downloads several gigabytes."; then
-        docker compose "$action"
+# Pull only what is not there. `docker compose pull`, also with `--policy missing`, refreshes a `latest` tag
+# that is present (Compose pkg/compose/pull.go, shouldPullImage), which would replace a local image.
+pull_missing_images() {
+    local images image failed=()
+    images="$(docker compose config --images)"
+    while read -r image; do
+        docker image inspect "$image" > /dev/null 2>&1 || docker pull "$image" || failed+=("$image")
+    done < <(sort -u <<< "$images")
+    ((${#failed[@]} > 0)) || return 0
+    log_error "Could not pull: ${failed[*]}"
+    if has_source; then
+        log_info "Build the images from this checkout instead: ./setup-openaudio.sh --build"
     else
-        log_info "Later: docker compose $action"
+        log_info "Build the images from source instead:"
+        log_info "  git clone https://github.com/davidamacey/OpenAudio.git"
+        log_info "  cd OpenAudio && ./setup-openaudio.sh --build"
     fi
-    if confirm "Download the models into the model store now?"; then
-        scripts/download-models.sh
+    exit 1
+}
+
+setup_images() {
+    if uses_published_images; then
+        if confirm "Pull the missing images now? They are several gigabytes."; then
+            pull_missing_images
+        else
+            log_info "./openaudio.sh start pulls them."
+        fi
+    elif confirm "Build the images now? It downloads several gigabytes."; then
+        docker compose build
+    else
+        log_info "Later, before the first start: docker compose build"
+    fi
+}
+
+setup_models() {
+    if [[ "$NO_MODELS" != true ]] && confirm "Download the models into the model store now (tens of gigabytes)?"; then
+        scripts/download-models.sh \
+            || log_warn "Some models did not download (gated ones need HF_TOKEN). Retry: ./openaudio.sh models"
     else
         log_info "Later: ./openaudio.sh models"
     fi
@@ -213,7 +295,8 @@ main() {
     else
         log_warn "No NVIDIA GPU available to Docker: GPU jobs will not run."
     fi
-    setup_images_and_models
+    setup_images
+    setup_models
     log_header "Done"
     log_info "Start with ./openaudio.sh start (in $PWD)"
 }

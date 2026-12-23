@@ -26,8 +26,14 @@ check_contains() {
     fi
 }
 
-# fake_docker DIR: put a `docker` on PATH that appends its arguments to $DOCKER_LOG and answers `ps` with
-# $DOCKER_PS.
+# fake_docker DIR: put a `docker` on PATH that appends its arguments to $DOCKER_LOG, and a `nvidia-smi` that
+# fails when NO_GPU is set. The fake docker answers:
+#   compose ps         $DOCKER_PS
+#   compose config     $DOCKER_IMAGES (the --images list)
+#   info               the NVIDIA runtime, unless NO_GPU is set
+#   image inspect REF  fails when REF is a word of $DOCKER_MISSING
+#   pull REF           fails when REF is a word of $DOCKER_PULL_FAIL
+#   compose ... run    fails when DOCKER_RUN_FAIL is set
 fake_docker() {
     mkdir -p "$1"
     cat > "$1/docker" << 'FAKE'
@@ -35,17 +41,29 @@ fake_docker() {
 echo "$*" >> "$DOCKER_LOG"
 case "$*" in
     "compose ps"*) printf '%s\n' "${DOCKER_PS:-}" ;;
+    "compose config --images") printf '%s\n' ${DOCKER_IMAGES:-} ;;
+    info) [[ -n "${NO_GPU:-}" ]] || echo " Runtimes: nvidia runc" ;;
+    "image inspect "*) [[ " ${DOCKER_MISSING:-} " != *" $3 "* ]] ;;
+    "pull "*) [[ " ${DOCKER_PULL_FAIL:-} " != *" $2 "* ]] ;;
+    "compose "*" run "*) [[ -z "${DOCKER_RUN_FAIL:-}" ]] ;;
 esac
 FAKE
-    chmod +x "$1/docker"
+    cat > "$1/nvidia-smi" << 'FAKE'
+#!/bin/bash
+[[ -z "${NO_GPU:-}" ]]
+FAKE
+    chmod +x "$1/docker" "$1/nvidia-smi"
     PATH="$1:$PATH"
     export PATH
 }
 
+# project_copy DIR: what a clone has, as far as the scripts look.
 project_copy() {
-    mkdir -p "$1/scripts"
+    mkdir -p "$1/scripts" "$1/backend" "$1/frontend"
     cp "$ROOT/openaudio.sh" "$ROOT/setup-openaudio.sh" "$ROOT/.env.example" "$ROOT/docker-compose.yml" "$1/"
-    cp "$ROOT/scripts/common.sh" "$1/scripts/"
+    cp "$ROOT/scripts/common.sh" "$ROOT/scripts/download-models.sh" "$1/scripts/"
+    cp "$ROOT/backend/Dockerfile" "$1/backend/"
+    cp "$ROOT/frontend/Dockerfile.prod" "$1/frontend/"
 }
 
 finish() {
