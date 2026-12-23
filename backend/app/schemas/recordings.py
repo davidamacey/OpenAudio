@@ -77,6 +77,17 @@ class IntegrityReport(BaseModel):
     detail: str
 
 
+class IntegrityCheck(BaseModel):
+    """A queued or finished integrity check. Poll it while `status` is `pending`; `report` is set
+    when it is `done`, `error` when it `failed`. A result is kept for five minutes."""
+
+    check_id: UUID
+    recording_id: UUID
+    status: Literal["pending", "done", "failed"]
+    report: IntegrityReport | None = None
+    error: str | None = None
+
+
 class RecordingUpdate(Wire):
     name: str = Field(min_length=1, max_length=500)
 

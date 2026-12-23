@@ -13,7 +13,7 @@ from app.db.enums import Derivation, RecordingStatus, RequestedVia
 from app.schemas.common import Limit, Page
 from app.schemas.recordings import (
     IngestAccepted,
-    IntegrityReport,
+    IntegrityCheck,
     Peaks,
     Recording,
     RecordingUpdate,
@@ -119,7 +119,12 @@ def get_versions(db: Db, recording_id: UUID) -> list[Recording]:
     return recordings.versions(db, recording_id)
 
 
-@router.post("/{recording_id}/verify")
-def verify_original(db: Db, store: Store, recording_id: UUID) -> IntegrityReport:
-    """Hash the untouched original again and compare it with the sha256 stored at ingest."""
-    return recordings.verify_original(db, store, recording_id)
+@router.post("/{recording_id}/verify", status_code=status.HTTP_202_ACCEPTED)
+def verify_original(db: Db, recording_id: UUID) -> IntegrityCheck:
+    """Queue a hash of the untouched original, compared with the sha256 stored at ingest."""
+    return recordings.start_verify(db, recording_id)
+
+
+@router.get("/{recording_id}/verify/{check_id}")
+def get_verify(db: Db, recording_id: UUID, check_id: UUID) -> IntegrityCheck:
+    return recordings.verify_status(db, recording_id, check_id)

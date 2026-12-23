@@ -1752,6 +1752,58 @@
         "title": "IngestAccepted",
         "type": "object"
       },
+      "IntegrityCheck": {
+        "description": "A queued or finished integrity check. Poll it while `status` is `pending`; `report` is set\nwhen it is `done`, `error` when it `failed`. A result is kept for five minutes.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "recording_id": {
+            "format": "uuid",
+            "title": "Recording Id",
+            "type": "string"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntegrityReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "done",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "recording_id",
+          "status"
+        ],
+        "title": "IntegrityCheck",
+        "type": "object"
+      },
       "IntegrityReport": {
         "description": "The original file hashed again and compared with the sha256 stored at ingest.",
         "properties": {
@@ -10835,7 +10887,7 @@
     },
     "/api/v1/recordings/{recording_id}/verify": {
       "post": {
-        "description": "Hash the untouched original again and compare it with the sha256 stored at ingest.",
+        "description": "Queue a hash of the untouched original, compared with the sha256 stored at ingest.",
         "operationId": "verify_original_api_v1_recordings__recording_id__verify_post",
         "parameters": [
           {
@@ -10850,11 +10902,11 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IntegrityReport"
+                  "$ref": "#/components/schemas/IntegrityCheck"
                 }
               }
             },
@@ -10922,6 +10974,109 @@
           }
         },
         "summary": "Verify Original",
+        "tags": [
+          "recordings"
+        ]
+      }
+    },
+    "/api/v1/recordings/{recording_id}/verify/{check_id}": {
+      "get": {
+        "operationId": "get_verify_api_v1_recordings__recording_id__verify__check_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recording Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrityCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Verify",
         "tags": [
           "recordings"
         ]

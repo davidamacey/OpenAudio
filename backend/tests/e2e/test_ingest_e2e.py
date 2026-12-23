@@ -87,7 +87,7 @@ def test_every_format_reaches_ready_with_canonical_flac_peaks_and_range(
     assert ranged.status_code == 206 and len(ranged.content) == 100
     peaks = api.get(f"/api/v1/recordings/{rec['id']}/peaks")
     assert len(peaks["peaks"][0]) >= int(rec["duration_s"] * 10)
-    assert api.post(f"/api/v1/recordings/{rec['id']}/verify", expect=200)["ok"] is True
+    assert api.verify(rec["id"])["ok"] is True
     api.http.delete(f"/api/v1/recordings/{rec['id']}")
 
 

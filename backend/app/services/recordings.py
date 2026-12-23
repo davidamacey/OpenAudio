@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-import hashlib
 from datetime import datetime
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from celery import states
+from kombu.exceptions import OperationalError
+from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
 
-from app.core.errors import Conflict, NotFound
+from app.core.errors import Conflict, NotFound, Unavailable
+from app.core.hashing import sha256_file
 from app.db.enums import Derivation, RecordingStatus
 from app.db.models import Recording
 from app.repositories import collections as coll_repo
@@ -17,13 +20,16 @@ from app.repositories import jobs as jobs_repo
 from app.repositories import recordings as repo
 from app.repositories.paging import decode_cursor, encode_cursor, split_page
 from app.schemas.common import Page
-from app.schemas.recordings import IntegrityReport, RecordingUpdate
+from app.schemas.recordings import IntegrityCheck, IntegrityReport, RecordingUpdate
 from app.schemas.recordings import Recording as RecordingOut
 from app.services import views
 from app.services.served import ServedFile
 from app.storage.base import Storage, recording_prefix
 
 ORIGINAL_MEDIA_TYPE = "application/octet-stream"
+# A check no worker has picked up after this long is dropped, and then reads as failed.
+VERIFY_EXPIRES_S = 3600
+QUEUE_ERRORS = (OperationalError, RedisError, OSError)
 
 
 def get_row(db: Session, recording_id: UUID, *, for_update: bool = False) -> Recording:
@@ -135,26 +141,71 @@ def versions(db: Session, recording_id: UUID) -> list[RecordingOut]:
 
 
 def verify_original(db: Session, store: Storage, recording_id: UUID) -> IntegrityReport:
-    """Hash the stored original again; it must equal the sha256 taken while it was uploaded."""
+    """Hash the stored original again; it must equal the sha256 taken while it was uploaded.
+    Reads the whole file: run by the worker task, not in a request."""
     rec = get_row(db, recording_id)
+    public_id, stored = rec.public_id, rec.source_sha256
     key = rec.original_key or rec.canonical_key
+    db.commit()  # no transaction while the file is read
     if key is None or not store.exists(key):
         return IntegrityReport(
-            recording_id=rec.public_id,
-            stored_sha256=rec.source_sha256,
+            recording_id=public_id,
+            stored_sha256=stored,
             ok=False,
             detail="the stored file is missing",
         )
-    digest = hashlib.sha256()
-    with store.open(key) as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            digest.update(chunk)
-    computed = digest.hexdigest()
-    ok = computed == rec.source_sha256
+    computed = sha256_file(store.local_path(key))
+    ok = computed == stored
     return IntegrityReport(
-        recording_id=rec.public_id,
-        stored_sha256=rec.source_sha256,
+        recording_id=public_id,
+        stored_sha256=stored,
         computed_sha256=computed,
         ok=ok,
         detail="the original is unchanged" if ok else "the original no longer matches its sha256",
     )
+
+
+def start_verify(db: Session, recording_id: UUID) -> IntegrityCheck:
+    """Queue verify_original for a worker."""
+    from app.core.celery import VERIFY_TASK, celery_app
+
+    public_id = get_row(db, recording_id).public_id
+    db.commit()  # no transaction while the broker is called
+    check_id = uuid4()
+    try:
+        celery_app.send_task(
+            VERIFY_TASK,
+            kwargs={"recording_id": str(public_id)},
+            task_id=str(check_id),
+            queue="cpu",
+            expires=VERIFY_EXPIRES_S,
+            ignore_result=False,
+        )
+    except QUEUE_ERRORS as exc:
+        raise Unavailable("the check could not be queued; retry shortly") from exc
+    return IntegrityCheck(check_id=check_id, recording_id=public_id, status="pending")
+
+
+def verify_status(db: Session, recording_id: UUID, check_id: UUID) -> IntegrityCheck:
+    """Where a queued check stands. An id the result store does not know reads as pending."""
+    from app.core.celery import celery_app
+
+    public_id = get_row(db, recording_id).public_id
+    db.commit()  # no transaction while the result store is called
+    try:
+        result = celery_app.AsyncResult(str(check_id))
+        state = result.state
+        value = result.result if state == states.SUCCESS else None
+    except QUEUE_ERRORS as exc:
+        raise Unavailable("the check's result cannot be read; retry shortly") from exc
+    check = IntegrityCheck(check_id=check_id, recording_id=public_id, status="pending")
+    if state == states.SUCCESS:
+        # The result store is shared: show only a report of this recording.
+        if not isinstance(value, dict) or value.get("recording_id") != str(public_id):
+            raise NotFound("check not found")
+        check.status, check.report = "done", IntegrityReport.model_validate(value)
+    elif state == states.REVOKED:
+        check.status, check.error = "failed", "no worker picked the check up; check the workers"
+    elif state == states.FAILURE:
+        check.status, check.error = "failed", "the check failed; see the worker log"
+    return check

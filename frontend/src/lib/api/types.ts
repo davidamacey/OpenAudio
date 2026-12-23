@@ -341,6 +341,14 @@ export type IngestAccepted = {
   recording?: Recording | null;
 };
 
+export type IntegrityCheck = {
+  check_id: string;
+  error?: string | null;
+  recording_id: string;
+  report?: IntegrityReport | null;
+  status: 'pending' | 'done' | 'failed';
+};
+
 export type IntegrityReport = {
   computed_sha256?: string | null;
   detail: string;
