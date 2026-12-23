@@ -219,3 +219,29 @@ def test_the_fan_out_creates_the_chains_and_starts_one_wave(
     assert len(db.sent()) == WAVE and batch.status == JobStatus.running
     work.expand_batch(_session(db), batch.id)
     assert len(fake.kids(batch)) == 10, "a redelivered fan-out adds nothing"
+
+
+# --- review item 2: a stopped ingest fails its recording --------------------------------------
+
+
+@pytest.mark.parametrize("kind", [JobKind.ingest, JobKind.url_import])
+def test_cancelling_a_pipeline_before_its_ingest_starts_fails_the_recording(
+    fake: FakeJobs, db: FakeDb, kind: JobKind
+) -> None:
+    rec = fake.recording(RecordingStatus.ingesting)
+    pipeline = fake.new(JobKind.pipeline, status=JobStatus.running, recording_id=rec.id)
+    ingest = fake.new(kind, parent=pipeline, recording_id=rec.id, celery_id="c")
+    fake.new(JobKind.vad, parent=pipeline, recording_id=rec.id)
+    flow.cancel(_session(db), pipeline)
+    assert ingest.status == JobStatus.cancelled
+    assert rec.status == RecordingStatus.failed and "cancelled" in (rec.error or "")
+
+
+def test_cancelling_a_running_ingest_leaves_its_recording_to_the_worker(
+    fake: FakeJobs, db: FakeDb
+) -> None:
+    rec = fake.recording(RecordingStatus.ingesting)
+    pipeline = fake.new(JobKind.pipeline, status=JobStatus.running, recording_id=rec.id)
+    fake.new(JobKind.ingest, status=JobStatus.running, parent=pipeline, recording_id=rec.id)
+    flow.cancel(_session(db), pipeline)
+    assert rec.status == RecordingStatus.ingesting

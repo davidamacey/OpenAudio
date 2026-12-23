@@ -132,12 +132,14 @@ def ingest_job_of(db: Session, recording_id: int) -> Job | None:
     ).one_or_none()
 
 
-def fail_ingesting_recording(db: Session, recording_id: int, error: str) -> None:
-    """An ingest that ended without success fails its recording, if it is still ingesting (a
-    re-upload then ingests it again). Primary key."""
+def fail_ingesting_recordings(db: Session, recording_ids: Sequence[int], error: str) -> None:
+    """Ingests that ended without success fail their recordings, those still ingesting (a
+    re-upload then ingests them again). Primary key, one statement."""
+    if not recording_ids:
+        return
     db.execute(
         update(Recording)
-        .where(Recording.id == recording_id, Recording.status == RecordingStatus.ingesting)
+        .where(Recording.id.in_(recording_ids), Recording.status == RecordingStatus.ingesting)
         .values(status=RecordingStatus.failed, error=error[:4000])
     )
 

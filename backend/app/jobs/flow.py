@@ -245,18 +245,22 @@ def finish(
     if result is not None:
         job.result = result
     db.flush()
-    if (
-        status != JobStatus.succeeded
-        and job.kind in jobs_repo.INGEST_KINDS
-        and job.recording_id is not None
-    ):
-        jobs_repo.fail_ingesting_recording(
-            db, job.recording_id, job.error or f"the ingest was {status.value}"
-        )
+    if status != JobStatus.succeeded:
+        _fail_ingests(db, [job], status, job.error)
     if job.parent_job_id is not None:
         parent = jobs_repo.lock(db, job.parent_job_id)
         if parent is not None:
             on_child_finished(db, parent)
+
+
+def _fail_ingests(
+    db: Session, jobs: Sequence[Job], status: JobStatus, error: str | None = None
+) -> None:
+    """Ingest and URL import jobs that ended without success fail their recordings: every path
+    that ends a job (finish, a bulk cancel, a skip) comes here, so none is left `ingesting`."""
+    ids = [j.recording_id for j in jobs if j.kind in jobs_repo.INGEST_KINDS and j.recording_id]
+    if ids:
+        jobs_repo.fail_ingesting_recordings(db, ids, error or f"the ingest was {status.value}")
 
 
 def on_child_finished(db: Session, parent: Job) -> None:
@@ -274,10 +278,11 @@ def on_child_finished(db: Session, parent: Job) -> None:
 def _advance_sequence(db: Session, parent: Job, kids: list[Job]) -> None:
     broken = next((k for k in kids if k.status in (JobStatus.failed, JobStatus.cancelled)), None)
     if broken is not None:
-        for kid in kids:
-            if kid.status == JobStatus.queued:
-                kid.status = JobStatus.skipped
-                kid.finished_at = now()
+        skipped = [kid for kid in kids if kid.status == JobStatus.queued]
+        for kid in skipped:
+            kid.status = JobStatus.skipped
+            kid.finished_at = now()
+        _fail_ingests(db, skipped, JobStatus.skipped)
         status = JobStatus.cancelled if broken.status == JobStatus.cancelled else JobStatus.failed
         finish(
             db,
@@ -348,6 +353,7 @@ def cancel(db: Session, job: Job) -> None:
     asked = [k for k in below if k not in stop]
     _revoke_after_commit(db, [k for k in stop if k.celery_id is not None])
     jobs_repo.set_status(db, [k.id for k in stop], JobStatus.cancelled, finished_at=now())
+    _fail_ingests(db, stop, JobStatus.cancelled)
     jobs_repo.set_status(db, [k.id for k in asked], JobStatus.cancelling, finished_at=None)
     finish(db, job, JobStatus.cancelled)
 

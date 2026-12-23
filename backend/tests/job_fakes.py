@@ -162,10 +162,11 @@ class FakeJobs:
         ]
         return max(mine, key=_id) if mine else None
 
-    def fail_ingesting_recording(self, _db: Any, recording_id: int, error: str) -> None:
-        rec = self.recordings.get(recording_id)
-        if rec is not None and rec.status == RecordingStatus.ingesting:
-            rec.status, rec.error = RecordingStatus.failed, error
+    def fail_ingesting_recordings(self, _db: Any, recording_ids: Sequence[int], error: str) -> None:
+        for recording_id in recording_ids:
+            rec = self.recordings.get(recording_id)
+            if rec is not None and rec.status == RecordingStatus.ingesting:
+                rec.status, rec.error = RecordingStatus.failed, error
 
     def set_recording_status(
         self, _db: Any, recording_id: int, status: RecordingStatus, error: str | None = None
@@ -187,7 +188,7 @@ class FakeJobs:
             "insert_many",
             "latest_for_recording",
             "ingest_job_of",
-            "fail_ingesting_recording",
+            "fail_ingesting_recordings",
         ):
             monkeypatch.setattr(jobs_repo, name, getattr(self, name), raising=False)
         monkeypatch.setattr(rec_repo, "set_status", self.set_recording_status)
