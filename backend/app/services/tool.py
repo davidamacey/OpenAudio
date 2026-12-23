@@ -8,7 +8,7 @@ steps' results, so a chat model can relay it.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, BinaryIO, Literal, cast
 from uuid import UUID
@@ -156,6 +156,12 @@ def _single(kind: JobKind) -> Callable[[Session, BaseModel, int | None, Job], Jo
     return build
 
 
+def _separator_fits(settings: Settings, params: BaseModel) -> str | None:
+    assert isinstance(params, SeparateRequest)
+    spec = catalog.BY_KEY[f"facebook/sam-audio-{params.size}"]
+    return catalog.vram_shortfall(spec, catalog.read_gpu(settings))
+
+
 OPERATIONS: dict[str, OpSpec] = {
     "clean": OpSpec(
         "Remove background noise from speech (DPDFNet); optional loudness normalisation. Returns the cleaned audio.",
@@ -168,6 +174,7 @@ OPERATIONS: dict[str, OpSpec] = {
         SeparateRequest,
         ("separation",),
         _single(JobKind.separation),
+        _separator_fits,
     ),
     "diarize": OpSpec(
         "Find who spoke when, with a voice print per speaker.",
@@ -245,7 +252,7 @@ def _ask_ready(settings: Settings, params: BaseModel) -> str | None:
 
 
 def _listen_ready(settings: Settings, _params: BaseModel) -> str | None:
-    return None if ask_service.listen_key(settings) else "no audio-language model in the store"
+    return ask_service.listen_off_reason(settings)
 
 
 def _find(db: Session, params: BaseModel, rec: int | None, parent: Job) -> Job:
@@ -323,19 +330,29 @@ STATUS_MAP: dict[JobStatus, ToolStatus] = {
 }
 
 
-def _missing_tasks(settings: Settings, tasks: tuple[str, ...]) -> list[str]:
-    missing = []
-    for task in tasks:
-        if not any(spec.present(settings) for spec in catalog.SPECS if spec.task.value == task):
-            missing.append(task)
-    return missing
+def _tasks_off_reason(
+    settings: Settings, tasks: tuple[str, ...], gpu: Mapping[str, int]
+) -> str | None:
+    """Why a task has no model that can run: none in the store, or none that fits the GPU."""
+    present = {
+        task: [s for s in catalog.SPECS if s.task.value == task and s.present(settings)]
+        for task in tasks
+    }
+    missing = [task for task, specs in present.items() if not specs]
+    if missing:
+        return f"no model in the store for: {', '.join(missing)}"
+    for specs in present.values():
+        reasons = [catalog.vram_shortfall(spec, gpu) for spec in specs]
+        if all(reasons):
+            return reasons[0]
+    return None
 
 
 def operations(settings: Settings) -> Operations:
     ops = []
+    gpu = catalog.read_gpu(settings)
     for op_id, spec in OPERATIONS.items():
-        missing = _missing_tasks(settings, spec.tasks)
-        reason = f"no model in the store for: {', '.join(missing)}" if missing else None
+        reason = _tasks_off_reason(settings, spec.tasks, gpu)
         if reason is None and spec.check is not None:
             try:
                 reason = spec.check(settings, spec.params.model_validate({}))
@@ -369,10 +386,9 @@ def _validate(
         raise Invalid(
             f"params.{where}: {err['msg']}" if where else str(err["msg"]), code="bad_params"
         ) from exc
-    missing = _missing_tasks(settings, spec.tasks)
-    if missing:
-        raise Conflict(f"no model in the store for: {', '.join(missing)}", code="not_ready")
-    reason = spec.check(settings, model) if spec.check is not None else None
+    reason = _tasks_off_reason(settings, spec.tasks, catalog.read_gpu(settings))
+    if reason is None and spec.check is not None:
+        reason = spec.check(settings, model)
     if reason is not None:
         raise Conflict(reason, code="not_ready")
     return spec, model
@@ -525,6 +541,7 @@ def status_feed(settings: Settings) -> StatusFeed:
     for spec in catalog.SPECS:
         published = states.get(spec.key, {})
         present = spec.present(settings)
+        reason = catalog.vram_shortfall(spec, gpu) if present else "not in the model store"
         raw_state = str(published.get("state", "idle"))
         since = published.get("since")
         models.append(
@@ -537,8 +554,8 @@ def status_feed(settings: Settings) -> StatusFeed:
                 expected_load_s=spec.load_s,
                 since=int(since) if isinstance(since, int | float) else None,
                 busy=bool(published.get("busy", False)),
-                available=present,
-                reason=None if present else "not in the model store",
+                available=reason is None,
+                reason=reason,
                 capabilities=list(spec.capabilities),
                 best_for=spec.best_for,
             )

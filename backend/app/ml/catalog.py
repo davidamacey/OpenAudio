@@ -8,7 +8,7 @@ import json
 import logging
 import shutil
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -366,11 +366,22 @@ def _publish_state(key: str, state: str, busy: bool) -> None:
         client.hset(
             STATE_KEY, key, json.dumps({"state": state, "busy": busy, "since": int(time.time())})
         )
-        memory = _gpu_memory()
-        if memory is not None:
-            client.set(GPU_KEY, json.dumps(memory))
+        publish_gpu()
     except (RedisError, OSError):
         log.warning("could not publish model state %s=%s", key, state)
+
+
+def publish_gpu() -> None:
+    """Report the GPU's memory and this worker's model budget; a process without a GPU reports
+    nothing. The GPU worker also does it at start, so a model that cannot fit is not offered before
+    the first job."""
+    try:
+        memory = _gpu_memory()
+        if memory is not None:
+            memory["budget_mb"] = int(registry().budget_gb * 1024)
+            redis_client.get_redis().set(GPU_KEY, json.dumps(memory))
+    except (RedisError, OSError, RuntimeError):  # RuntimeError: CUDA, e.g. a card already full
+        log.warning("could not publish GPU memory", exc_info=True)
 
 
 def _gpu_memory() -> dict[str, int] | None:
@@ -386,13 +397,25 @@ def _gpu_memory() -> dict[str, int] | None:
 
 
 def read_gpu(settings: Settings) -> dict[str, int]:
-    """GPU memory last reported by the GPU worker; empty when unknown."""
+    """GPU memory and model budget last reported by the GPU worker; empty when unknown."""
     try:
         raw = redis_client.get_redis(settings.redis_url).get(GPU_KEY)
         return dict(json.loads(raw)) if raw else {}
     except (RedisError, OSError, ValueError):
         log.warning("could not read GPU memory from Redis")
         return {}
+
+
+def vram_shortfall(spec: ModelSpec, gpu: Mapping[str, int]) -> str | None:
+    """Why the GPU worker can never load this model, or None: it fits, needs no GPU, or no worker
+    has reported a budget (`gpu` is `read_gpu`'s answer)."""
+    budget_mb = gpu.get("budget_mb")
+    if spec.device != "gpu" or budget_mb is None or spec.vram_gb * 1024 <= budget_mb:
+        return None
+    return (
+        f"{spec.key.split('/')[-1]} needs {spec.vram_gb:.1f} GB of GPU memory; the GPU worker has a "
+        f"{budget_mb / 1024:.1f} GB budget (set GPU_MEMORY_LIMIT_GB or use a larger GPU)"
+    )
 
 
 def read_states(settings: Settings) -> dict[str, dict[str, object]]:
