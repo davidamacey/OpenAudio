@@ -2,6 +2,10 @@
 
 Last updated: February 2026.
 
+> Note (2026-12-22): this predates OpenAudio 0.2.0 and describes the old design (accounts, MinIO, other
+> models, the plugin routes). For what the app does now, see the [README](../README.md) and the
+> [changelog](../CHANGELOG.md).
+
 ---
 
 ## Table of Contents

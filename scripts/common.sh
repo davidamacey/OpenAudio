@@ -107,3 +107,16 @@ has_gpu() {
         && nvidia-smi > /dev/null 2>&1 \
         && docker info 2> /dev/null | grep -qi nvidia
 }
+
+# project_name: this instance's compose project, which also prefixes its containers and volumes. Compose's
+# order: the shell's COMPOSE_PROJECT_NAME, then .env's, then `name:` in docker-compose.yml.
+# https://docs.docker.com/compose/how-tos/project-name/
+project_name() {
+    local name="${COMPOSE_PROJECT_NAME:-$(get_env_value COMPOSE_PROJECT_NAME)}"
+    printf '%s\n' "${name:-openaudio}"
+}
+
+# COMPOSE_FILE names the overlay of published images; otherwise the images are built from the checkout.
+uses_published_images() {
+    [[ "${COMPOSE_FILE:-$(get_env_value COMPOSE_FILE)}" == *docker-compose.prod.yml* ]]
+}

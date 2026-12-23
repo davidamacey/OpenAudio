@@ -1,8 +1,12 @@
 # OpenAudio base stack. Alone it is a production-like build from this checkout.
 #
-#   Development:  docker-compose.yml:docker-compose.override.yml   (COMPOSE_FILE in .env)
-#   Docker Hub:   docker-compose.yml:docker-compose.prod.yml
-#   Open WebUI:   append :docker-compose.openwebui.yml to either of them
+#   Docker Hub:   docker-compose.yml:docker-compose.prod.yml       (COMPOSE_FILE in .env; the default)
+#   Development:  docker-compose.yml:docker-compose.override.yml
+#   Open WebUI:   append :docker-compose.openwebui.yml to any of them
+#
+# COMPOSE_PROJECT_NAME (default openaudio) names an instance: it overrides `name:` and prefixes every
+# container and volume, so a second instance needs only another name and other ports.
+# https://docs.docker.com/compose/how-tos/project-name/
 #
 # Model weights come from MODEL_STORE_DIR, mounted read-only; scripts/download-models.sh fills it.
 # Only the variables listed in .env.example are read from .env; each container gets just what it uses.
@@ -73,7 +77,7 @@ x-volumes: &volumes
   - media:/data
   - ${MODEL_STORE_DIR:-./model_store}:/models:ro
 
-# Containers of the API image. `backend` builds it; the others never pull, so they run that same build.
+# Containers of the API image. `backend` builds it; the others run that same build.
 # The API migrates the database when it starts, so everything that uses the schema waits for it.
 x-app: &app
   <<: *service
@@ -88,8 +92,10 @@ x-app: &app
 services:
   postgres:
     <<: *service
-    container_name: openaudio-postgres
+    container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-postgres
     image: davidamacey/openaudio-postgres:${IMAGE_TAG:-latest}
+    # Here and below: a build from the checkout, never a registry image (the prod overlay pulls).
+    pull_policy: never
     build:
       context: ./docker/postgres
     command: postgres -c shared_preload_libraries=vchord,pg_stat_statements
@@ -112,7 +118,7 @@ services:
 
   redis:
     <<: *service
-    container_name: openaudio-redis
+    container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-redis
     image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     # The command is a shell, so the image entrypoint does not drop privileges itself.
     user: redis
@@ -140,7 +146,8 @@ services:
 
   backend:
     <<: *app
-    container_name: openaudio-backend
+    container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-backend
+    pull_policy: never
     build:
       context: ./backend
       target: prod
@@ -164,7 +171,7 @@ services:
 
   celery-cpu-worker:
     <<: *app
-    container_name: openaudio-celery-cpu-worker
+    container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-celery-cpu-worker
     pull_policy: never
     command: >
       celery -A app.core.celery worker --loglevel=info -Q cpu
@@ -182,8 +189,9 @@ services:
 
   celery-gpu-worker:
     <<: [*app, *gpu]
-    container_name: openaudio-celery-gpu-worker
+    container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-celery-gpu-worker
     image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
+    pull_policy: never
     build:
       context: ./backend
       dockerfile: Dockerfile.gpu
@@ -213,7 +221,7 @@ services:
   # the GPU image for torch and open_clip, but no card: the text tower runs on the CPU.
   celery-query-worker:
     <<: *app
-    container_name: openaudio-celery-query-worker
+    container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-celery-query-worker
     image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
     pull_policy: never
     command: >
@@ -238,7 +246,7 @@ services:
 
   celery-beat:
     <<: *app
-    container_name: openaudio-celery-beat
+    container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-celery-beat
     pull_policy: never
     command: celery -A app.core.celery beat --loglevel=info --schedule=/data/scratch/celerybeat-schedule
     volumes:
@@ -260,7 +268,7 @@ services:
 
   flower:
     <<: *app
-    container_name: openaudio-flower
+    container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-flower
     pull_policy: never
     command: celery -A app.core.celery flower --port=5555
     # No login: loopback only.
@@ -275,8 +283,9 @@ services:
 
   frontend:
     <<: *service
-    container_name: openaudio-frontend
+    container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-frontend
     image: davidamacey/openaudio-frontend:${IMAGE_TAG:-latest}
+    pull_policy: never
     build:
       context: ./frontend
       dockerfile: Dockerfile.prod
@@ -314,8 +323,8 @@ services:
 
 volumes:
   pg18_data:
-    name: openaudio_pg18_data
+    name: ${COMPOSE_PROJECT_NAME:-openaudio}_pg18_data
   media:
-    name: openaudio_media
+    name: ${COMPOSE_PROJECT_NAME:-openaudio}_media
   redis_data:
-    name: openaudio_redis8_data
+    name: ${COMPOSE_PROJECT_NAME:-openaudio}_redis8_data
