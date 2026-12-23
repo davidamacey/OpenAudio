@@ -2,29 +2,20 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.db.models import Setting
+from app.repositories import settings as repo
 from app.schemas.system import AnalysisSettings
 
 KEY = "analysis"
 
 
 def load(db: Session) -> AnalysisSettings:
-    row = db.get(Setting, KEY)
-    return AnalysisSettings.model_validate(row.value) if row is not None else AnalysisSettings()
+    value = repo.get(db, KEY)
+    return AnalysisSettings.model_validate(value) if value is not None else AnalysisSettings()
 
 
 def save(db: Session, value: AnalysisSettings) -> AnalysisSettings:
-    data = value.model_dump(mode="json")
-    db.execute(
-        insert(Setting)
-        .values(key=KEY, value=data)
-        .on_conflict_do_update(
-            index_elements=[Setting.key], set_={"value": data, "updated_at": func.now()}
-        )
-    )
+    repo.upsert(db, KEY, value.model_dump(mode="json"))
     db.commit()
     return value

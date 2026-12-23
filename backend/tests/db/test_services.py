@@ -17,7 +17,14 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import Conflict, Invalid
 from app.db.enums import Layer, ModelTask, RequestedVia, Source
-from app.db.models import Annotation, ModelVersion, Recording, Speaker, TranscriptWord
+from app.db.models import (
+    Annotation,
+    Identity,
+    ModelVersion,
+    Recording,
+    Speaker,
+    TranscriptWord,
+)
 from app.ml.runtime import Diarization, Turn
 from app.repositories import analysis as analysis_repo
 from app.schemas.annotations import AnnotationCreate, AnnotationUpdate, BulkRequest, BulkSet
@@ -284,3 +291,22 @@ def test_a_new_speaker_pass_moves_the_transcript_to_its_speakers(db: Session) ->
     assert [s.run_id for s in speakers] == [new_run.id]
     assert db.get_one(Annotation, line.id).speaker_id == speakers[0].id
     assert db.get_one(TranscriptWord, word.id).speaker_id == speakers[0].id
+
+
+def test_taking_a_speaker_away_moves_the_old_identity_centroid(db: Session) -> None:
+    rec = factories.recording(db)
+    run = factories.run(db, rec, ModelTask.diarization)
+    a = factories.speaker(db, rec, run, "SPEAKER_00", factories.unit(0))
+    b = factories.speaker(db, rec, run, "SPEAKER_01", factories.unit(1))
+    old = identities.create_identity(
+        db, IdentityCreate(name="Old", speaker_ids=[a.public_id, b.public_id])
+    )
+    identities.create_identity(db, IdentityCreate(name="New", speaker_ids=[a.public_id]))
+    row = db.scalars(select(Identity).where(Identity.public_id == old.id)).one()
+    assert row.centroid is not None
+    assert list(map(float, row.centroid)) == pytest.approx(factories.unit(1), abs=1e-5)
+
+    c = factories.speaker(db, rec, run, "SPEAKER_02", factories.unit(2))
+    speakers.merge_speakers(db, SpeakerMerge(source_ids=[b.public_id], target_id=c.public_id))
+    db.refresh(row)
+    assert row.centroid is None

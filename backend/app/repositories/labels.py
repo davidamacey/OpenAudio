@@ -15,7 +15,6 @@ from app.db.models import (
     Annotation,
     LabelClass,
     ModelVersion,
-    Recording,
     Speaker,
     TranscriptWord,
 )
@@ -152,17 +151,6 @@ def class_public_ids(db: Session, class_ids: Sequence[int]) -> dict[int, UUID]:
     return dict(rows.all())
 
 
-def recording_refs(db: Session, recording_ids: Sequence[int]) -> dict[int, tuple[UUID, str]]:
-    if not recording_ids:
-        return {}
-    rows = db.execute(
-        select(Recording.id, Recording.public_id, Recording.name).where(
-            Recording.id.in_(set(recording_ids))
-        )
-    )
-    return {i: (p, n) for i, p, n in rows}
-
-
 def words_of(db: Session, annotation_ids: Sequence[int]) -> dict[int, list[TranscriptWord]]:
     """uq_transcript_words_annotation_id (annotation_id, idx)."""
     out: dict[int, list[TranscriptWord]] = defaultdict(list)
@@ -177,8 +165,9 @@ def words_of(db: Session, annotation_ids: Sequence[int]) -> dict[int, list[Trans
     return out
 
 
-def delete_words(db: Session, annotation_id: int) -> None:
-    db.execute(delete(TranscriptWord).where(TranscriptWord.annotation_id == annotation_id))
+def delete_words(db: Session, annotation_ids: Sequence[int]) -> None:
+    """uq_transcript_words_annotation_id."""
+    db.execute(delete(TranscriptWord).where(TranscriptWord.annotation_id.in_(annotation_ids)))
 
 
 def bulk_delete(db: Session, ids: Sequence[int]) -> int:
