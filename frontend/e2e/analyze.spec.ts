@@ -9,9 +9,10 @@ test('analyze fills the lanes, speakers and a clickable transcript', async ({ pa
   await expect(page.locator('[data-lane="speech"]')).toBeVisible({ timeout: JOB_TIMEOUT });
   await expect(page.locator('[data-lane^="speaker-"]').first()).toBeVisible();
 
+  // Each step's results show as that step ends; transcription is the slowest, so wait for it here.
   await page.getByRole('tab', { name: /^Transcript/ }).click();
   const segment = page.getByTestId('segment').first();
-  await expect(segment).toBeVisible();
+  await expect(segment).toBeVisible({ timeout: JOB_TIMEOUT });
   const word = segment.locator('p button').nth(1);
   await word.click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
