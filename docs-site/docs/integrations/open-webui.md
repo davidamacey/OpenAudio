@@ -10,7 +10,7 @@ the server. It calls the [`/v1` tool API](../api-reference/overview.md#the-tool-
 
 ## Set up
 
-1. In OpenAudio's `.env`, set `API_TOKEN`.
+1. In OpenAudio's `.env`, find `API_TOKEN`. Setup generated it; set one if it is empty.
 2. Set `OPENWEBUI_NETWORK` to the Docker network of Open WebUI.
 3. Append `:docker-compose.openwebui.yml` to `COMPOSE_FILE`.
 4. Run `./openaudio.sh start`. The API is now `http://openaudio-api:8080` on that network.

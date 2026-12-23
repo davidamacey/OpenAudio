@@ -34,6 +34,11 @@ class TooLarge(AppError):
     code = "too_large"
 
 
+class UnsupportedMediaType(AppError):
+    status = 415
+    code = "unsupported_media_type"
+
+
 class Unauthorized(AppError):
     status = 401
     code = "unauthorized"

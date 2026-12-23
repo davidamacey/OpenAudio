@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import email.message
 import json
 from typing import Annotated, Any, get_args
 from uuid import UUID
@@ -13,7 +14,8 @@ from pydantic import ValidationError
 from starlette.datastructures import UploadFile
 
 from app.api.deps import Config, Db, Store, require_token
-from app.core.errors import Invalid, NotFound
+from app.core.errors import Invalid, NotFound, UnsupportedMediaType
+from app.schemas.common import ErrorBody
 from app.schemas.tool import (
     OperationId,
     Operations,
@@ -59,6 +61,23 @@ def _known_operation(operation: object) -> None:
     """An unknown operation is 404 (it names a resource that does not exist), not a bad field."""
     if isinstance(operation, str) and operation not in get_args(OperationId):
         raise NotFound(f"unknown operation {operation!r}", code="unknown_operation")
+
+
+def _media_type(request: Request) -> str:
+    """JSON (`application/json`, `application/*+json`) or multipart; anything else is 415. FastAPI
+    parses a JSON body by the same rule and never without a Content-Type, so a page cannot send
+    `text/plain` (no CORS preflight) and have it read as JSON."""
+    message = email.message.Message()
+    message["content-type"] = request.headers.get("content-type", "")
+    media_type = message.get_content_type()
+    maintype, subtype = message.get_content_maintype(), message.get_content_subtype()
+    if media_type == "multipart/form-data":
+        return media_type
+    if maintype == "application" and (subtype == "json" or subtype.endswith("+json")):
+        return "application/json"
+    raise UnsupportedMediaType(
+        "send the job as application/json or multipart/form-data", code="unsupported_media_type"
+    )
 
 
 async def _read_json(request: Request) -> ToolJobRequest:
@@ -112,13 +131,18 @@ def status_feed(settings: Config) -> StatusFeed:
 @router.post(
     "/jobs",
     status_code=202,
-    responses={200: {"model": ToolJob}, 202: {"model": ToolJobAccepted}},
+    responses={
+        200: {"model": ToolJob},
+        202: {"model": ToolJobAccepted},
+        415: {"model": ErrorBody, "description": "The body is neither JSON nor multipart"},
+    },
     openapi_extra=_SUBMIT_BODY,
 )
 async def submit_job(
     request: Request, db: Db, settings: Config, store: Store, response: Response
 ) -> ToolJobAccepted | ToolJob:
-    if request.headers.get("content-type", "").startswith("multipart/form-data"):
+    media_type = _media_type(request)
+    if media_type == "multipart/form-data":
         form_body, upload = await _read_multipart(request)
         accepted = await run_in_threadpool(
             tool.submit_upload, db, store, settings, form_body, upload.file, upload.filename

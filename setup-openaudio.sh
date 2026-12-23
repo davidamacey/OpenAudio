@@ -47,7 +47,8 @@ Any setting of .env.example that is set in the environment is written to .env, f
 The one-line installer also reads OPENAUDIO_DIR (the install folder, default $HOME/openaudio) and
 OPENAUDIO_RAW_BASE (where the files are fetched from).
 
-.env is created once. Running setup again keeps it and only fills passwords that are still placeholders.
+.env is created once. Running setup again keeps it and only fills the passwords that are still placeholders,
+and API_TOKEN and ALLOWED_HOSTS while they are empty.
 EOF
 }
 
@@ -182,6 +183,32 @@ fill_passwords() {
     done
 }
 
+# This machine's names, comma-separated: a browser that opens OpenAudio by one of them is let through.
+machine_hosts() {
+    {
+        hostname 2> /dev/null || true
+        hostname -f 2> /dev/null || true
+    } \
+        | awk 'NF && !seen[$0]++' | paste -sd, -
+}
+
+# The /v1 token and the host names browsers may use; each only while it is empty, so a choice is kept.
+fill_access() {
+    local hosts
+    if [[ -z "$(get_env_value API_TOKEN)" ]]; then
+        set_env_value API_TOKEN "$(generate_password)"
+        log_success "Generated API_TOKEN: the tool API (/v1) now needs \"Authorization: Bearer <API_TOKEN>\""
+        log_info "Open WebUI: put API_TOKEN from $PWD/.env in the api_key Valve of the OpenAudio tool."
+    fi
+    if [[ -z "$(get_env_value ALLOWED_HOSTS)" ]]; then
+        hosts="$(machine_hosts)"
+        if [[ -n "$hosts" ]]; then
+            set_env_value ALLOWED_HOSTS "$hosts"
+            log_success "ALLOWED_HOSTS=$hosts (browsers may also use localhost and IP addresses)"
+        fi
+    fi
+}
+
 report_unused() {
     local unused
     unused="$(comm -23 \
@@ -218,6 +245,7 @@ setup_env() {
     apply_environment
     apply_mode
     fill_passwords
+    fill_access
     ask_settings
     report_unused
 }

@@ -1,4 +1,4 @@
-"""The FastAPI application: routers, CORS and one error shape `{"detail", "code"}`."""
+"""The FastAPI application: routers, CORS, the browser guard and one error shape `{"detail", "code"}`."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app.api.browser_guard import BrowserGuard
 from app.api.routes import (
     collections,
     jobs,
@@ -35,7 +36,7 @@ from app.schemas.common import ErrorBody
 API_PREFIX = "/api/v1"
 TOO_LARGE = "the upload is larger than MAX_UPLOAD_MB"
 ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
-    code: {"model": ErrorBody} for code in (400, 404, 409, 413, 422, 503)
+    code: {"model": ErrorBody} for code in (400, 403, 404, 409, 413, 422, 503)
 }
 
 
@@ -110,8 +111,10 @@ def create_app(
         lifespan=lifespan,
         responses=ERROR_RESPONSES,
     )
-    # Added first so CORS (added last, outermost) also wraps its 413 answers.
+    # Added first so CORS (added last, outermost) also wraps its 413 answers. The guard answers before
+    # an upload body is read.
     app.add_middleware(UploadLimit, max_bytes=settings.max_upload_bytes)
+    app.add_middleware(BrowserGuard, settings=settings)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_allow_origins,

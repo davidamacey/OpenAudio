@@ -80,7 +80,7 @@ curl -X POST http://localhost:5474/v1/jobs \
   -F file=@recording.wav
 ```
 
-Leave out the header when `API_TOKEN` is empty.
+Setup generates `API_TOKEN`; it is in `.env`. Leave out the header only when `API_TOKEN` is empty.
 
 A finished job has a `summary` in plain sentences, the recording with a link built from `PUBLIC_BASE_URL`, and
 `outputs` with a download address each.
@@ -90,5 +90,6 @@ A finished job has a `summary` in plain sentences, the recording with a link bui
 | 404 | `unknown_operation` | The operation does not exist. |
 | 409 | `not_ready` | A model is missing, or the file is still being ingested. |
 | 400 | `bad_params` | The parameters are wrong. |
+| 415 | `unsupported_media_type` | The body is neither `application/json` nor `multipart/form-data`. |
 
 A `source_url` must be a public address.

@@ -13,6 +13,12 @@ export DOCKER_LOG="$tmp/docker.log"
 fake_docker "$tmp/bin"
 project="$tmp/project"
 project_copy "$project"
+# This machine's names, as setup reads them for ALLOWED_HOSTS.
+cat > "$tmp/bin/hostname" << 'FAKE'
+#!/bin/bash
+if [[ "${1:-}" == -f ]]; then echo box.lan; else echo box; fi
+FAKE
+chmod +x "$tmp/bin/hostname"
 
 # Nothing of the developer's own settings reaches the runs.
 unset MODEL_STORE_DIR HF_TOKEN COMPOSE_FILE COMPOSE_PROJECT_NAME POSTGRES_PASSWORD REDIS_PASSWORD \
@@ -53,6 +59,11 @@ check "optional settings can be set too" "http://transcribe:8080" \
     "$(get_env_value OPENTRANSCRIBE_URL "$env_file")"
 check "the model store is created" yes "$([[ -d "$tmp/store" ]] && echo yes)"
 check "a clone uses the published images" "$prod" "$(compose_files)"
+token="$(get_env_value API_TOKEN "$env_file")"
+check "an API token is generated" 48 "${#token}"
+check_contains "and setup says where it goes in Open WebUI" "api_key" "$(cat "$tmp/err")"
+check "the token itself is not printed" "" "$(grep -F "$token" "$tmp/err" || true)"
+check "the machine's names are allowed hosts" "box,box.lan" "$(get_env_value ALLOWED_HOSTS "$env_file")"
 
 echo "RETIRED_SETTING=old-value" >> "$env_file"
 run_setup
@@ -61,6 +72,15 @@ check "a second run keeps the model store" "$tmp/store" "$(get_env_value MODEL_S
 check_contains "a variable nothing reads is reported" "RETIRED_SETTING" "$(cat "$tmp/err")"
 check "its value is not printed" "" "$(grep -F 'old-value' "$tmp/err" || true)"
 check "a known optional setting is not reported" "" "$(grep -F 'OPENTRANSCRIBE_URL' "$tmp/err" || true)"
+check "a second run keeps the API token" "$token" "$(get_env_value API_TOKEN "$env_file")"
+set_env_value ALLOWED_HOSTS "audio.example.org" "$env_file"
+set_env_value API_TOKEN "" "$env_file"
+run_setup
+check "a chosen ALLOWED_HOSTS is kept" "audio.example.org" "$(get_env_value ALLOWED_HOSTS "$env_file")"
+check "an empty API token is filled" 48 "$(get_env_value API_TOKEN "$env_file" | tr -d '\n' | wc -c)"
+set_env_value ALLOWED_HOSTS "" "$env_file"
+run_setup
+check "an empty ALLOWED_HOSTS is filled" "box,box.lan" "$(get_env_value ALLOWED_HOSTS "$env_file")"
 
 # The modes.
 setup -- --env-only --dev

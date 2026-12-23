@@ -63,7 +63,8 @@ example `--yes` to install without questions.
 <http://localhost:5474/docs>.
 
 There are no user accounts, and the web UI and API listen on every network interface: run it on a network you
-trust, or set `API_BIND_ADDRESS=127.0.0.1` in `.env`. Set `API_TOKEN` to protect `/v1`.
+trust, or set `API_BIND_ADDRESS=127.0.0.1` in `.env`. Setup generates `API_TOKEN`, which protects `/v1`;
+to open the web UI by a host name other than this machine's, add it to `ALLOWED_HOSTS`.
 
 `./openaudio.sh help` lists the other commands (stop, logs, restart and so on).
 

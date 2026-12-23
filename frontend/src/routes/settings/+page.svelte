@@ -73,11 +73,12 @@
   }
 
   const origin = location.origin;
-  const curl = `curl -F file=@interview.wav -F operation=clean -F wait_s=60 \\
+  const curl = `curl -H "Authorization: Bearer $API_TOKEN" \\
+  -F file=@interview.wav -F operation=clean -F wait_s=60 \\
   ${origin}/v1/jobs`;
   const webui = `Tool file: integrations/openwebui/openaudio_tools.py
 Valve base_url: http://openaudio-api:8080
-Valve api_key: the API_TOKEN of this server, if one is set`;
+Valve api_key: API_TOKEN in the .env of this server`;
 </script>
 
 <PageShell title="Settings">
