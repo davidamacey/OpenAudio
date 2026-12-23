@@ -442,12 +442,7 @@ def submit_upload(
         via=VIA,
         parent=parent,
     )
-    rec = admitted.recording
-    if not admitted.new and rec.status != RecordingStatus.ready:
-        raise Conflict(
-            "the same file is still being ingested; send it again when it is ready",
-            code="not_ready",
-        )
+    rec = admitted.require_ready()
     parent.recording_id = rec.id
     spec.build(db, params, rec.id, parent)
     flow.start_children(db, parent)

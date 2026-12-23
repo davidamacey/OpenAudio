@@ -89,7 +89,7 @@ def _upload(db: FakeDb, settings: Settings, store: Store, data: bytes = b"RIFF a
 
 
 def _same_file(monkeypatch: pytest.MonkeyPatch, rec: Recording | None) -> None:
-    monkeypatch.setattr(rec_repo, "original_by_sha", lambda _db, _sha: rec)
+    monkeypatch.setattr(rec_repo, "original_by_sha", lambda _db, _sha, **_kw: rec)
 
 
 def _scratch_files(settings: Settings) -> list[Path]:
@@ -196,7 +196,7 @@ def test_the_loser_of_two_identical_uploads_gets_the_winner(
     winner = fake.recording(RecordingStatus.ingesting, original_key="originals/w.wav")
     winner_job = fake.new(JobKind.ingest, status=JobStatus.queued, recording_id=winner.id)
     looks = iter([None, winner])
-    monkeypatch.setattr(rec_repo, "original_by_sha", lambda _db, _sha: next(looks))
+    monkeypatch.setattr(rec_repo, "original_by_sha", lambda _db, _sha, **_kw: next(looks))
     violation = SimpleNamespace(
         diag=SimpleNamespace(constraint_name="uq_recordings_source_sha256_original")
     )
@@ -213,3 +213,85 @@ def test_the_loser_of_two_identical_uploads_gets_the_winner(
     assert accepted.recording is winner and accepted.job is winner_job
     assert db.sent() == [] and _scratch_files(settings) == []
     assert not any(isinstance(j, Job) and j.kind == JobKind.ingest for j in db.added)
+
+
+# --- review items 4 and 6: one locked dedupe decision for uploads and URL imports --------------
+
+
+def _violation_on_insert(db: FakeDb, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The next new recording hits the unique index, as when another upload committed it first."""
+    violation = SimpleNamespace(
+        diag=SimpleNamespace(constraint_name="uq_recordings_source_sha256_original")
+    )
+    real_flush = db.flush
+
+    def flush() -> None:
+        if any(isinstance(o, Recording) and o.id is None for o in db.added):
+            db.added = [o for o in db.added if not isinstance(o, Recording)]
+            raise IntegrityError("INSERT INTO recordings", {}, cast(Exception, violation))
+        real_flush()
+
+    monkeypatch.setattr(db, "flush", flush)
+
+
+def test_a_reupload_decides_on_the_locked_row(
+    fake: FakeJobs, db: FakeDb, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rec = fake.recording(RecordingStatus.failed, original_key="originals/x.wav")
+    reads: list[dict[str, Any]] = []
+
+    def original_by_sha(_db: Any, _sha: str, **kw: Any) -> Recording:
+        reads.append(kw)
+        return rec
+
+    monkeypatch.setattr(rec_repo, "original_by_sha", original_by_sha)
+    _upload(db, settings, Store(tmp_path))
+    assert reads and all(kw.get("for_update") for kw in reads)
+
+
+def _import(
+    fake: FakeJobs,
+    db: FakeDb,
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Job:
+    job = fake.new(
+        JobKind.url_import, params={"url": "https://example.org/take.wav"}, celery_id="c"
+    )
+
+    def download(_url: str, target: Path, *_a: Any, **_k: Any) -> tuple[str, str, int]:
+        target.write_bytes(b"RIFF audio")
+        return "https://example.org/take.wav", "ab" * 32, 10
+
+    monkeypatch.setattr(context, "session_scope", lambda: scope(db))
+    monkeypatch.setattr(context, "get_settings", lambda: settings)
+    monkeypatch.setattr(context, "get_storage", lambda: Store(tmp_path / "media"))
+    monkeypatch.setattr(ingest_handler, "download", download)
+    monkeypatch.setattr(ingest_handler, "ingest_file", lambda *_a: 1.0)
+    monkeypatch.setattr(ingest_handler, "_queue_fingerprint", lambda *_a: None)
+    context.execute(job.id, ingest_handler.run_url_import)
+    return job
+
+
+def test_a_url_import_that_loses_the_race_to_an_upload_ends_as_a_duplicate(
+    fake: FakeJobs, db: FakeDb, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    winner = fake.recording(RecordingStatus.ready, original_key="originals/w.wav")
+    looks = iter([None, winner])
+    monkeypatch.setattr(rec_repo, "original_by_sha", lambda _db, _sha, **_kw: next(looks))
+    _violation_on_insert(db, monkeypatch)
+    job = _import(fake, db, settings, tmp_path, monkeypatch)
+    assert job.status == JobStatus.succeeded, job.error
+    assert job.result["duplicate"] is True and job.recording_id == winner.id
+
+
+def test_a_url_import_of_a_file_still_being_ingested_is_not_called_a_duplicate(
+    fake: FakeJobs, db: FakeDb, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rec = fake.recording(RecordingStatus.ingesting, original_key="originals/x.wav")
+    _same_file(monkeypatch, rec)
+    job = _import(fake, db, settings, tmp_path, monkeypatch)
+    assert job.status == JobStatus.failed and "still being ingested" in (job.error or "")
+    assert "Already in the library" not in (job.summary or "")
+    assert job.recording_id is None and rec.status == RecordingStatus.ingesting

@@ -43,11 +43,13 @@ def ids_for_public(db: Session, public_ids: Sequence[UUID]) -> dict[UUID, int]:
     return dict(rows.all())
 
 
-def original_by_sha(db: Session, sha256: str) -> Recording | None:
-    """uq_recordings_source_sha256_original (partial, parent_id IS NULL)."""
-    return db.scalars(
-        select(Recording).where(Recording.source_sha256 == sha256, Recording.parent_id.is_(None))
-    ).one_or_none()
+def original_by_sha(db: Session, sha256: str, *, for_update: bool = False) -> Recording | None:
+    """uq_recordings_source_sha256_original (partial, parent_id IS NULL). Locked, the row read
+    replaces what the session held, so a decision is made on the committed state."""
+    stmt = select(Recording).where(Recording.source_sha256 == sha256, Recording.parent_id.is_(None))
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    return db.scalars(stmt).one_or_none()
 
 
 def list_page(
