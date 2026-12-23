@@ -45,6 +45,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - List cursors carry public ids only; a page whose cursor row was deleted reloads from the start
   (`bad_cursor`).
 - The interface reads its limits from the API and types every call from the API contract.
+- Deleting recordings first ends their open jobs, so a batch never waits on a deleted step.
+- Deleting many recordings runs as a job, one recording family at a time:
+  `POST /api/v1/recordings/bulk-delete` answers `202`, poll `GET /api/v1/recordings/bulk-delete/{delete_id}`.
+- A batch moves on from counts of its steps instead of reading every step, and the next wave comes from an
+  index (migration `0003_job_children_order`).
+- Two uploads or URL imports of the same failed file at once start one ingest; a URL import of a file still
+  being ingested answers not ready, as uploads do.
+- Pages of labels and transcript words neither skip nor repeat rows when a label on the page boundary is
+  moved.
+- A queued step is failed as lost only when no worker has taken work from its queue for 12 hours, so a long
+  GPU queue is not failed.
 
 ## [0.2.0]
 
