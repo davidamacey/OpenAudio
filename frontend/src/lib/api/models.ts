@@ -25,6 +25,7 @@ export type {
   Job,
   JobKind,
   JobStatus,
+  JobStep,
   LabelClass,
   LabelImportResult,
   Layer,

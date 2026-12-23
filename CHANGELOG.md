@@ -108,6 +108,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Cancelling a job stops a step that is waiting on OpenTranscribe.
 - `openaudio.sh restart` stops the services and starts them in dependency order, waiting until they are
   healthy, so the API no longer starts while PostgreSQL is still restarting (for example after a restore).
+- During an analysis the recording page shows each step's results as soon as that step is done (speakers
+  appear while the transcript is still running), instead of only when the whole analysis ends.
 
 ## [0.2.0]
 

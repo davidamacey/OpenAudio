@@ -5,7 +5,7 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { ApiError } from '#lib/api/client.js';
 import { getJob } from '#lib/api/jobs.js';
-import type { Job } from '#lib/api/models.js';
+import type { Job, JobStep } from '#lib/api/models.js';
 import { isFinished } from '#lib/jobs.js';
 
 export const MIN_DELAY_MS = 1000;
@@ -14,6 +14,7 @@ export const MAX_DELAY_MS = 5000;
 export class JobStore {
   jobs = new SvelteMap<string, Job>();
   #listeners = new SvelteSet<(job: Job) => void>();
+  #stepListeners = new SvelteSet<(job: Job, step: JobStep) => void>();
   #finished = new SvelteSet<string>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #delay = MIN_DELAY_MS;
@@ -48,6 +49,13 @@ export class JobStore {
     return () => this.#listeners.delete(listener);
   }
 
+  /** Called once for each step of a tracked job that reaches an end state while the job runs, so a
+   * page can show a step's results without waiting for the slowest one. Returns the unsubscribe. */
+  onStepFinished(listener: (job: Job, step: JobStep) => void): () => void {
+    this.#stepListeners.add(listener);
+    return () => this.#stepListeners.delete(listener);
+  }
+
   async tick(): Promise<void> {
     let moved = false;
     await Promise.all(
@@ -56,6 +64,7 @@ export class JobStore {
           const job = await this.read(before.id);
           if (job.status !== before.status || job.progress !== before.progress) moved = true;
           this.jobs.set(job.id, job);
+          this.#endSteps(before, job);
           if (isFinished(job.status)) this.#end(job);
         } catch (err) {
           // A deleted job stops being watched; any other failure is retried more slowly.
@@ -69,6 +78,15 @@ export class JobStore {
   stop(): void {
     clearTimeout(this.#timer);
     this.#timer = undefined;
+  }
+
+  #endSteps(before: Job, job: Job): void {
+    const endedBefore = (id: string) =>
+      before.steps.some((s) => s.id === id && isFinished(s.status));
+    for (const step of job.steps) {
+      if (!isFinished(step.status) || endedBefore(step.id)) continue;
+      for (const listener of this.#stepListeners) listener(job, step);
+    }
   }
 
   #end(job: Job): void {

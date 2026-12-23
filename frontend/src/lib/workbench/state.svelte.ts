@@ -121,9 +121,10 @@ export class Workbench {
     return job;
   }
 
-  /** Reload what a job changed when it ends. Returns the unsubscribe. */
+  /** Reload what a job changed when it ends, and what each of its steps changed as it succeeds, so
+   * speakers show while the transcript is still running. Returns the unsubscribe. */
   watch(): () => void {
-    return jobStore.onFinished((job) => {
+    const offJob = jobStore.onFinished((job) => {
       const own = job.recording_id === this.id || this.#jobs.some((j) => j.id === job.id);
       if (!own && !concerns(job, this.id)) return;
       // A batch is not one of this recording's jobs, but what it changed is shown.
@@ -133,6 +134,16 @@ export class Workbench {
         else await this.refreshResults();
       })();
     });
+    const offStep = jobStore.onStepFinished((job, step) => {
+      // The job's own end reloads everything once, so a step ending with it adds nothing.
+      if (isFinished(job.status) || step.status !== 'succeeded') return;
+      if (step.recording_id !== this.id && job.recording_id !== this.id) return;
+      void this.refreshResults();
+    });
+    return () => {
+      offJob();
+      offStep();
+    };
   }
 
   async #read(read: () => Promise<unknown>): Promise<void> {
