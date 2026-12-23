@@ -55,7 +55,6 @@ from app.schemas.tool import (
 from app.schemas.understanding import AskParams, FindClipParams
 from app.services import ask as ask_service
 from app.services import ingest
-from app.services.served import ServedFile
 from app.services.work import build_analyze_chain
 from app.sound.fetch import FetchError, check_url
 from app.storage.base import Storage
@@ -523,13 +522,6 @@ async def wait_for(db: Session, settings: Settings, job_id: UUID, wait_s: float)
         if current.status in ("succeeded", "failed", "cancelled"):
             return current
     return None
-
-
-def output_file(db: Session, store: Storage, output_id: UUID) -> ServedFile:
-    out = jobs_repo.output_by_public_id(db, output_id)
-    if out is None or out.storage_key is None or not store.exists(out.storage_key):
-        raise NotFound("output not found")
-    return ServedFile(store.local_path(out.storage_key), out.media_type, out.name)
 
 
 def status_feed(settings: Settings) -> StatusFeed:

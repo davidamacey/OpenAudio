@@ -24,7 +24,7 @@ from app.schemas.tool import (
     ToolUpload,
 )
 from app.schemas.understanding import MAX_SEARCH_LIMIT, ToolSearchResults
-from app.services import search, tool
+from app.services import exports, search, tool
 
 router = APIRouter(prefix="/v1", tags=["tool"], dependencies=[Depends(require_token)])
 
@@ -159,5 +159,5 @@ def job_status(db: Db, settings: Config, job_id: UUID) -> ToolJob:
     responses={200: {"content": {"application/octet-stream": {}}}},
 )
 def output(db: Db, store: Store, output_id: UUID) -> FileResponse:
-    served = tool.output_file(db, store, output_id)
+    served = exports.output_file(db, store, output_id)
     return FileResponse(served.path, media_type=served.media_type, filename=served.filename)
