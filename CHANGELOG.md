@@ -19,6 +19,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The API refuses DNS rebinding (a browser request naming an unknown host) and writes from another site's
   page (`403 cross_site_request`, with `Sec-Fetch-Site` or `Origin`); `/v1/jobs` accepts only JSON
   (`415 unsupported_media_type`).
+- The PostgreSQL image no longer ships GnuPG and the libraries only it needed, and the GPU image no longer
+  ships orjson (both carried unfixed HIGH or CRITICAL findings). Every remaining unfixed finding in the
+  images is listed with its reason in `scripts/release/trivy-allowlist.txt`, and the release gate fails
+  on any other.
 
 ### Added
 
