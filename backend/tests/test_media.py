@@ -46,11 +46,23 @@ CASES = {
     "m4a": ("-c:a", "aac"),
     "aac": ("-c:a", "aac", "-f", "adts"),
     "webm": ("-c:a", "libopus"),
+    "opus": ("-c:a", "libopus"),
+    "aiff": (),
+    "au": (),
+    "caf": ("-c:a", "pcm_s16le"),
+    "w64": (),
+    "wv": ("-c:a", "wavpack"),
+    "ac3": ("-c:a", "ac3"),
+    "eac3": ("-c:a", "eac3"),
+    "wma": ("-c:a", "wmav2"),
 }
 VIDEO_CASES = {
     "mp4": ("-c:v", "libx264", "-c:a", "aac"),
     "mkv": ("-c:v", "libx264", "-c:a", "aac"),
     "webm": ("-c:v", "libvpx-vp9", "-c:a", "libopus"),
+    "mov": ("-c:v", "libx264", "-c:a", "aac"),
+    "flv": ("-c:v", "flv", "-c:a", "aac"),
+    "mpg": ("-c:v", "mpeg2video", "-c:a", "mp2"),
 }
 
 
