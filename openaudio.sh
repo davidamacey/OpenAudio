@@ -181,8 +181,10 @@ main() {
             ;;
         restart)
             require_env
-            docker compose restart "$@"
-            # restart returns before the healthchecks pass; up --wait waits for them, as start does.
+            # Not `compose restart`: it restarts every container at once, ignoring depends_on, so the API
+            # could migrate while PostgreSQL was still restarting. up --wait starts in dependency order and
+            # waits for the healthchecks, as start does.
+            docker compose stop "$@"
             start
             ;;
         status)

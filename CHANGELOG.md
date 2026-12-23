@@ -102,6 +102,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   200), duplicates first, and `omitted` says how many were left out; the Find tab says so.
 - Deleting a recording while another recording's fingerprint job runs no longer fails that job.
 - Cancelling a job stops a step that is waiting on OpenTranscribe.
+- `openaudio.sh restart` stops the services and starts them in dependency order, waiting until they are
+  healthy, so the API no longer starts while PostgreSQL is still restarting (for example after a restore).
 
 ## [0.2.0]
 

@@ -57,8 +57,13 @@ run health
 check "health fails on a service that does not exist" 1 "$status"
 
 run restart
-check_contains "restart restarts the services" "compose restart" "$(cat "$DOCKER_LOG")"
-check_contains "and waits until they are healthy, as start does" "up -d --wait" "$(cat "$DOCKER_LOG")"
+# `compose restart` restarts every container at once, ignoring depends_on, so the API could migrate while
+# PostgreSQL was still restarting (release round, 2026-12-23). Stop, then start in dependency order.
+check_contains "restart stops the services" "compose stop" "$(cat "$DOCKER_LOG")"
+check_contains "and starts them in order, waiting until healthy" "up -d --wait" "$(cat "$DOCKER_LOG")"
+check "and never restarts them all at once" "" "$(grep -F "compose restart" "$DOCKER_LOG" || true)"
+check "stop comes before start" "stop up" \
+    "$(grep -oE "compose (stop|up)" "$DOCKER_LOG" | awk '{print $2}' | paste -sd' ' -)"
 NO_GPU=1 run restart
 check_contains "restart without a GPU keeps the GPU worker at 0" "--scale celery-gpu-worker=0" "$(cat "$DOCKER_LOG")"
 
