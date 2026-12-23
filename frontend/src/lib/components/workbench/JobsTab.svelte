@@ -1,5 +1,6 @@
 <!-- Everything that has run, or is running, on this recording. -->
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { errorText } from '#lib/api/client.js';
   import type { IntegrityReport } from '#lib/api/models.js';
   import { verifyOriginal } from '#lib/api/recordings.js';
@@ -12,14 +13,16 @@
 
   let report = $state<IntegrityReport | null>(null);
   let checking = $state(false);
+  const leaving = new AbortController();
+  onDestroy(() => leaving.abort());
 
   async function verify() {
     if (checking) return;
     checking = true;
     try {
-      report = await verifyOriginal(workbench.id);
+      report = await verifyOriginal(workbench.id, leaving.signal);
     } catch (err) {
-      toast.error(errorText(err));
+      if (!leaving.signal.aborted) toast.error(errorText(err));
     } finally {
       checking = false;
     }

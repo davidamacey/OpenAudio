@@ -62,9 +62,24 @@ export const listVersions = async (id: string): Promise<Recording[]> =>
 export const getPeaks = async (id: string): Promise<Peaks> =>
   (await http.get<api.Peaks>(`/recordings/${id}/peaks`)).data;
 
-/** Re-hashes the stored original and compares it with the hash taken at upload. */
-export const verifyOriginal = async (id: string): Promise<IntegrityReport> =>
-  (await http.post<api.IntegrityReport>(`/recordings/${id}/verify`)).data;
+const VERIFY_POLL_MS = 2000;
+/** A check the server has dropped reads "pending" for ever, so the wait is bounded. */
+const VERIFY_DEADLINE_MS = 10 * 60_000;
+
+/** Queues a re-hash of the stored original against its upload hash and waits for the answer. */
+export async function verifyOriginal(id: string, signal?: AbortSignal): Promise<IntegrityReport> {
+  let check = (await http.post<api.IntegrityCheck>(`/recordings/${id}/verify`)).data;
+  const deadline = Date.now() + VERIFY_DEADLINE_MS;
+  while (check.status === 'pending') {
+    if (Date.now() >= deadline) throw new Error('Verification did not finish.');
+    await new Promise((resolve) => setTimeout(resolve, VERIFY_POLL_MS));
+    signal?.throwIfAborted();
+    const url = `/recordings/${id}/verify/${check.check_id}`;
+    check = (await http.get<api.IntegrityCheck>(url, { signal })).data;
+  }
+  if (!check.report) throw new Error(check.error ?? 'Verification failed.');
+  return check.report;
+}
 
 export const audioUrl = (id: string): string =>
   `${API_BASE}/recordings/${id}/audio?variant=canonical`;
