@@ -17,6 +17,7 @@ from app.db.models import Annotation, Recording, TranscriptWord
 from app.labels import formats
 from app.repositories import labels as repo
 from app.repositories import recordings as rec_repo
+from app.repositories import speakers as speakers_repo
 from app.repositories.paging import decode_cursor, encode_cursor, split_page
 from app.schemas import annotations as wire
 from app.schemas.common import Page, Ref
@@ -31,7 +32,7 @@ EPS = 1e-6
 
 
 def to_wire(db: Session, rows: Sequence[Annotation]) -> list[wire.Annotation]:
-    recs = repo.recording_refs(db, [r.recording_id for r in rows])
+    recs = speakers_repo.recording_refs(db, [r.recording_id for r in rows])
     speakers = repo.speaker_public_ids(db, [r.speaker_id for r in rows if r.speaker_id])
     classes = repo.class_public_ids(db, [r.label_class_id for r in rows if r.label_class_id])
     models = repo.model_keys(db, [r.run_id for r in rows if r.run_id])
@@ -58,7 +59,7 @@ def to_wire(db: Session, rows: Sequence[Annotation]) -> list[wire.Annotation]:
 
 
 def _review_items(db: Session, rows: Sequence[Annotation]) -> list[wire.ReviewItem]:
-    recs = repo.recording_refs(db, [r.recording_id for r in rows])
+    recs = speakers_repo.recording_refs(db, [r.recording_id for r in rows])
     return [
         wire.ReviewItem(
             annotation=a, recording=Ref(id=recs[r.recording_id][0], name=recs[r.recording_id][1])

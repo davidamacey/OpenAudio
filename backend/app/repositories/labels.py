@@ -15,7 +15,6 @@ from app.db.models import (
     Annotation,
     LabelClass,
     ModelVersion,
-    Recording,
     Speaker,
     TranscriptWord,
 )
@@ -150,17 +149,6 @@ def class_public_ids(db: Session, class_ids: Sequence[int]) -> dict[int, UUID]:
         select(LabelClass.id, LabelClass.public_id).where(LabelClass.id.in_(set(class_ids)))
     )
     return dict(rows.all())
-
-
-def recording_refs(db: Session, recording_ids: Sequence[int]) -> dict[int, tuple[UUID, str]]:
-    if not recording_ids:
-        return {}
-    rows = db.execute(
-        select(Recording.id, Recording.public_id, Recording.name).where(
-            Recording.id.in_(set(recording_ids))
-        )
-    )
-    return {i: (p, n) for i, p, n in rows}
 
 
 def words_of(db: Session, annotation_ids: Sequence[int]) -> dict[int, list[TranscriptWord]]:
