@@ -15,6 +15,10 @@ ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_COMPILE_BYTECODE_TIMEOUT=600 UV_P
 COPY requirements/gpu.lock /tmp/gpu.lock
 RUN uv venv /opt/venv \
     && uv pip install --python /opt/venv/bin/python --no-deps --no-cache --torch-backend cu130 -r /tmp/gpu.lock
+# orjson 3.13.0 (lhotse and perception-models list it) has an unfixed CRITICAL, CVE-2026-120506, and PyPI has
+# nothing newer as of 2026-12-22. Its only importers, lhotse's manifest reader and torch's profiler, fall
+# back to the json module without it. Drop this line once a fixed orjson is in gpu.lock.
+RUN uv pip uninstall --python /opt/venv/bin/python orjson
 
 FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS runtime
 # ffmpeg supplies the shared libraries torchcodec loads. NeMo compiles its Triton kernels on first use,
