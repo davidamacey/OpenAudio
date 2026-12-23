@@ -49,15 +49,17 @@ def list_page(
     recording_id: int,
     *,
     layer: Layer | None,
-    after: UUID | None,
+    after: tuple[UUID, float] | None,
     limit: int,
 ) -> list[Annotation]:
-    """ix_annotations_recording_layer_start, cursor (start_s, id)."""
+    """ix_annotations_recording_layer_start, cursor (start_s, id). The cursor carries the start
+    the page ended on (a person may have moved that row since); its public id gives the id."""
     stmt = select(Annotation).where(Annotation.recording_id == recording_id)
     if layer is not None:
         stmt = stmt.where(Annotation.layer == layer)
     if after is not None:
-        start, aid = cursor_row(db, Annotation, after, Annotation.start_s, Annotation.id)
+        public_id, start = after
+        (aid,) = cursor_row(db, Annotation, public_id, Annotation.id)
         stmt = stmt.where(
             or_(Annotation.start_s > start, and_(Annotation.start_s == start, Annotation.id > aid))
         )

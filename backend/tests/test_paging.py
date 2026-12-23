@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import base64
 import json
+import math
+import struct
 from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -17,6 +19,7 @@ from uuid import uuid4
 import pytest
 
 from app.core.errors import Invalid
+from app.repositories import paging
 from app.schemas.annotations import Annotation
 from app.schemas.speakers import Speaker
 from app.schemas.understanding import Question
@@ -119,11 +122,16 @@ LISTS: list[Callable[[Patch, list[SimpleNamespace]], Any]] = [
     _identities,
     _appearances,
     _questions,
-    _annotations,
-    _transcript,
     _review,
     _search,
 ]
+# Sorted by a column a person can edit (start_s): the cursor also carries the value the page ended
+# on, so an edit of that row between pages neither skips nor repeats the rows after it.
+KEYED_LISTS: list[Callable[[Patch, list[SimpleNamespace]], Any]] = [_annotations, _transcript]
+
+
+def _raw(cursor: str) -> bytes:
+    return base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
 
 
 @pytest.mark.parametrize("listing", LISTS, ids=lambda f: f.__name__.strip("_"))
@@ -132,7 +140,29 @@ def test_the_next_cursor_holds_only_the_last_rows_public_id(
 ) -> None:
     rows = _rows()
     cursor = listing(monkeypatch, rows).next_cursor
-    assert base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)) == rows[0].public_id.bytes
+    assert _raw(cursor) == rows[0].public_id.bytes
+
+
+@pytest.mark.parametrize("listing", KEYED_LISTS, ids=lambda f: f.__name__.strip("_"))
+def test_a_time_ordered_cursor_holds_the_public_id_and_the_start_it_ended_on(
+    monkeypatch: Patch, listing: Callable[[Patch, list[SimpleNamespace]], Any]
+) -> None:
+    rows = _rows()
+    cursor = listing(monkeypatch, rows).next_cursor
+    assert _raw(cursor) == rows[0].public_id.bytes + struct.pack(">d", rows[0].start_s)
+    assert paging.decode_keyed_cursor(cursor) == (rows[0].public_id, rows[0].start_s)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [uuid4().bytes, uuid4().bytes + struct.pack(">d", math.nan), b"x" * 30],
+    ids=["no-start", "not-a-number", "wrong-length"],
+)
+def test_a_time_ordered_cursor_without_a_start_is_refused(raw: bytes) -> None:
+    cursor = base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    with pytest.raises(Invalid) as caught:
+        paging.decode_keyed_cursor(cursor)
+    assert caught.value.code == "bad_cursor"
 
 
 @pytest.mark.parametrize(
