@@ -51,9 +51,8 @@ def test_queues_and_routes() -> None:
         assert routes[task_name(kind)] == {"queue": queue_for(kind)}
     assert queue_for(JobKind.diarization) == "gpu"
     assert queue_for(JobKind.vad) == "cpu"
-    assert queue_for(JobKind.enhance) == "cpu"
-    assert queue_for(JobKind.separation) == "gpu"
-    assert queue_for(JobKind.understand) == "engine", "a job that waits holds no GPU worker"
+    for kind in (JobKind.understand, JobKind.enhance, JobKind.separation):
+        assert queue_for(kind) == "engine", "a job that waits holds no GPU worker"
     assert "openaudio.reap_stale_jobs" in celery_app.tasks
 
 

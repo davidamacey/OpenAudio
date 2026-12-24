@@ -158,8 +158,8 @@ def test_a_tool_request_for_voices_needs_the_engine(
 ) -> None:
     """Praat is still in the image, for a selection; it does not make this one ready."""
     monkeypatch.setattr(get_settings(), "engine_url", "")
-    found = tool._engine_tasks(cast(Session, None), engine_steps.why_off())
-    assert found == {"voice": "not_deployed", "noise": "not_deployed"}
+    found = tool._engine_tasks(cast(Session, None), tool._engine_off())
+    assert found == dict.fromkeys(("voice", "noise", "enhance", "separation"), "not_deployed")
     reason = tool._tasks_off_reason(get_settings(), ("voice",), {}, found)
     assert reason == "no voice: the audio engine is not deployed on this install"
 
@@ -206,7 +206,8 @@ def asked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[FakeEngin
     engine_steps.forget()
     with serving(engine) as target:
         client = EngineClient(target, secret)
-        monkeypatch.setattr(engine_steps, "get_client", lambda: client)
+        for connect in ("get_client", "get_sound_client"):
+            monkeypatch.setattr(engine_steps, connect, lambda: client)
         yield engine
         client.close()
     engine_steps.forget()

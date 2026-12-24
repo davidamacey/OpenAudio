@@ -10,6 +10,8 @@ from app.core.config import get_settings
 from app.core.errors import Conflict, NotFound
 from app.db.enums import JobKind, JobStatus, RequestedVia
 from app.db.models import Job
+from app.engine.capability import SOUND
+from app.engine.reasons import NOT_DEPLOYED, off_in_words
 from app.jobs import flow
 from app.jobs.params import (
     PARENT_KINDS,
@@ -124,6 +126,8 @@ def retry_job(db: Session, job_id: UUID) -> JobOut:
         why := ask_service.listen_off_reason(get_settings())
     ):
         raise Conflict(why, code="not_ready")
+    if old.kind in SOUND and not get_settings().has_sound_engine:
+        raise Conflict(off_in_words(old.kind, NOT_DEPLOYED), code="not_ready")
     # How long the old one waited for the engine says nothing about this one.
     kind, params = (
         old.kind,

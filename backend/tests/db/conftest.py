@@ -20,9 +20,10 @@ from app.core.config import get_settings
 from app.db.models import Collection, Identity, Job, Recording
 from app.engine.client import EngineClient
 from app.jobs import claims, flow
+from app.services import engine_steps
 from app.storage.local import LocalStorage
 from app.workers import context, engine_job
-from app.workers.handlers import understand
+from app.workers.handlers import sound_tools, understand
 from tests.engine.fake_engine import SECRET, FakeEngine, serving
 
 type Counted = Callable[[Session], AbstractContextManager[list[str]]]
@@ -163,8 +164,16 @@ def ai(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, media: Path) -> Iterator
         client = EngineClient(target, secret, tick_s=0.01)
         for module in (understand, engine_job):
             monkeypatch.setattr(module, "get_client", lambda: client)
+        monkeypatch.setattr(sound_tools, "get_sound_client", lambda: client)
         monkeypatch.setattr(get_settings(), "engine_url", f"http://{target}")
         # The task that stops jobs in the engine, without the broker.
         monkeypatch.setattr(flow, "_celery_cancel_in_engine", engine_job.cancel_jobs)
         yield fake
         client.close()
+
+
+@pytest.fixture
+def sound_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An engine for sounds is set up and offers everything; nothing asks it."""
+    monkeypatch.setattr(get_settings(), "engine_sound_url", "http://ot-engine:8711")
+    monkeypatch.setattr(engine_steps, "why_sound_off", dict)

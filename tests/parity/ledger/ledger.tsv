@@ -45,3 +45,4 @@ backend/tests/test_identity_centroids.py::test_new_identity_recomputes_the_one_i
 backend/tests/test_identity_centroids.py::test_merging_speakers_recomputes_the_identities_of_the_sources	The mean is made in the database now: backend/tests/db/test_services.py::test_taking_a_speaker_away_moves_the_old_identity_centroid
 backend/tests/db/test_engine_speech_migration.py::test_a_centroid_of_one_model_stays_and_a_mix_goes	backend/tests/db/test_engine_speech_migration.py::test_a_centroid_is_made_again_from_the_newest_model
 backend/tests/db/test_voice_space.py::test_merged_speakers_keep_the_voice_of_the_one_that_stays	backend/tests/db/test_voice_space.py::test_merged_speakers_keep_the_voice_of_the_newest_model
+backend/tests/test_gpu_budget.py::test_a_separation_size_that_cannot_fit_is_refused	The engine separates, and says itself what it has no room for: backend/tests/test_sound_requests.py::test_the_tools_say_what_the_engine_for_sounds_offers

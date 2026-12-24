@@ -43,12 +43,12 @@ def test_clean_lowers_the_noise_floor_and_the_child_can_be_analysed(
     api.run(f"/api/v1/recordings/{child_id}/analyze", {"steps": ["vad"]})
 
 
-@pytest.mark.parametrize("size", ["small", "base"])
-def test_separate_gives_stem_and_residual(api: Api, size: str) -> None:
+@pytest.mark.parametrize("preset", ["fast", "balanced"])
+def test_separate_gives_stem_and_residual(api: Api, preset: str) -> None:
     rec = api.upload(sample("sam_audio/car_horn.wav"))
     job = api.run(
         f"/api/v1/recordings/{rec['id']}/separate",
-        {"prompt": "car horn", "size": size, "keep_residual": True},
+        {"prompt": "car horn", "preset": preset, "keep_residual": True},
     )
     kinds = sorted(
         api.get(f"/api/v1/recordings/{o['recording_id']}")["derivation"] for o in job["outputs"]
@@ -57,8 +57,6 @@ def test_separate_gives_stem_and_residual(api: Api, size: str) -> None:
     for out in job["outputs"]:
         data, _ = _audio(api, out["recording_id"])
         assert data.size > 0 and np.isfinite(data).all()
-    models = {m["key"]: m for m in api.get("/api/v1/models")}
-    assert models[f"facebook/sam-audio-{size}"]["state"] in ("loaded", "idle")
 
 
 def test_trim_split_and_redact_make_children(api: Api, tmp_path: Path) -> None:

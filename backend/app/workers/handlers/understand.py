@@ -14,8 +14,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Final
 
-from sqlalchemy.exc import SQLAlchemyError
-
 from app.db.enums import JobStatus
 from app.engine._gen import engine_pb2 as pb
 from app.engine.analysis_request import MAX_WINDOWS, TurnWindow, build_request, turn_windows
@@ -37,10 +35,16 @@ from app.jobs.params import ENGINE_STEPS, NEEDS_SPEECH, UnderstandParams
 from app.repositories import analysis as repo
 from app.schemas.recordings import EngineStep
 from app.services import analysis_defaults
-from app.storage.base import remove_files
 from app.storage.scores import write_scores
 from app.workers.context import JobContext, JobFailed
-from app.workers.engine_job import EngineUnreachable, engine_client, wait_is_over
+from app.workers.engine_job import (
+    ANSWER_S,
+    DEADLINE_S,
+    EngineUnreachable,
+    engine_client,
+    wait_is_over,
+)
+from app.workers.handlers.loudness import measure_loudness
 from app.workers.handlers.measures import speech_turns
 from app.workers.handlers.understand_write import (
     Outcome,
@@ -49,13 +53,10 @@ from app.workers.handlers.understand_write import (
     languages_heard,
     write,
 )
+from app.workers.storing import files_with_rows, stored_before
 
 log = logging.getLogger(__name__)
 
-# The engine returns what is done by its deadline; this side waits a little longer for that answer.
-# Both end before the reaper takes the job for lost (`tasks.reap_stale_jobs`).
-DEADLINE_S: Final = 5 * 3600
-ANSWER_S: Final = 300
 # The version of a run that no engine answered; the table asks for one with every slot.
 NO_ENGINE: Final = ""
 WRITING: Final = 0.95  # progress when the engine is done and the rows are not
@@ -66,7 +67,8 @@ _STAGE: Final[dict[EngineStep, int]] = {
 
 
 def run_understand(ctx: JobContext) -> None:
-    if _stored_before(ctx):
+    if stored_before(ctx):
+        _finish(ctx)
         return
     params = UnderstandParams.model_validate(ctx.params)
     asked: list[EngineStep] = [s for s in ENGINE_STEPS if s in params.steps]
@@ -95,24 +97,15 @@ def run_understand(ctx: JobContext) -> None:
         answer = _Answer(_without_engine(asked, "skipped", NOT_DEPLOYED))
     answer.notes[:0] = notes
     _store(ctx, answer, params)
-    _need_a_result(ctx)
+    _finish(ctx)
 
 
-def _stored_before(ctx: JobContext) -> bool:
-    """Whether an earlier try wrote the results and its worker died before it could say so. The engine is
-    not asked again: it may be gone, and they are there."""
-    with ctx.session() as db:
-        job = ctx.lock_running(db)
-        if not repo.job_has_runs(db, ctx.job_id):
-            return False
-        ctx.summary, ctx.result = job.summary, job.result
-    _need_a_result(ctx)
-    return True
-
-
-def _need_a_result(ctx: JobContext) -> None:
+def _finish(ctx: JobContext) -> None:
+    """The results are stored: end by what they are."""
     states = {s["state"] for s in ctx.result["steps"].values()}
     if states & {"done", "partial"}:
+        if ctx.settings.has_engine:  # a worker that died may have come back without one
+            measure_loudness(ctx, get_client())
         return
     why = ctx.summary or "no step has a result"
     if states != {"skipped"}:
@@ -144,9 +137,7 @@ def _ask(
 ) -> _Answer:
     """`turns`: the speech stored already; `looked`: whether any step has looked for it."""
     rec = ctx.require_recording()
-    key = rec.original_key or rec.canonical_key
-    if key is None:
-        raise JobFailed(f"recording {rec.name!r} has no audio file")
+    key = rec.file_key()
     capacity = client.capacity()
     skipped = _skipped(ctx, capacity, steps)
     # Speakers found in this job are the ones its other steps speak of, not those stored before. A
@@ -299,11 +290,9 @@ def _store(ctx: JobContext, answer: _Answer, params: UnderstandParams) -> None:
     """Every step in one transaction, and the job's words for it: the score files first, the files it
     replaced last."""
     written = Written()
-    transaction: str | None = None
-    try:
+    with files_with_rows(ctx, written) as transaction:
         ready = [_with_table(ctx, o, written) for o in answer.outcomes]
-        with ctx.session() as db:
-            transaction = repo.transaction_id(db)
+        with transaction() as db:
             job = ctx.lock_running(db)
             if repo.job_has_runs(db, ctx.job_id):  # another try was faster
                 ctx.summary, ctx.result = job.summary, job.result
@@ -314,14 +303,6 @@ def _store(ctx: JobContext, answer: _Answer, params: UnderstandParams) -> None:
                     stored, answer.notes, [*answer.notices, *written.notices]
                 )
                 job.summary, job.result = ctx.summary, ctx.result
-    except BaseException as exc:
-        committed = _was_committed(ctx, transaction)
-        if committed is False:
-            remove_files(ctx.store, written.new_files)
-        if not (committed and isinstance(exc, SQLAlchemyError)):
-            raise
-        log.warning("job %s: the results are stored, the commit's answer was lost", ctx.public_id)
-    remove_files(ctx.store, written.unused)
 
 
 def _with_table(ctx: JobContext, outcome: Outcome, written: Written) -> Outcome:
@@ -347,17 +328,3 @@ def _with_table(ctx: JobContext, outcome: Outcome, written: Written) -> Outcome:
         return outcome.failed(MALFORMED)
     written.new_files.append(stored.storage_key)
     return replace(outcome, table=stored)
-
-
-def _was_committed(ctx: JobContext, transaction: str | None) -> bool | None:
-    """Whether the transaction is in the database: a connection lost during the commit leaves that open.
-    None when it cannot be told; the files then stay, because a file without a row costs space and a row
-    without its file costs the result."""
-    if transaction is None:
-        return False
-    try:
-        with ctx.session() as db:
-            return repo.was_committed(db, transaction)
-    except SQLAlchemyError:
-        log.exception("job %s: whether its results are stored is unknown", ctx.public_id)
-        return None

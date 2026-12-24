@@ -82,6 +82,7 @@ def test_a_failed_step_skips_the_rest_and_fails_the_parent(db: Session, sent: li
     ]
 
 
+@pytest.mark.usefixtures("sound_engine")
 def test_batch_runs_children_side_by_side_and_counts(db: Session, sent: list) -> None:
     recs = [factories.recording(db) for _ in range(3)]
     job = work.batch(
@@ -106,6 +107,7 @@ def test_batch_runs_children_side_by_side_and_counts(db: Session, sent: list) ->
     assert parent.status == JobStatus.failed and parent.summary == "2 of 3 recordings done."
 
 
+@pytest.mark.usefixtures("sound_engine")
 def test_cancel_a_queued_job_and_retry_it_with_the_same_params(db: Session, sent: list) -> None:
     rec = factories.recording(db)
     job = work.clean(db, rec.public_id, CleanRequest(strength=0.4, normalize_lufs=-16), via=UI)
@@ -294,6 +296,7 @@ def test_a_batch_request_does_not_grow_with_its_recordings(
     assert statements(50) == statements(5)
 
 
+@pytest.mark.usefixtures("sound_engine")
 def test_a_lost_fan_out_send_is_reaped(db: Session) -> None:
     def broker_down(*_: object) -> None:
         raise OSError("broker down")

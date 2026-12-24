@@ -28,7 +28,6 @@ QUEUE_KINDS: dict[str, frozenset[JobKind]] = {
             JobKind.url_import,
             JobKind.vad,
             JobKind.features,
-            JobKind.enhance,
             JobKind.trim,
             JobKind.split_,
             JobKind.redact,
@@ -51,7 +50,6 @@ QUEUE_KINDS: dict[str, frozenset[JobKind]] = {
             JobKind.events,
             JobKind.emotion,
             JobKind.transcription,
-            JobKind.separation,
             JobKind.language,
             JobKind.quality,
             JobKind.embed,
@@ -72,7 +70,7 @@ DELETE_TASK = "openaudio.delete_recordings"
 # Not on the engine's queue, whose workers may all be waiting for the card this frees.
 CANCEL_ENGINE_TASK = "openaudio.cancel_engine_jobs"
 RESULT_TTL_S = 300
-# Longest single job: a 4 h recording through transcription or separation on a small GPU.
+# Longest single job: a 4 h recording through transcription on a small GPU.
 TASK_TIME_LIMIT_S = 6 * 3600
 
 

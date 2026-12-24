@@ -24,7 +24,7 @@ from app.repositories import questions as questions_repo
 from app.repositories import search as search_repo
 from app.schemas.understanding import AskRequest, SimilarRequest
 from app.services import ask, matches, quality, search, views, work
-from app.workers.handlers.editing import _queue_quality
+from app.workers.handlers.sound_tools import _queue_quality
 from tests.db import factories
 from tests.db.test_query_plans import plan_of
 

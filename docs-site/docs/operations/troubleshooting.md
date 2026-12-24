@@ -67,11 +67,8 @@ The images take about 11 GB and the full model set about 31 GB, plus your audio.
 
 ## Out of GPU memory
 
-The worker unloads idle models and tries once more. If it still fails:
-
-- close other programs that use the card, or pick another card with `GPU_DEVICE_ID`;
-- use the small extract model;
-- shorten the range.
+The worker unloads idle models and tries once more. If it still fails, close other programs that use the card, or
+pick another card with `GPU_DEVICE_ID`.
 
 "Listen" questions and captions need about 11 GB. On a card shared with the audio engine that room is reserved:
 see [Which card does what](../installation/gpu-cards.md).

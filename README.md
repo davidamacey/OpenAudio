@@ -208,13 +208,13 @@ second API is named `openaudio2-api`.
 
 | Job | Model |
 | --- | --- |
-| Noise removal | DPDFNet (CPU) |
+| Noise removal | DPDFNet, in the audio engine |
 | Speech detection | Silero VAD (CPU) |
 | Who spoke when | speakrs, in the audio engine |
 | Sound events | CED-base |
 | Emotion | emotion2vec+ large |
 | Words with timestamps | Parakeet TDT v3 or Whisper, in the audio engine |
-| Extract by description | SAM Audio small or base |
+| Extract by description | SAM Audio, in the audio engine |
 | Language of each turn | SpeechBrain VoxLingua107 |
 | Search by description | CLAP2 large |
 | Quality scores | Distill-MOS, Audiobox Aesthetics |

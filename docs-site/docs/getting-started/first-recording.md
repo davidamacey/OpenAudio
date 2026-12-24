@@ -4,8 +4,8 @@ sidebar_position: 3
 
 # Your first recording
 
-This walk uploads one file, cleans it and compares the result. Noise removal runs on the CPU, so it works
-without a GPU.
+This walk uploads one file, cleans it and compares the result. Noise removal needs the audio engine,
+which an install without a GPU does not have.
 
 ## 1. Upload
 
@@ -32,9 +32,6 @@ Press **Open** on the recording card. The workbench shows the waveform, the labe
 4. Compare the two versions with the A/B player, and keep the one you want.
 
 The cleaned audio is a new recording named after the original with "(cleaned)". The original is not changed.
-
-Cleaning asks for quality scores by default. Those need the GPU. Untick **Score quality before and after** on a
-machine without one.
 
 ## Next
 

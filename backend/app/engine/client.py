@@ -241,12 +241,25 @@ class EngineClient:
         with closing(self._messages(method, follow(call, on_tick, self._tick_s))) as messages:
             yield messages
 
-    def loudness(self, request: pb.LoudnessRequest, *, timeout_s: float) -> pb.LoudnessResponse:
+    def loudness(
+        self, request: pb.LoudnessRequest, *, on_tick: Callable[[], None], timeout_s: float
+    ) -> pb.LoudnessResponse:
+        """The engine reads the whole file for it. `on_tick` as in `run_job`: what it raises ends the call."""
         method = "MediaService.Loudness"
         stamp(request, self._features(), method)
         stub = rpc.MediaServiceStub(self._open())
-        reply: pb.LoudnessResponse = self._unary(method, stub.Loudness, request, timeout_s)
-        return reply
+        metadata = auth_metadata(self._secret_file)
+        call = stub.Loudness.future(request, timeout=timeout_s, metadata=metadata)
+        try:
+            while True:
+                on_tick()
+                with contextlib.suppress(grpc.FutureTimeoutError):
+                    reply: pb.LoudnessResponse = call.result(timeout=self._tick_s)
+                    return reply
+        except grpc.RpcError as exc:
+            raise self._failed(exc, method) from exc
+        finally:
+            call.cancel()  # nothing, when it has ended
 
     def embed_audio_query(
         self, request: pb.EmbedAudioQueryRequest, *, timeout_s: float

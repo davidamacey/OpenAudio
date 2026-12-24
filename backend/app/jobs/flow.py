@@ -322,7 +322,7 @@ def _advance_sequence(db: Session, parent: Job, kids: list[Job]) -> None:
             k
             for k in kids
             if k.status == JobStatus.cancelled
-            or (k.status == JobStatus.failed and k.kind not in job_params.ENGINE_KINDS)
+            or (k.status == JobStatus.failed and k.kind not in job_params.ENGINE_JOB_KINDS)
         ),
         None,
     )
@@ -474,7 +474,7 @@ def _cancel_in_engine_after_commit(db: Session, jobs: Sequence[Job]) -> None:
     ids = [
         str(j.public_id)
         for j in jobs
-        if j.kind in job_params.ENGINE_KINDS
+        if j.kind in job_params.ENGINE_JOB_KINDS
         and (j.deliveries or (j.params or {}).get("first_try_at"))
     ]
     if ids and get_settings().engine_url:

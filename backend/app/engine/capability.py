@@ -21,6 +21,11 @@ _CAPABILITY: Final[Mapping[str, str]] = {
     "noise": "noise_level",
     "delivery": "delivery",
 }
+# The jobs that make a new file -> the capability that is its switch, and the feature of the call.
+SOUND: Final[Mapping[str, tuple[str, str]]] = {
+    "enhance": ("noise_removal", "media.denoise"),
+    "separation": ("separation", "media.separate"),
+}
 _ON: Final = "on"
 _ON_AFTER_RESTART: Final = "on after restart"
 NOT_INSTALLED: Final = "not_installed"
@@ -45,11 +50,22 @@ def feature(slot: str) -> str:
 def slots_off(capacity: pb.CapacityResponse) -> dict[str, SlotOff]:
     """The slots the engine would not run now, and why. A paused one is here although its feature is
     offered: a job may ask for it, and gets the same reason."""
+    return _off(capacity, {slot: (name, feature(slot)) for slot, name in _CAPABILITY.items()})
+
+
+def sound_off(capacity: pb.CapacityResponse) -> dict[str, SlotOff]:
+    """As `slots_off`, for the jobs of `SOUND`."""
+    return _off(capacity, SOUND)
+
+
+def _off(
+    capacity: pb.CapacityResponse, switches: Mapping[str, tuple[str, str]]
+) -> dict[str, SlotOff]:
     rows = {row.name: row for row in capacity.capabilities}
     found = {}
-    for slot, name in _CAPABILITY.items():
+    for slot, (name, needs) in switches.items():
         row = rows.get(name)
-        reason = _reason(row, offered=feature(slot) in capacity.features)
+        reason = _reason(row, offered=needs in capacity.features)
         if reason is not None:
             choices = row.choices if row is not None else ()
             found[slot] = SlotOff(

@@ -19,7 +19,7 @@ from app.ml.runners.silero import WINDOW, regions_from_probabilities
 from app.ml.runners.whisper import words_from_chunks
 from app.ml.runtime import Span, Turn, Word
 from app.workers.handlers.analysis import estimate_key
-from app.workers.handlers.editing import loudness_gain
+from app.workers.handlers.sound_tools import loudness_gain
 
 
 def test_windows_cover_the_duration() -> None:

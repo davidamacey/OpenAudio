@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from itertools import chain
 from typing import Any, BinaryIO, Literal, cast
 from uuid import UUID
 
@@ -20,8 +21,8 @@ from app.core.config import Settings
 from app.core.errors import Conflict, Invalid, NotFound
 from app.db.enums import AskEngine, JobKind, JobStatus, RecordingStatus, RequestedVia
 from app.db.models import Job
-from app.engine.capability import SlotOff
-from app.engine.reasons import NOT_DEPLOYED, SWITCHED_OFF, in_words
+from app.engine.capability import SOUND, SlotOff
+from app.engine.reasons import NOT_DEPLOYED, SWITCHED_OFF, off_in_words
 from app.jobs import flow
 from app.jobs.params import ENGINE_ONLY, PipelineParams, UrlImportParams
 from app.ml import catalog
@@ -32,7 +33,6 @@ from app.schemas.recordings import (
     AnalysisStep,
     AnalyzeOptions,
     CleanRequest,
-    EngineStep,
     RedactRequest,
     SeparateRequest,
     SplitRequest,
@@ -118,7 +118,7 @@ class ToolFind(BaseModel):
     end_s: float | None = Field(default=None, gt=0, description="At most 60 s after start_s")
 
 
-EngineOff = Mapping[EngineStep, SlotOff]  # what would be skipped now (`engine_steps.why_off`)
+EngineOff = Mapping[str, SlotOff]  # what would not be done now (`_engine_off`)
 Builder = Callable[[Session, BaseModel, int | None, Job], Job]
 
 
@@ -156,25 +156,18 @@ def _single(kind: JobKind) -> Builder:
     return build
 
 
-def _separator_fits(settings: Settings, params: BaseModel) -> str | None:
-    assert isinstance(params, SeparateRequest)
-    spec = catalog.BY_KEY[f"facebook/sam-audio-{params.size}"]
-    return catalog.vram_shortfall(spec, catalog.read_gpu(settings))
-
-
 OPERATIONS: dict[str, OpSpec] = {
     "clean": OpSpec(
-        "Remove background noise from speech (DPDFNet); optional loudness normalisation. Returns the cleaned audio.",
+        "Remove background noise from speech; optional loudness normalisation. Returns the cleaned audio.",
         CleanRequest,
         ("enhance",),
         _single(JobKind.enhance),
     ),
     "separate": OpSpec(
-        "Pull one sound out of a mix by describing it, e.g. 'car horn' or 'man speaking' (SAM Audio). Returns the sound and the rest.",
+        "Pull one sound out of a mix by describing it in English, e.g. 'car horn' or 'man speaking'. Returns the sound and the rest.",
         SeparateRequest,
         ("separation",),
         _single(JobKind.separation),
-        _separator_fits,
     ),
     "diarize": OpSpec(
         "Find who spoke when, with a voice print per speaker.",
@@ -327,13 +320,13 @@ def _tasks_off_reason(
     settings: Settings,
     tasks: tuple[str, ...],
     gpu: Mapping[str, int],
-    engine: Mapping[EngineStep, str | None],
+    engine: Mapping[str, str | None],
 ) -> str | None:
     """Why a task cannot run: no model in the store, or none that fits the GPU. One of the audio engine's
     (`_engine_tasks`) needs no model here and has a reason of its own."""
     for step, why in engine.items():
         if step in tasks and why is not None:
-            return f"no {step}: {in_words(why)}"
+            return off_in_words(step, why)
     present = {
         task: [s for s in catalog.SPECS if s.task.value == task and s.present(settings)]
         for task in tasks
@@ -349,19 +342,24 @@ def _tasks_off_reason(
     return None
 
 
-def _engine_tasks(db: Session, off: EngineOff) -> dict[EngineStep, str | None]:
-    """The tasks that are the engine's, each with the code of why it would be skipped now."""
+def _engine_off() -> EngineOff:
+    """Asked before the first query: no database connection waits for the engine."""
+    return dict(chain(engine_steps.why_off().items(), engine_steps.why_sound_off().items()))
+
+
+def _engine_tasks(db: Session, off: EngineOff) -> dict[str, str | None]:
+    """The tasks that are the engine's, each with the code of why it would not be done now."""
     reasons = {step: found.reason for step, found in off.items()}
     reasons |= dict.fromkeys(analysis_defaults.switched_off(db), SWITCHED_OFF)
     on_engine = engine_steps.on_engine()
     alone = dict.fromkeys(ENGINE_ONLY - on_engine, NOT_DEPLOYED)
-    return {step: reasons.get(step) for step in on_engine} | alone
+    return {task: reasons.get(task) for task in (*on_engine, *SOUND)} | alone
 
 
 def operations(db: Session, settings: Settings) -> Operations:
     ops = []
     gpu = catalog.read_gpu(settings)
-    engine = _engine_tasks(db, engine_steps.why_off())
+    engine = _engine_tasks(db, _engine_off())
     for op_id, spec in OPERATIONS.items():
         reason = _tasks_off_reason(settings, spec.tasks, gpu, engine)
         if reason is None and spec.check is not None:
@@ -426,7 +424,7 @@ def _accepted(job: Job) -> ToolJobAccepted:
 
 
 def submit(db: Session, settings: Settings, body: ToolJobRequest) -> ToolJobAccepted:
-    off = engine_steps.why_off()
+    off = _engine_off()
     spec, params = _validate(db, settings, body.operation, body.params, body.wait_s, off)
     if body.recording_id is not None:
         rec = rec_repo.by_public_id(db, body.recording_id)
@@ -459,7 +457,7 @@ def submit_upload(
 ) -> ToolJobAccepted:
     """The upload goes through the library's dedupe rule (`ingest.admit_upload`): a new or failed
     file is ingested as the pipeline's first step; a ready one is used as it is."""
-    off = engine_steps.why_off()
+    off = _engine_off()
     spec, params = _validate(db, settings, body.operation, body.params, body.wait_s, off)
     parent = _pipeline(db, body.operation, params, None)
     staged, sha, size = ingest.stage_upload(

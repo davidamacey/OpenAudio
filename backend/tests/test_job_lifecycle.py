@@ -190,7 +190,7 @@ def test_a_batch_request_queues_one_fan_out_task(
     monkeypatch.setattr(views, "job", lambda _db, job: job)
     out: Any = work.batch(
         _session(db),
-        BatchRequest(recording_ids=[r.public_id for r in recs], operation="clean"),
+        BatchRequest(recording_ids=[r.public_id for r in recs], operation="trim"),
         via=RequestedVia.ui,
     )
     assert [type(o).__name__ for o in db.added] == ["Job"], "the request creates the parent only"

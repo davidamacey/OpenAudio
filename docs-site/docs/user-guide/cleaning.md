@@ -4,8 +4,8 @@ sidebar_position: 4
 
 # Cleaning
 
-Cleaning removes background noise from speech. It uses [DPDFNet](../models/overview.md) on the CPU, so it works
-without a GPU.
+Cleaning removes background noise from speech. The audio engine does it, on the whole recording at once.
+An install without the engine (`GPU_DEVICE_ID=none`) cannot clean, and says so.
 
 ## Steps
 

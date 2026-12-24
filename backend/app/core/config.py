@@ -162,6 +162,12 @@ class Settings(BaseSettings):
         return self.gpu_choice.strip() != "none"
 
     @property
+    def has_sound_engine(self) -> bool:
+        """The same of the engine that separates and cleans: one at an address of its own is not this
+        install's, so it is there without a card here."""
+        return bool(self.engine_sound_url) or (bool(self.engine_url) and self.has_engine)
+
+    @property
     def database_url(self) -> str:
         user = quote(self.postgres_user, safe="")
         password = quote(self.postgres_password, safe="")

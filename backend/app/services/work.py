@@ -183,6 +183,7 @@ def analyze(db: Session, recording_id: UUID, body: AnalyzeRequest, *, via: Reque
 
 
 def clean(db: Session, recording_id: UUID, body: CleanRequest, *, via: RequestedVia) -> JobOut:
+    engine_steps.require_sound(JobKind.enhance)
     return _single(db, _ready(db, recording_id), JobKind.enhance, body, via)
 
 
@@ -197,8 +198,11 @@ def _check_range(rec: Recording, start_s: float | None, end_s: float | None) -> 
 def separate(
     db: Session, recording_id: UUID, body: SeparateRequest, *, via: RequestedVia
 ) -> JobOut:
+    engine_steps.require_sound(JobKind.separation)
     rec = _ready(db, recording_id)
     _check_range(rec, body.start_s, body.end_s)
+    for span in body.sound_spans:
+        _check_range(rec, span.start_s, span.end_s)
     return _single(db, rec, JobKind.separation, body, via)
 
 
@@ -221,6 +225,7 @@ def batch(db: Session, body: BatchRequest, *, via: RequestedVia) -> JobOut:
     """Check the request and queue the batch parent; a worker creates its children
     (`expand_batch`), so the request does a fixed amount of work whatever the number of recordings."""
     _operation_params(body.operation, body.params)
+    engine_steps.require_sound(BATCH_KINDS[body.operation][0])
     ids = rec_repo.ids_for_public(db, body.recording_ids)
     missing = [str(p) for p in body.recording_ids if p not in ids]
     if missing:

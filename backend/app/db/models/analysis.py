@@ -14,9 +14,11 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -195,3 +197,22 @@ class AudioFeatures(TimestampMixin, Base):
     spectral: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
 
     __table_args__ = (Index("ix_audio_features_run_id", "run_id"),)
+
+
+class RecordingLoudness(Base):
+    """How loud a recording is by EBU R 128, from the audio engine, which reads the file on its own rate and
+    channels."""
+
+    __tablename__ = "recording_loudness"
+
+    recording_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("recordings.id", ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    integrated_lufs: Mapped[float | None] = mapped_column(Double)  # null: silence
+    true_peak_dbtp: Mapped[float | None] = mapped_column(Double)  # null: digital silence
+    # The highest true peak of every second: whole dB, one signed byte each, -128 is silence.
+    peaks_dbtp: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

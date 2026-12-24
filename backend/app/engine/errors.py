@@ -41,6 +41,7 @@ class EngineError(RuntimeError):
         retry_after_s: float | None = None,
     ) -> None:
         super().__init__(f"{message} ({method})" if method else message)
+        self.message = message
         self.method = method
         self.status = status
         self.reason = reason
