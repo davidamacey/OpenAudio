@@ -18,6 +18,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=scripts/common.sh
 source scripts/common.sh
+# shellcheck source=scripts/sound-engine.sh
+source scripts/sound-engine.sh
 
 STACK=(--stack openaudio)
 
@@ -182,7 +184,7 @@ fill() {
         install "$name" || failed+=("$name")
     done
     ((${#failed[@]} == 0)) || die "not installed: ${failed[*]}. Run this again; whole files are kept."
-    log_success "The engine's models are installed. A running engine loads them after: ./openaudio.sh restart ot-engine"
+    log_success "The engine's models are installed. A running engine loads them after: ./openaudio.sh restart ot-engine$(has_sound_engine && echo " $SOUND_SERVICE")"
 }
 
 show_status() {

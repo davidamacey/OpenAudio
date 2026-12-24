@@ -90,6 +90,9 @@ its own, which setup offers to fill and which it needs before the first start:
 ./openaudio.sh engine-models
 ```
 
+One engine does everything on one card. With a second card, a second engine can remove noise and extract sounds while
+the first goes on with speech: see [The audio engine](docs/engine.md).
+
 Some licences are non-commercial: see the
 cards in `models/cards/`.
 

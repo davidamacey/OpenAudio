@@ -278,11 +278,12 @@ engine_models_dir() {
     host_path "${dir:-./engine_models}"
 }
 
-# The secret this app shows the audio engine, a file that compose mounts into both. Made once, never printed.
+# The secret this app shows an audio engine, a file that compose mounts into both. Made once, never printed.
 ENGINE_SECRET_FILE=secrets/ot_engine_client_openaudio
 
+# ensure_engine_secret [FILE]
 ensure_engine_secret() {
-    local file="$ENGINE_SECRET_FILE" owner
+    local file="${1:-$ENGINE_SECRET_FILE}" owner
     if [[ ! -s "$file" ]]; then
         (
             umask 077

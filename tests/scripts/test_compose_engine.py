@@ -17,7 +17,11 @@ BASE = "docker-compose.yml"
 DEV = f"{BASE}:docker-compose.override.yml"
 PROD = f"{BASE}:docker-compose.prod.yml"
 WEBUI = "docker-compose.openwebui.yml"
-EVERY_SET = [BASE, DEV, PROD, f"{BASE}:{WEBUI}", f"{DEV}:{WEBUI}", f"{PROD}:{WEBUI}"]
+ONE_ENGINE = [BASE, DEV, PROD, f"{BASE}:{WEBUI}", f"{DEV}:{WEBUI}", f"{PROD}:{WEBUI}"]
+SOUND = "docker-compose.engine-sound.yml"
+# Where setup puts the file of the second engine: last.
+TWO_ENGINES = [f"{files}:{SOUND}" for files in (BASE, DEV, PROD, f"{PROD}:{WEBUI}")]
+EVERY_SET = [*ONE_ENGINE, *TWO_ENGINES]
 SHOWN_FILE = "ot_engine_client_openaudio"
 VALUES = {
     "POSTGRES_PASSWORD": "made-up",
@@ -105,7 +109,7 @@ def test_the_engine_reads_the_library_and_cannot_write_it(files: str) -> None:
     assert service(files, "backend")["environment"]["MEDIA_DIR"] == "/data/media"
 
 
-@pytest.mark.parametrize("files", EVERY_SET)
+@pytest.mark.parametrize("files", ONE_ENGINE)
 def test_the_secret_is_a_file_that_only_its_users_get(files: str) -> None:
     holders = {
         name: [s["source"] for s in of["secrets"]]
@@ -144,7 +148,7 @@ def test_nothing_waits_for_the_engine() -> None:
     assert waiting == []
 
 
-@pytest.mark.parametrize("files", EVERY_SET)
+@pytest.mark.parametrize("files", ONE_ENGINE)
 def test_the_card_is_the_operators_choice(files: str) -> None:
     """GPU_DEVICE_ID alone is the card of both, as in an .env from before there were two settings."""
 
@@ -228,9 +232,10 @@ def test_only_its_callers_reach_the_engine_and_it_reaches_nobody_else(files: str
     assert list(project["services"]["ot-engine"]["networks"]) == ["engine"]
     assert project["networks"]["engine"]["internal"] is True
     there = {name for name, of in project["services"].items() if "engine" in of.get("networks", {})}
-    assert there == {"ot-engine", "backend", "celery-cpu-worker", "celery-engine-worker"}
+    engines = {name for name in project["services"] if name.startswith("ot-engine")}
+    assert there == engines | {"backend", "celery-cpu-worker", "celery-engine-worker"}
     # The callers keep the database, Redis and what else they had.
-    for name in there - {"ot-engine"}:
+    for name in there - engines:
         assert "default" in project["services"][name]["networks"], name
     # The tool that downloads the models has a way out.
     assert list(project["services"]["engine-models"]["networks"]) == ["default"]
@@ -262,7 +267,7 @@ LOCAL = [s for s in EVERY_SET if "prod" not in s]
 @pytest.mark.parametrize("files", LOCAL)
 def test_a_second_instance_builds_under_names_of_its_own(files: str) -> None:
     """A build that writes the first one's names would replace its images under it."""
-    others = {"redis", "ot-engine", "engine-models", "engine-config"}
+    others = {"redis", "ot-engine", "ot-engine-sound", "engine-models", "engine-config"}
     first, second = images(files), images(files, COMPOSE_PROJECT_NAME="second")
     assert not set(first.values()) & {v for k, v in second.items() if k not in others}
     assert {k: v.replace("/second-", "/openaudio-") for k, v in second.items()} == {
@@ -293,7 +298,7 @@ def test_published_images_have_one_name_and_are_never_built(files: str) -> None:
     changes = {"IMAGE_TAG": "9.9.9"}
     first = images(files, **changes)
     assert first == images(files, **changes, COMPOSE_PROJECT_NAME="second")
-    engine = ("ot-engine", "engine-models", "engine-config")
+    engine = ("ot-engine", "ot-engine-sound", "engine-models", "engine-config")
     own = {v for k, v in first.items() if k not in ("redis", *engine)}
     assert own == {
         f"davidamacey/openaudio-{n}:9.9.9" for n in ("backend", "gpu", "frontend", "postgres")

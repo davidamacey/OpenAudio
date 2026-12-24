@@ -7,15 +7,19 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 source scripts/common.sh
 # shellcheck source=scripts/cards.sh
 source scripts/cards.sh
+# shellcheck source=scripts/sound-engine.sh
+source scripts/sound-engine.sh
 
 PROJECT="$(project_name)"
 ENGINE_MODELS_DIR="$(engine_models_dir)"
 export ENGINE_MODELS_DIR
 SERVICES=(postgres redis backend celery-cpu-worker celery-engine-worker ot-engine celery-gpu-worker
     celery-query-worker celery-beat flower frontend)
-# The named volumes of docker-compose.yml. The model stores are not among them and are
+! has_sound_engine || SERVICES+=("$SOUND_SERVICE")
+# The named volumes of the compose files, also of a second engine that is no longer used. The model stores are not among them and are
 # never removed.
-VOLUMES=("${PROJECT}_pg18_data" "${PROJECT}_media" "${PROJECT}_redis8_data" "${PROJECT}_engine_spool")
+VOLUMES=("${PROJECT}_pg18_data" "${PROJECT}_media" "${PROJECT}_redis8_data" "${PROJECT}_engine_spool"
+    "${PROJECT}_engine_sound_spool")
 
 usage() {
     cat << 'EOF'
@@ -70,8 +74,10 @@ check_start() {
     require_env
     warn_retired
     require_engine_settings
+    require_sound_engine
     docker compose config -q || die "settings are missing in .env: run ./setup-openaudio.sh"
     ensure_engine_secret
+    ensure_sound_secret
     uses_gpu || return 0
     require_gpu
     # Written by the engine's own check of the first set. Some sets missing is no reason to stop.
@@ -83,6 +89,7 @@ check_start() {
 
 bring_up() {
     local args=(up -d --wait --wait-timeout 900 "$@") service
+    drop_old_sound_engine
     if ! uses_gpu; then
         log_warn "GPU_DEVICE_ID=none: the GPU worker and the audio engine are not started, so diarization,"
         log_warn "events, emotion and transcription jobs will wait; cleaning and extraction are refused."
@@ -97,6 +104,8 @@ bring_up() {
         log_error "Not every service became healthy:"
         health || true
         log_info "Without ot-engine alone the app works, and what the engine does waits: ./openaudio.sh logs ot-engine"
+        ! has_sound_engine \
+            || log_info "Without $SOUND_SERVICE noise removal and extraction wait, and the rest works: ./openaudio.sh logs $SOUND_SERVICE"
         return 1
     fi
     access_info
@@ -137,10 +146,10 @@ update() {
         log_info "To move to a newer release, run the installer of the newer release first (README.md, Update)."
         local service services=()
         for service in "${SERVICES[@]}"; do
-            [[ "$service" == ot-engine ]] || services+=("$service")
+            [[ "$service" == ot-engine || "$service" == "$SOUND_SERVICE" ]] || services+=("$service")
         done
         docker compose pull "${services[@]}"
-        # Pinned by its digest, or an image built on this machine that no registry has.
+        # One image for both engines. Pinned by its digest, or an image built on this machine that no registry has.
         ! uses_gpu || docker compose pull --policy missing ot-engine
     else
         # Built from this checkout: pulling the published images would replace the build.
@@ -228,6 +237,7 @@ main() {
         start) start "$@" ;;
         stop)
             require_env
+            drop_old_sound_engine
             docker compose down
             ;;
         restart)

@@ -92,6 +92,8 @@ The Models page gives the reason. The rest of the app works meanwhile, and the e
 
 - It does not run: `./openaudio.sh logs ot-engine`. It needs an NVIDIA card with free memory.
 - It does not accept the secret: `./openaudio.sh restart`, so that both sides read the same file.
+- "sound engine" in the text: it is the second one, `./openaudio.sh logs ot-engine-sound`. Only noise removal and
+  extraction wait for it.
 - `start` says that the secret belongs to another user: `sudo chown 1000 secrets/ot_engine_client_openaudio`.
 
 ## The database password no longer matches

@@ -33,6 +33,7 @@ check_contains() {
 # lists the cards of $GPUS and the busy ones of $GPU_APPS, and fails when GPU_FAULT is set. A `stat` says that
 # files belong to uid $FAKE_UID (default 1000), whoever runs the tests. The fake docker answers:
 #   compose ps         $DOCKER_PS; with -q the running containers $DOCKER_OWN
+#   ps                 $DOCKER_SOUND, the containers of a second engine
 #   inspect            $DOCKER_OWN_CARDS, the cards those hold
 #   compose config     $DOCKER_IMAGES (the --images list); -q fails when DOCKER_CONFIG_FAIL is set
 #   compose up         fails when DOCKER_UP_FAIL is set
@@ -48,6 +49,7 @@ fake_docker() {
 echo "$*" >> "$DOCKER_LOG"
 case "$*" in
     "compose ps"*" -q "*) [[ -z "${DOCKER_OWN:-}" ]] || printf '%s\n' $DOCKER_OWN ;;
+    "ps "*) [[ -z "${DOCKER_SOUND:-}" ]] || printf '%s\n' $DOCKER_SOUND ;;
     "inspect "*) printf '%s\n' ${DOCKER_OWN_CARDS:-} ;;
     "compose ps"*) printf '%s\n' "${DOCKER_PS:-}" ;;
     "compose config --images") printf '%s\n' ${DOCKER_IMAGES:-} ;;
@@ -99,8 +101,9 @@ without_nvidia() {
 # project_copy DIR: what a clone has, as far as the scripts look.
 project_copy() {
     mkdir -p "$1/scripts" "$1/backend" "$1/frontend"
-    cp "$ROOT/openaudio.sh" "$ROOT/setup-openaudio.sh" "$ROOT/.env.example" "$ROOT/docker-compose.yml" "$1/"
-    cp "$ROOT"/scripts/{common,cards,download-models,engine-models}.sh "$1/scripts/"
+    cp "$ROOT/openaudio.sh" "$ROOT/setup-openaudio.sh" "$ROOT/.env.example" "$ROOT/docker-compose.yml" \
+        "$ROOT/docker-compose.engine-sound.yml" "$1/"
+    cp "$ROOT"/scripts/{common,cards,sound-engine,download-models,engine-models}.sh "$1/scripts/"
     cp "$ROOT/backend/Dockerfile" "$1/backend/"
     cp "$ROOT/frontend/Dockerfile.prod" "$1/frontend/"
 }

@@ -15,17 +15,19 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from threading import Lock
-from typing import Final
+from typing import Final, Literal
 
 from app.core.config import get_settings
 from app.core.errors import Conflict
 from app.db.enums import JobKind
-from app.engine.capability import SOUND, SlotOff, finder_off, slots_off, sound_off
+from app.engine._gen import engine_pb2 as pb
+from app.engine.capability import SOUND, SlotOff, finder_off, slots_off
 from app.engine.client import get_client, get_sound_client
 from app.engine.errors import EngineError
 from app.engine.reasons import NOT_DEPLOYED, off_in_words
+from app.engine.routing import sound_route
 from app.jobs.params import ENGINE_STEPS
 from app.schemas.recordings import EngineStep
 
@@ -34,23 +36,26 @@ log = logging.getLogger(__name__)
 FAILED_FOR_S: Final = 10.0
 
 
+type EngineName = Literal["main", "sound"]
+
+
 @dataclass(frozen=True)
-class _Answer[K: str]:
-    off: Mapping[K, SlotOff] = field(default_factory=dict)
-    problem: str | None = None  # why the last question had no answer; `off` is then empty
+class Answer:
+    capacity: pb.CapacityResponse | None = None
+    problem: str | None = None  # why the last question had no answer
     ask_after: float = 0.0
 
 
-class _Asked[K: str]:
+class _Asked:
     """The last answer of one engine in this process, and who is asking: one request waits for the engine
     at a time."""
 
-    def __init__(self, ask: Callable[[], Mapping[K, SlotOff]]) -> None:
+    def __init__(self, ask: Callable[[], pb.CapacityResponse]) -> None:
         self._ask = ask
         self._asking = Lock()
-        self.last: _Answer[K] | None = None
+        self.last: Answer | None = None
 
-    def answer(self) -> _Answer[K]:
+    def answer(self) -> Answer:
         known = self.last
         if known is not None and time.monotonic() < known.ask_after:
             return known
@@ -65,22 +70,38 @@ class _Asked[K: str]:
         finally:
             self._asking.release()
 
-    def _new(self) -> _Answer[K]:
+    def known(self) -> pb.CapacityResponse:
+        """What it said; raises while it does not answer."""
+        answer = self.answer()
+        if answer.capacity is None:
+            raise EngineError(answer.problem or "")
+        return answer.capacity
+
+    def _new(self) -> Answer:
         try:
-            return _Answer(self._ask())
+            return Answer(self._ask())
         except EngineError as exc:
             log.warning("the engine does not say what it offers: %s", exc)
-            return _Answer(problem=str(exc), ask_after=time.monotonic() + FAILED_FOR_S)
+            return Answer(problem=str(exc), ask_after=time.monotonic() + FAILED_FOR_S)
 
 
-def _steps_off() -> Mapping[EngineStep, SlotOff]:
-    off = slots_off(get_client().capacity())
-    return {step: off[slot] for step, slot in ENGINE_STEPS.items() if slot in off}
+_main = _Asked(lambda: get_client().capacity())
+_sound = _Asked(lambda: get_sound_client().capacity())
 
 
-_steps = _Asked(_steps_off)
-_sound = _Asked(lambda: sound_off(get_sound_client().capacity()))
-_finder = _Asked(lambda: finder_off(get_sound_client().capacity()))
+def _engines() -> dict[EngineName, _Asked]:
+    """The engines of this install, in the order in which one is looked for to make a file, as
+    `client.sound_clients`."""
+    settings = get_settings()
+    found: dict[EngineName, _Asked] = {"sound": _sound} if settings.engine_sound_url else {}
+    if settings.engine_url and settings.has_engine:
+        found["main"] = _main
+    return found
+
+
+def answers() -> dict[EngineName, Answer]:
+    """What each engine of this install says of itself, or why it does not. `sound` only with a second one."""
+    return {name: engine.answer() for name, engine in _engines().items()}
 
 
 def on_engine() -> frozenset[EngineStep]:
@@ -96,24 +117,39 @@ def why_off() -> Mapping[EngineStep, SlotOff]:
         return {}
     if not settings.has_engine:
         return dict.fromkeys(on_engine(), SlotOff(NOT_DEPLOYED))
-    return _steps.answer().off
+    capacity = _main.answer().capacity
+    off = slots_off(capacity) if capacity is not None else {}
+    return {step: off[slot] for step, slot in ENGINE_STEPS.items() if slot in off}
 
 
 def why_sound_off() -> Mapping[str, SlotOff]:
     """As `why_off`, for noise removal and separation (`capability.SOUND`), which nothing here does
-    without an engine."""
-    if not get_settings().has_sound_engine:
+    without an engine. By the engine that would get the job (`routing.sound_route`); nothing is said of
+    one whose engine does not answer."""
+    engines = _engines().values()
+    if not engines:
         return dict.fromkeys(SOUND, SlotOff(NOT_DEPLOYED))
-    return _sound.answer().off
+    off = {}
+    for task in SOUND:
+        try:
+            route = sound_route(task, engines, _Asked.known)
+        except EngineError:
+            continue
+        if route.off is not None:
+            off[task] = route.off
+    return off
 
 
 def finds_sound_spans() -> bool:
-    """Whether separation can look for the places of a sound itself, as the engine advertises it. No while
-    that is not known."""
-    if not get_settings().has_sound_engine:
+    """Whether separation can look for the places of a sound itself, as the engine that would separate
+    advertises it: that one looks, whatever the other can do. No while that is not known."""
+    if not (engines := _engines().values()):
         return False
-    answer = _finder.answer()
-    return answer.problem is None and not answer.off
+    try:
+        route = sound_route("separation", engines, _Asked.known)
+    except EngineError:
+        return False
+    return not finder_off(route.capacity)
 
 
 def require_sound(kind: JobKind) -> None:
@@ -125,8 +161,8 @@ def require_sound(kind: JobKind) -> None:
 def problem() -> str | None:
     """Why the engine does not answer, for the operator. None when it does, and where none should."""
     settings = get_settings()
-    return _steps.answer().problem if settings.engine_url and settings.has_engine else None
+    return _main.answer().problem if settings.engine_url and settings.has_engine else None
 
 
 def forget() -> None:
-    _steps.last = _sound.last = _finder.last = None
+    _main.last = _sound.last = None

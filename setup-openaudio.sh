@@ -14,11 +14,13 @@ STANDALONE_FILES=(
     docker-compose.yml
     docker-compose.prod.yml
     docker-compose.openwebui.yml
+    docker-compose.engine-sound.yml
     .env.example
     openaudio.sh
     setup-openaudio.sh
     scripts/common.sh
     scripts/cards.sh
+    scripts/sound-engine.sh
     scripts/download-models.sh
     scripts/engine-models.sh
     scripts/model_store.py
@@ -49,6 +51,8 @@ Without a mode a new .env uses the published images, and an existing .env keeps 
 Any setting of .env.example that is set in the environment is written to .env, for example:
   MODEL_STORE_DIR=/srv/models GPU_DEVICE_ID=1 ./setup-openaudio.sh --yes
 Two cards: ENGINE_GPU_DEVICE_ID for the audio engine and LISTEN_GPU_DEVICE_ID for the GPU worker.
+A second audio engine, for noise removal and extraction only: ENGINE_SOUND_GPU_DEVICE_ID (docs/engine.md);
+none removes it.
 
 The one-line installer also reads OPENAUDIO_DIR (the install folder, default $HOME/openaudio) and
 OPENAUDIO_RAW_BASE (where the files are fetched from; default the release tag of this installer).
@@ -122,6 +126,8 @@ locate_project() {
         source scripts/common.sh
         # shellcheck source=scripts/cards.sh
         source scripts/cards.sh
+        # shellcheck source=scripts/sound-engine.sh
+        source scripts/sound-engine.sh
         [[ -z "$MODE" ]] || has_source || need_source
         return
     fi
@@ -147,6 +153,8 @@ locate_project() {
     chmod +x openaudio.sh setup-openaudio.sh scripts/download-models.sh scripts/engine-models.sh
     # shellcheck source=scripts/cards.sh
     source scripts/cards.sh
+    # shellcheck source=scripts/sound-engine.sh
+    source scripts/sound-engine.sh
 }
 
 # Every setting .env.example names, also the commented-out optional ones.
@@ -192,7 +200,8 @@ pin_engine_image() {
     log_success "ENGINE_IMAGE=$pinned"
 }
 
-# A --dev or --build asked for on the command line; the Open WebUI overlay stays.
+# A --dev or --build asked for on the command line; the Open WebUI overlay stays, and
+# choose_sound_engine puts back that of the second engine.
 apply_mode() {
     local files
     case "$MODE" in
@@ -292,12 +301,16 @@ setup_env() {
     else
         log_info "Keeping the existing .env"
     fi
+    # Before anything is written, and again for the card a person names now.
+    require_a_second_card
     # First: what follows may write ENGINE_IMAGE, by which it knows that the engine is new here.
     choose_card
+    require_a_second_card
     apply_environment
     pin_images
     pin_engine_image
     apply_mode
+    choose_sound_engine
     fill_passwords
     fill_access
     ask_settings
@@ -322,6 +335,7 @@ setup_folders() {
     fi
     log_success "Models of the audio engine: $store"
     ensure_engine_secret
+    ensure_sound_secret
 }
 
 # Pull only what is not there. `docker compose pull`, also with `--policy missing`, refreshes a `latest` tag

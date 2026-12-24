@@ -34,7 +34,7 @@ check "clean prunes nothing else" 2 "$(grep -c prune "$DOCKER_LOG")"
 
 run purge
 check "purge removes exactly the named volumes" \
-    "openaudio_pg18_data openaudio_media openaudio_redis8_data openaudio_engine_spool" \
+    "openaudio_pg18_data openaudio_media openaudio_redis8_data openaudio_engine_spool openaudio_engine_sound_spool" \
     "$(awk '$1 == "volume" && $2 == "rm" { print $3 }' "$DOCKER_LOG" | paste -sd' ')"
 
 export DOCKER_PS="postgres running healthy
@@ -226,12 +226,12 @@ run clean
 check "clean filters on the instance" 2 \
     "$(grep -c 'prune -f --filter label=com.docker.compose.project=second$' "$DOCKER_LOG" || true)"
 run purge
-check "purge removes the instance's volumes" "second_pg18_data second_media second_redis8_data second_engine_spool" \
+check "purge removes the instance's volumes" "second_pg18_data second_media second_redis8_data second_engine_spool second_engine_sound_spool" \
     "$(volumes_removed)"
 run db reset
 check "db reset removes the instance's database" "second_pg18_data" "$(volumes_removed)"
 COMPOSE_PROJECT_NAME=third run purge
-check "the shell's name wins over .env, as in compose" "third_pg18_data third_media third_redis8_data third_engine_spool" \
+check "the shell's name wins over .env, as in compose" "third_pg18_data third_media third_redis8_data third_engine_spool third_engine_sound_spool" \
     "$(volumes_removed)"
 
 # The compose files name everything of an instance after it.

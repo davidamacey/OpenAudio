@@ -1,0 +1,148 @@
+# The audio engine
+
+OpenAudio leaves its model work to OpenTranscribe's audio engine: transcription, speakers, sound events, emotion,
+language, voice measures, background noise, noise removal and extraction by description. The engine is a service of the
+same compose project. It publishes no port, has no way out to the internet and reads your recordings, never writes them.
+
+## One engine or two
+
+| | A: one engine | B: two engines |
+| --- | --- | --- |
+| Services | `ot-engine` | `ot-engine` and `ot-engine-sound` |
+| Cards | one | one each |
+| Speech and analysis | `ot-engine` | `ot-engine` |
+| Noise removal and extraction | `ot-engine`, by turns with the rest | `ot-engine-sound`, at the same time as the rest |
+| Choose it when | you have one card, or extract sounds now and then | you have a second card and extract sounds often |
+
+A is the default. Extraction by description (SAM Audio) takes the memory it finds free on the card. With one engine it
+waits until speech gives memory back, and speech loads its model again afterwards.
+
+Two engines on one card are refused. Each plans its memory when it starts and neither knows what the other takes
+later. One engine does all the work of one card.
+
+### Set it up
+
+`nvidia-smi -L` lists the cards. A, on card `<a>`:
+
+```bash
+GPU_DEVICE_ID=<a> ./setup-openaudio.sh
+```
+
+B, with the second engine on card `<b>`:
+
+```bash
+ENGINE_SOUND_GPU_DEVICE_ID=<b> ./setup-openaudio.sh
+./openaudio.sh engine-models --choose      # noise removal and separation are not installed by default
+./openaudio.sh restart
+```
+
+Setup adds `docker-compose.engine-sound.yml` to `COMPOSE_FILE` and makes the second engine's secret. Back to A:
+
+```bash
+ENGINE_SOUND_GPU_DEVICE_ID=none ./setup-openaudio.sh
+./openaudio.sh restart
+```
+
+Setup and `./openaudio.sh start` stop with the reason when both engines have the same card, also when one is named by its number and
+the other by its UUID; when `nvidia-smi` does not list both; when the card for audio questions (Voxtral,
+`LISTEN_GPU_DEVICE_ID`) is the second engine's; or when `.env` has the card without the compose file or the reverse.
+
+### Which engine gets a job
+
+Each engine says itself what it serves, and OpenAudio asks before it sends anything.
+
+1. An analysis always goes to `ot-engine`. A step it does not serve is skipped with the reason.
+2. For noise removal and extraction the second engine is asked first, then `ot-engine`. The first that has the work gets
+   it, so when both have it, it is the second engine.
+3. An engine that has the work but cannot do it now, for example paused or without room, keeps it: the job fails with
+   that reason. An engine that does not answer keeps it too: the job waits up to 15 minutes, says so, and then fails.
+   Nothing moves to `ot-engine` then, because that would load extraction beside speech.
+
+When one engine is down, only its own work waits. `/health/ready` and the Models page name the engine.
+
+### An engine you run yourself
+
+OpenAudio's API and its worker for the engine read `ENGINE_SOUND_URL` (`http://<host>:8711`) and
+`ENGINE_SOUND_SECRET_FILE`, the file with that engine's secret; `docker-compose.engine-sound.yml` sets both. They do not
+start with an address without a secret file, with a file that is not there, with the first engine's secret file, or with
+the first engine's address.
+
+## Memory
+
+| What | Memory of the card |
+| --- | --- |
+| Speech and analysis, with Whisper at full speed | about 8 to 9 GB; it runs on a card of 12 GB |
+| Audio questions (Voxtral), which run in the GPU worker | about 11 GB more on the same card, always kept free, or a card of its own |
+| Noise removal | small beside the others |
+| Extraction by description | all that is free, within the need of the model you choose; more gives more speed |
+
+`./openaudio.sh engine-models --list` shows the models of extraction by size. When one does not fit the card, the
+engine says `does_not_fit`: choose a smaller one in `ENGINE_MODEL_SETS`. How Voxtral fits in:
+[Which card does what](../docs-site/docs/installation/gpu-cards.md).
+
+## Licences
+
+Model weights are third-party, and `./openaudio.sh engine-models --list` shows the licence of each set. Some have terms
+of their own: SAM Audio has the SAM License, and some sets are for non-commercial use only. Such a set is downloaded
+after you accept its licence, at the prompt or in `ENGINE_ACCEPT_LICENCES`. The engine keeps the record of who accepted
+it beside the models. See also the cards in `models/cards/`.
+
+## Where the files are
+
+| In the engine | From | Access |
+| --- | --- | --- |
+| `/scratch/openaudio` | the volume `<instance>_media`, your recordings | read-only |
+| `/models/engine` | `ENGINE_MODELS_DIR` on the host, shared by both engines | read-only |
+| `/var/lib/ot-engine/spool` | the volume `<instance>_engine_spool`, or `<instance>_engine_sound_spool` of the second: working files, compiled GPU code and what the engine measured on its card | its own |
+| `/run/secrets/...` | `secrets/ot_engine_client_openaudio`, or `secrets/ot_engine_client_openaudio_sound` of the second | read-only |
+
+Results come back over the network of the compose project, and OpenAudio writes them. Each engine has only its own
+secret. To replace one, delete its file and run `./openaudio.sh restart`.
+
+## Update
+
+The engine's image is `ENGINE_IMAGE` in `.env`, pinned by its digest, and both engines run the same one. A release of
+OpenAudio names the digest it was tested with: setup of the new release writes it, and `./openaudio.sh update` fetches it.
+See [Update](../README.md#update). To run another build: `ENGINE_IMAGE=<name>@sha256:<digest> ./setup-openaudio.sh`,
+then `./openaudio.sh engine-models` and `./openaudio.sh restart`. An engine whose contract is too old is refused with the
+two versions.
+
+## Switch parts off
+
+| To switch off | Do |
+| --- | --- |
+| The second engine | `ENGINE_SOUND_GPU_DEVICE_ID=none ./setup-openaudio.sh`, then restart |
+| Noise removal or extraction | Do not install its models: leave it out in `./openaudio.sh engine-models --choose` |
+| A step of the analysis | `engine_steps_off` in the settings of the API (`PUT /api/v1/settings`) |
+| Audio questions | `LISTEN_LAYOUT=off ./setup-openaudio.sh` |
+| The engine | `GPU_DEVICE_ID=none ./setup-openaudio.sh`; its steps are then skipped |
+
+## Reasons, and what to do
+
+A job, the Models page and the API give these reasons in words. The code is in the API and in the engine's log.
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `not_deployed` | This install runs without an engine | Name a card: `GPU_DEVICE_ID=<number> ./setup-openaudio.sh` |
+| `unreachable` | The engine did not answer for 15 minutes | `./openaudio.sh health`, then `./openaudio.sh logs ot-engine` or `ot-engine-sound` |
+| `not_installed` | Its model is not in the store | `./openaudio.sh engine-models --choose`, then restart |
+| `after_restart` | Its model was installed while the engine ran | `./openaudio.sh restart` |
+| `licence` | The licence of its model is not accepted | `./openaudio.sh engine-models` |
+| `load_failed` | Its model is there and could not be loaded | `./openaudio.sh engine-models` repairs damaged files; the engine's log has the cause |
+| `does_not_fit` | Its model is larger than the card | Choose a smaller model, or a larger card |
+| `no_room` | The card's memory was taken | Run it again later; see what else is on the card with `nvidia-smi` |
+| `paused` | An administrator paused it on the engine | Resume it there, or restart the engine |
+| `live_open` | Live sessions had the card | Run it again later |
+| `not_in_stack` | The engine has no model for it | Nothing: this engine is not made for it. With two engines, look at the other one |
+| `not_offered` | The engine cannot do it, for example in this build or on this card | Update the engine, or use another card |
+| `deadline` | It did not finish in time | Run it again; for a long recording choose a part |
+| `switched_off` | It is in `engine_steps_off` | Remove it from that setting |
+| `no_turns` | There was no speech to judge | Nothing; run speech or speaker detection first if there is speech |
+| `needs_original` | It needs the original file | Import the original file again |
+| `hits_truncated` | More was found than a result holds | Raise the threshold, or analyse a part |
+| `result_too_large` | The recording is too long to keep every score | Nothing: the result is there, only its details are missing |
+| `malformed_result` | OpenAudio could not read the engine's answer | Update both to one release |
+| `no_report` | The engine did not say how it ended | Run it again, and look at the engine's log |
+
+Two more texts are no reasons of the engine: "the engine is busy" waits up to 6 hours for a turn, and "the engine cannot
+be reached" up to 15 minutes. With two engines the text starts with "sound engine" when it is the second.

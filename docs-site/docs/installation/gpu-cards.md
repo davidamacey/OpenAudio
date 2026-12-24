@@ -40,6 +40,21 @@ ENGINE_GPU_DEVICE_ID=1 LISTEN_GPU_DEVICE_ID=2 ./setup-openaudio.sh
 Give Voxtral the smaller one; it needs a card of 12 GB or more. While one of the two settings is empty, that part uses
 `GPU_DEVICE_ID`, so an `.env` with only that setting works as before. Then restart: `./openaudio.sh restart`.
 
+## A second engine
+
+Extraction by description takes the memory it finds, so with one engine it and speech take turns. A second engine, on a
+card of its own, does noise removal and extraction while the first goes on with speech:
+
+```bash
+ENGINE_SOUND_GPU_DEVICE_ID=2 ./setup-openaudio.sh
+./openaudio.sh engine-models --choose
+./openaudio.sh restart
+```
+
+`ENGINE_SOUND_GPU_DEVICE_ID=none ./setup-openaudio.sh` goes back to one. The engine's own card is refused: two engines
+do not share a card. [The audio engine](https://github.com/davidamacey/OpenAudio/blob/main/docs/engine.md) has the
+layouts, the memory they need, and what each reason code means.
+
 ## What "off" means
 
 "Listen" questions and captions are not offered, and the Ask tab, the step list and the API say why. No job is queued for
@@ -52,7 +67,7 @@ them. An analysis with captions among its steps does the other steps and marks c
 | --- | --- |
 | `off_no_room` | The card is too small. Use a larger one, or a second one. |
 | `off_need_unknown` | The engine could not be asked what it needs. Run setup again. |
-| `off_sound_card` | The card you named for Voxtral is the one for sound separation, which takes all the memory it finds. Name another. |
+| `off_sound_card` | The card you named for Voxtral is the second engine's, which takes all the memory it finds. Name another. |
 | `off` | You switched it off. |
 
 To switch it off yourself: `LISTEN_LAYOUT=off ./setup-openaudio.sh`. Setup keeps that. To have setup decide again:

@@ -102,10 +102,12 @@ class FakeEngine(
     rpc.TextServiceServicer,
 ):
     def __init__(self) -> None:
+        self.secret = SECRET
         self.features = list(FEATURES)
         self.capabilities: list[pb.CapabilityStatus] = []
         self.major = 1
         self.capacity_calls = 0
+        self.described: dict[str, Any] = {}  # more fields of `CapacityResponse`
         self.requests: list[Any] = []
         self.metadata: list[dict[str, str | bytes]] = []
         self.cancelled_jobs: list[str] = []
@@ -127,7 +129,7 @@ class FakeEngine(
         metadata = dict(context.invocation_metadata())
         self.metadata.append(metadata)
         self.requests.append(request)
-        if metadata.get("authorization") != f"Bearer {SECRET}":
+        if metadata.get("authorization") != f"Bearer {self.secret}":
             context.abort(grpc.StatusCode.UNAUTHENTICATED, "missing or wrong internal secret")
         if getattr(request, "job_id", None) in self.jobs:
             return  # what it needs was checked when the job came
@@ -152,6 +154,7 @@ class FakeEngine(
             features=self.features,
             engine_version="0.8.0",
             capabilities=self.capabilities,
+            **self.described,
         )
 
     def ListModelSets(self, request, context):

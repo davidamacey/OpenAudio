@@ -29,7 +29,7 @@ Run these in the installation folder.
 
 ## Services
 
-`postgres`, `redis`, `backend`, `celery-cpu-worker`, `celery-engine-worker`, `ot-engine`, `celery-gpu-worker`,
+`postgres`, `redis`, `backend`, `celery-cpu-worker`, `celery-engine-worker`, `ot-engine`, `ot-engine-sound` (a second engine), `celery-gpu-worker`,
 `celery-query-worker`, `celery-beat`, `flower` and `frontend`.
 
 ```bash
@@ -50,13 +50,18 @@ Run these in the installation folder.
   step in use needs it: one of the saved steps, or one asked for lately.
 - `engine not ready`, with a model or step and the engine's reason, such as paused or being verified.
 
+An install with [a second engine](../installation/gpu-cards.md#a-second-engine) has the check `sound engine` too. When
+that engine is down, noise removal and extraction wait for it and everything else works. The Models page shows each
+engine with its card and what it does.
+
 The answer's `status` is the worst of its checks. `fail` (HTTP 503) means that the server cannot do its own work:
 uploads, playback, labels and exports. `degraded` (HTTP 200) means that it can, and that some analysis is skipped,
 waits or fails. Without a worker for the queue `engine`, the server is not ready.
 
 The engine publishes no port. The API, the `cpu` and the `engine` worker show it a secret, the file
 `secrets/ot_engine_client_openaudio`, which setup or the first start makes. Its owner must be user 1000. To
-replace it, delete the file and run `./openaudio.sh restart`.
+replace it, delete the file and run `./openaudio.sh restart`. A second engine has a secret of its own,
+`secrets/ot_engine_client_openaudio_sound`.
 
 > Screenshot pending: the Models page.
 

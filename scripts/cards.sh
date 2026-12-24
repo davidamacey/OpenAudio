@@ -108,7 +108,7 @@ Name one: GPU_DEVICE_ID=<number> ./setup-openaudio.sh"
 # own_cards: the cards that this instance's running containers hold, one a line.
 own_cards() {
     local ids
-    mapfile -t ids < <(docker compose ps --status running -q ot-engine celery-gpu-worker)
+    mapfile -t ids < <(docker compose ps --status running -q ot-engine celery-gpu-worker && sound_containers)
     ((${#ids[@]} == 0)) || [[ -z "${ids[0]}" ]] || docker inspect --format \
         '{{range .HostConfig.DeviceRequests}}{{range .DeviceIDs}}{{println .}}{{end}}{{end}}' "${ids[@]}"
 }
@@ -122,9 +122,10 @@ require_free_cards() {
     listed="$(gpu_cards)" || die "nvidia-smi does not list the cards; nothing was started"
     require_free_card "$(engine_card)" "$own" "$listed"
     require_free_card "$(listen_card)" "$own" "$listed"
+    ! has_sound_engine || require_free_card "$(sound_card)" "$own" "$listed" ENGINE_SOUND_GPU_DEVICE_ID
 }
 
-# require_free_card CARD OWN LISTED: the answers of own_cards and gpu_cards.
+# require_free_card CARD OWN LISTED [SETTING]: the answers of own_cards and gpu_cards; SETTING chooses the card.
 require_free_card() {
     local card="$1" own="$2" listed="$3" index name free state uuid
     while IFS='|' read -r index name free state uuid; do
@@ -134,10 +135,10 @@ require_free_card() {
         fi
         log_error "Card $index ($name) is in use, $free MiB free:"
         programs_on "$uuid" >&2
-        die "nothing was started. Wait for it, take another card (GPU_DEVICE_ID=<number> ./setup-openaudio.sh), or \
+        die "nothing was started. Wait for it, take another card (${4:-GPU_DEVICE_ID}=<number> ./setup-openaudio.sh), or \
 share this one: GPU_SHARE_CARD=true in .env"
     done <<< "$listed"
-    die "there is no card $card (GPU_DEVICE_ID, ENGINE_GPU_DEVICE_ID, LISTEN_GPU_DEVICE_ID); nvidia-smi -L lists them"
+    die "there is no card $card (GPU_DEVICE_ID, ENGINE_GPU_DEVICE_ID, LISTEN_GPU_DEVICE_ID, ENGINE_SOUND_GPU_DEVICE_ID); nvidia-smi -L lists them"
 }
 
 # listen_layout ENGINE_CARD ENGINE_MIB NEED_MIB LISTEN_CARD LISTEN_MIB [SOUND_CARD]: where Voxtral runs beside the
@@ -205,8 +206,8 @@ choose_listen_layout() {
         log_info "Audio questions (Voxtral) stay switched off. To have setup decide: LISTEN_LAYOUT=auto ./setup-openaudio.sh"
         return 0
     fi
-    # The separation engine's card, once an install has one.
-    sound="$(env_or_file ENGINE_SOUND_GPU_DEVICE_ID)"
+    # The card of the second audio engine, on an install that has one.
+    sound="$(sound_card)"
     engine_facts="$(card_facts "$engine")" || engine_facts=""
     listen_facts="$(card_facts "$listen")" || listen_facts=""
     # One card has a number and a UUID: only the UUIDs tell two cards apart.

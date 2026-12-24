@@ -20,6 +20,7 @@ export type {
   EventPreview,
   EventScores,
   AskEngineInfo,
+  EngineInfo,
   ExportRequest,
   Identity,
   IngestAccepted,

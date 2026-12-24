@@ -35,7 +35,8 @@ audio engine runs here), run_openwebui (chat tools call `/v1`).
   emotion2vec+, Parakeet and Whisper turbo (words), VoxLingua107 (language per turn), CLAP2 (search by description),
   Distill-MOS and Audiobox Aesthetics (quality), Voxtral Mini (questions).
 - Noise removal and separation are calls to the engine (`engine/media_calls.py`, `handlers/sound_tools.py`), at
-  `ENGINE_SOUND_URL` when that is set; nothing here does them without one.
+  the first engine that says it serves them: the one at `ENGINE_SOUND_URL` (`docker-compose.engine-sound.yml`, its own
+  card and secret), then `ENGINE_URL` (`engine/routing.py`). An engine that is down keeps its work; nothing falls back.
 - Clip finding and duplicates use Olaf, built into the backend image; its index is under the media volume and
   `python -m app.cli.fingerprints rebuild` remakes it. `python -m app.cli.backfill --steps ...` fills old recordings.
 - "Read" questions send analysis text to `TEXT_LLM_URL`; "listen" questions send audio to Voxtral.

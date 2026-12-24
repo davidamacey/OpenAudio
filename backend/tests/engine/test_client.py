@@ -13,7 +13,13 @@ import pytest
 from app.core.config import get_settings
 from app.engine import client as client_module
 from app.engine._gen import engine_pb2 as pb
-from app.engine.client import CAPACITY_TTL_S, EngineClient, get_client, get_sound_client
+from app.engine.client import (
+    CAPACITY_TTL_S,
+    EngineClient,
+    get_client,
+    get_sound_client,
+    sound_clients,
+)
 from app.engine.errors import EngineBroken, EngineRefused
 from tests.engine.fake_engine import SECRET, FakeEngine, refuse, serving
 
@@ -235,8 +241,13 @@ def test_one_client_per_engine_and_process(monkeypatch: pytest.MonkeyPatch) -> N
     with pytest.raises(EngineRefused, match="ENGINE_URL"):
         get_client()
     monkeypatch.setattr(settings, "engine_url", "http://ot-engine:8711")
-    assert get_client() is get_client() is get_sound_client()
+    assert get_client() is get_client()
+    assert sound_clients() == [get_client()]
     monkeypatch.setattr(settings, "engine_sound_url", "http://ot-engine-sound")
+    with pytest.raises(EngineRefused, match="ENGINE_SOUND_SECRET_FILE"):
+        get_sound_client()  # never with the first one's
+    monkeypatch.setattr(settings, "engine_sound_secret_file", Path("/run/secrets/another"))
+    assert sound_clients() == [get_sound_client(), get_client()]
     assert get_sound_client() is not get_client()
     parent = get_client()
     monkeypatch.setattr(client_module.os, "getpid", lambda: -1)
