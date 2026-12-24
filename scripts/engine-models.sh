@@ -26,11 +26,7 @@ engine_models() {
     docker compose --profile tools run --rm --no-deps -T engine-models "$@" < /dev/null
 }
 
-setting() {
-    local value="${!1:-}"
-    [[ -n "$value" ]] || value="$(get_env_value "$1")"
-    tr -d ' ' <<< "$value"
-}
+setting() { env_or_file "$1" | tr -d ' '; }
 
 # Read once: CATALOG has `set, capabilities, bytes, use, licence token, accepted|pending` for every set of the
 # stack, and STATES `set, state, reason`. The unused fields are `-`.
@@ -215,7 +211,9 @@ main() {
     esac
     require_docker
     [[ -f .env ]] || die "no .env here; run ./setup-openaudio.sh first"
+    require_engine_image
     dir="$(engine_models_dir)"
+    export ENGINE_MODELS_DIR="$dir"
     mkdir -p "$dir"
     # For the engine's record of who accepted a licence.
     OT_OPERATOR="$(id -un)" OT_OPERATOR_HOST="$(hostname)"

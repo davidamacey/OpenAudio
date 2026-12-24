@@ -30,7 +30,9 @@ cd OpenAudio
    read the file. It sets `IMAGE_TAG` to the release of the compose files and `ALLOWED_HOSTS` to this machine's
    names.
 2. Sets `GPU_DEVICE_ID`. An idle card that is the only one is taken; between several, or for a card in use, it
-   lists them and asks. It never takes a card in use by itself.
+   lists them and asks. It never takes a card in use by itself. An `.env` from before the audio engine is asked
+   once more, because the engine works on that card too; with `--yes` setup then stops, unless the only card is
+   idle, and you name one: `GPU_DEVICE_ID=<number> ./setup-openaudio.sh --yes`.
 3. Asks for the model store folder and, optionally, a Hugging Face token.
 4. Makes the secret between the app and the audio engine, the file `secrets/ot_engine_client_openaudio`.
 5. Pulls the images that are missing.
@@ -68,7 +70,8 @@ MODEL_STORE_DIR=/srv/models GPU_DEVICE_ID=1 ./setup-openaudio.sh --yes
 ./openaudio.sh health
 ```
 
-`start` returns when the services are healthy. It waits up to 900 seconds. The API migrates the database when it
+`start` first looks at the card again. When another program works on it, `start` stops and names the program,
+unless `GPU_SHARE_CARD=true` says that you share it. It returns when the services are healthy. It waits up to 900 seconds. The API migrates the database when it
 starts.
 
 `./openaudio.sh help` lists the other commands. See [Commands](../operations/commands.md).

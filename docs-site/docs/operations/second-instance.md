@@ -17,6 +17,7 @@ cd ~/openaudio2
 ./openaudio.sh start
 ```
 
-Both instances use the same images. Each has its own audio engine; on one card (`GPU_DEVICE_ID`) they share its
-memory with both GPU workers. On an Open WebUI network the
+Both instances use the same published images. Images built from a checkout (`--dev`, `--build`) carry the
+instance's name, so a build of one never replaces those of the other. Each has its own audio engine; on one card
+(`GPU_DEVICE_ID`) they share its memory with both GPU workers, and the second one needs `GPU_SHARE_CARD=true`. On an Open WebUI network the
 second API is named `openaudio2-api`.

@@ -148,11 +148,46 @@ def test_nothing_waits_for_the_engine() -> None:
 def test_the_card_is_the_operators_choice(files: str) -> None:
     chosen = {name: cards(of) for name, of in rendered(files)["services"].items() if cards(of)}
     assert chosen == {"celery-gpu-worker": ["7"], "ot-engine": ["7"]}
-    for unset in (None, ""):
-        refused = config(files, GPU_DEVICE_ID=unset)
-        assert (
-            refused.returncode != 0 and "choose a card with ./setup-openaudio.sh" in refused.stderr
-        )
+
+
+@pytest.mark.parametrize("files", EVERY_SET)
+@pytest.mark.parametrize("unset", [None, ""])
+def test_an_old_env_can_be_read_and_names_no_card_and_no_engine(
+    files: str, unset: str | None
+) -> None:
+    """`stop`, `logs` and `db backup` render these files too; what starts the engine is asked for by
+    `openaudio.sh start`."""
+    result = config(files, GPU_DEVICE_ID=unset, ENGINE_IMAGE=unset)
+    assert result.returncode == 0, result.stderr
+    services = json.loads(result.stdout)["services"]
+    assert cards(services["ot-engine"]) == cards(services["celery-gpu-worker"]) == ["none"]
+    # RFC 6761: no such host can exist, so nobody can publish an image under this name.
+    assert services["ot-engine"]["image"].split("/")[0].endswith(".invalid")
+
+
+@pytest.mark.parametrize("files", EVERY_SET)
+def test_live_sessions_are_off(files: str) -> None:
+    env = service(files, "ot-engine")["environment"]
+    live = {k: v for k, v in env.items() if k.startswith("OT_ENGINE__LIVE__")}
+    assert live == {
+        "OT_ENGINE__LIVE__MAX_STREAMS": "0",
+        "OT_ENGINE__LIVE__MAX_REDECODE_SESSIONS__PARAKEET": "0",
+        "OT_ENGINE__LIVE__MAX_REDECODE_SESSIONS__WHISPER": "0",
+    }
+
+
+@pytest.mark.parametrize("files", EVERY_SET)
+def test_only_its_callers_reach_the_engine_and_it_reaches_nobody_else(files: str) -> None:
+    project = rendered(files)
+    assert list(project["services"]["ot-engine"]["networks"]) == ["engine"]
+    assert project["networks"]["engine"]["internal"] is True
+    there = {name for name, of in project["services"].items() if "engine" in of.get("networks", {})}
+    assert there == {"ot-engine", "backend", "celery-cpu-worker", "celery-engine-worker"}
+    # The callers keep the database, Redis and what else they had.
+    for name in there - {"ot-engine"}:
+        assert "default" in project["services"][name]["networks"], name
+    # The tool that downloads the models has a way out.
+    assert list(project["services"]["engine-models"]["networks"]) == ["default"]
 
 
 @pytest.mark.parametrize("files", EVERY_SET)
@@ -219,20 +254,6 @@ def test_published_images_have_one_name_and_are_never_built(files: str) -> None:
     assert [n for n, of in rendered(files)["services"].items() if "build" in of] == []
 
 
-@pytest.mark.parametrize("files", EVERY_SET)
-def test_only_its_callers_reach_the_engine_and_it_reaches_nobody_else(files: str) -> None:
-    project = rendered(files)
-    assert list(project["services"]["ot-engine"]["networks"]) == ["engine"]
-    assert project["networks"]["engine"]["internal"] is True
-    there = {name for name, of in project["services"].items() if "engine" in of.get("networks", {})}
-    assert there == {"ot-engine", "backend", "celery-cpu-worker", "celery-engine-worker"}
-    # The callers keep the database, Redis and what else they had.
-    for name in there - {"ot-engine"}:
-        assert "default" in project["services"][name]["networks"], name
-    # The tool that downloads the models has a way out.
-    assert list(project["services"]["engine-models"]["networks"]) == ["default"]
-
-
 def test_no_file_chooses_a_card_itself() -> None:
     """Card 0 of a shared machine may be anybody's."""
     patterns = ["docker-compose*.yml", "*.sh", ".env.example", "scripts/**/*.sh"]
@@ -248,11 +269,6 @@ def test_no_file_chooses_a_card_itself() -> None:
         if default.search(line) and not line.strip().startswith("MODEL_STORE_DIR=/srv/models ")
     ]
     assert named == []
-
-
-def test_an_engine_image_has_no_default() -> None:
-    refused = config(BASE, ENGINE_IMAGE=None)
-    assert refused.returncode != 0 and "ENGINE_IMAGE" in refused.stderr
 
 
 def test_the_model_tool_writes_the_store_and_has_no_card() -> None:

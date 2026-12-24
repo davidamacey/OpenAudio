@@ -22,7 +22,8 @@ chmod +x "$tmp/bin/hostname"
 
 # Nothing of the developer's own settings reaches the runs.
 unset MODEL_STORE_DIR HF_TOKEN COMPOSE_FILE COMPOSE_PROJECT_NAME POSTGRES_PASSWORD REDIS_PASSWORD \
-    IMAGE_TAG OPENAUDIO_DIR OPENAUDIO_RAW_BASE GPU_DEVICE_ID ENGINE_IMAGE ENGINE_MODELS_DIR
+    IMAGE_TAG OPENAUDIO_DIR OPENAUDIO_RAW_BASE GPU_DEVICE_ID ENGINE_IMAGE ENGINE_MODELS_DIR GPU_SHARE_CARD
+export GPUS="0, GPU-aaaa, 11000, 300, Card A"
 
 run_setup() {
     env "$@" bash "$project/setup-openaudio.sh" --yes --env-only 2> "$tmp/err" < /dev/null
@@ -139,8 +140,46 @@ with_cards "$idle"$'\n'"$other" GPU_DEVICE_ID=1
 check "a card given in the environment is written" 1 "$card"
 setup GPUS="$idle" -- --env-only
 check "and kept by the next run" 1 "$(get_env_value GPU_DEVICE_ID "$env_file")"
-with_cards "$idle" NO_GPU=1
-check "a machine without a card says none" none "$card"
+bare="$(without_nvidia "$tmp/bare" "$tmp/bin")"
+with_cards "" PATH="$bare" NO_RUNTIME=1
+check "a machine without NVIDIA says none" none "$card"
+no_card_written() {
+    check "$1: setup stops" 1 "$status"
+    check "$1: no card is written" "" "$card"
+    check_contains "$1: it says how to go on without one" "GPU_DEVICE_ID=none ./setup-openaudio.sh" "$output"
+}
+with_cards "$idle" GPU_FAULT=1
+no_card_written "nvidia-smi that fails"
+with_cards "" PATH="$bare"
+no_card_written "a runtime without nvidia-smi"
+with_cards "$idle" DOCKER_DOWN=1
+check "a Docker that is down does not make it a machine without a card" 0 "$card"
+
+# An .env from before the audio engine has the 0 that .env.example had: nobody chose it.
+upgrade() {
+    rm -f "$env_file"
+    setup GPU_DEVICE_ID=0 -- --env-only
+    sed -i -e '/^ENGINE_/d' -e '/^GPU_SHARE_CARD/d' "$env_file"
+    setup "$@" -- --env-only
+    card="$(get_env_value GPU_DEVICE_ID "$env_file")"
+}
+upgrade GPUS="$idle"$'\n'"$other"
+check "an upgrade does not take card 0 over" 1 "$status"
+check_contains "it shows the cards" "1  Card B, 47000 MiB free, idle" "$output"
+check_contains "and the line that answers" "GPU_DEVICE_ID=<number> ./setup-openaudio.sh" "$output"
+setup GPUS="$idle"$'\n'"$other" ENGINE_IMAGE=example/engine:1 -- --env-only
+check "asking again does not make it chosen" 1 "$status"
+setup GPUS="$idle"$'\n'"$other" GPU_DEVICE_ID=1 -- --env-only
+check "an answer is written" "0 1" "$status $(get_env_value GPU_DEVICE_ID "$env_file")"
+setup GPUS="$idle"$'\n'"$other" -- --env-only
+check "and it is asked once" "0 1" "$status $(get_env_value GPU_DEVICE_ID "$env_file")"
+upgrade GPUS="$idle"
+check "an upgrade takes the only card when it is idle" "0 0" "$status $card"
+upgrade GPUS="$idle" GPU_APPS=GPU-aaaa
+check "not when it is in use" 1 "$status"
+upgrade GPUS="$idle" GPU_FAULT=1
+check "nor when it cannot be seen" 1 "$status"
+
 rm -f "$env_file"
 setup GPUS="$idle"$'\n'"$other" -- --no-models
 check "without a card chosen setup stops" 1 "$status"
@@ -163,6 +202,26 @@ rm -f "$env_file"
 setup DOCKER_MISSING=opentranscribe-engine:dev -- --no-models
 check "without an image setup stops" 1 "$status"
 check_contains "and says what to do" "ENGINE_IMAGE=<its name> ./setup-openaudio.sh" "$output"
+check "before it pulls anything" 0 "$(grep -c '^pull ' "$DOCKER_LOG" || true)"
+rm -f "$env_file"
+setup GPU_DEVICE_ID=none DOCKER_MISSING="opentranscribe-engine:dev repo/a:1 not-set.invalid/run-setup-openaudio" \
+    DOCKER_IMAGES="repo/a:1 not-set.invalid/run-setup-openaudio" -- --no-models
+check "without a card no engine image is needed" 0 "$status"
+check "nor pulled" "pull repo/a:1" "$(grep '^pull ' "$DOCKER_LOG" || true)"
+check "compose has the same name for no image" 1 \
+    "$(grep -cF "{ENGINE_IMAGE:-$NO_ENGINE_IMAGE}" "$ROOT/docker-compose.yml" || true)"
+rm -f "$env_file"
+setup ENGINE_MODELS_DIR="$TILDE/engine" MODEL_STORE_DIR="$TILDE/models" HOME="$tmp/home" -- --env-only
+check "folders under ~ are made in the home folder" "yes yes no" \
+    "$([[ -d "$tmp/home/engine" ]] && echo yes) $([[ -d "$tmp/home/models" ]] && echo yes) $([[ -e "$project/~" ]] && echo yes || echo no)"
+rm -f "$env_file"
+setup GPU_DEVICE_ID=0 GPU_FAULT=1 -- --no-models
+check "a card that fails later stops setup before the downloads" "1 0" \
+    "$status $(grep -c '^pull ' "$DOCKER_LOG" || true)"
+setup FAKE_UID=1001 -- --env-only
+check "a secret the containers cannot read stops setup" 1 "$status"
+check_contains "with the fix" "sudo chown 1000 secrets/ot_engine_client_openaudio" "$output"
+rm -f "$env_file"
 setup ENGINE_IMAGE=example/engine:1 -- --env-only
 check "an image given in the environment is written" example/engine:1 "$(get_env_value ENGINE_IMAGE "$env_file")"
 setup -- --env-only

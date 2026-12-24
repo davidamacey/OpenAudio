@@ -144,38 +144,103 @@ require_docker() {
     docker compose version > /dev/null 2>&1 || die "the 'docker compose' plugin is not installed"
 }
 
-# An NVIDIA card with a working driver, Docker able to hand it to a container, and leave to use it.
-has_gpu() {
-    [[ "${GPU_DEVICE_ID:-$(get_env_value GPU_DEVICE_ID)}" != none ]] \
-        && command -v nvidia-smi > /dev/null 2>&1 \
-        && nvidia-smi > /dev/null 2>&1 \
-        && docker info 2> /dev/null | grep -qi nvidia
+# env_or_file KEY: a setting as compose reads it, the shell's before .env's.
+env_or_file() {
+    local value="${!1:-}"
+    [[ -n "$value" ]] || value="$(get_env_value "$1")"
+    printf '%s\n' "$value"
+}
+
+# Whether this install works on a card. Only the setting says so: a card that cannot be seen at the moment is
+# a fault to report, never a machine without one.
+uses_gpu() { [[ "$(env_or_file GPU_DEVICE_ID)" != none ]]; }
+
+# probe_gpu: 0 when Docker can hand a card to a container, 1 on a machine without NVIDIA, and 2, with the
+# reason in GPU_PROBLEM, when that cannot be told now.
+probe_gpu() {
+    local info=""
+    GPU_PROBLEM=""
+    # Read whole, not through `grep -q`: that closes the pipe early, and pipefail then reports a failure.
+    if command -v docker > /dev/null 2>&1 && ! info="$(docker info 2> /dev/null)"; then
+        GPU_PROBLEM="the Docker daemon does not answer"
+    elif ! command -v nvidia-smi > /dev/null 2>&1; then
+        [[ "${info,,}" == *nvidia* ]] || return 1
+        GPU_PROBLEM="Docker has the NVIDIA runtime, but there is no nvidia-smi"
+    elif ! nvidia-smi > /dev/null 2>&1; then
+        GPU_PROBLEM="nvidia-smi fails"
+    elif [[ "${info,,}" != *nvidia* ]]; then
+        GPU_PROBLEM="Docker has no NVIDIA runtime (install the NVIDIA Container Toolkit)"
+    fi
+    [[ -z "$GPU_PROBLEM" ]] || return 2
+}
+
+require_gpu() {
+    probe_gpu || die "the card cannot be used now: ${GPU_PROBLEM:-no NVIDIA driver here}. Nothing was changed. \
+To run without a card: GPU_DEVICE_ID=none ./setup-openaudio.sh"
+}
+
+# A .env from before the audio engine. Its GPU_DEVICE_ID may be the 0 that .env.example had, which nobody chose.
+engine_is_new() {
+    [[ -f .env ]] && ! grep -qE '^[[:space:]]*ENGINE_IMAGE[[:space:]]*[=:]' .env
+}
+
+# What docker-compose.yml names while ENGINE_IMAGE is empty.
+export NO_ENGINE_IMAGE=not-set.invalid/run-setup-openaudio
+
+require_engine_image() {
+    [[ -n "$(env_or_file ENGINE_IMAGE)" ]] \
+        || die "no image of the audio engine is published for this version. Build one from the OpenTranscribe \
+repository and run ENGINE_IMAGE=<its name> ./setup-openaudio.sh, or go on without a card: \
+GPU_DEVICE_ID=none ./setup-openaudio.sh"
+}
+
+# The settings that starting the engine needs. Reading and stopping commands need none of them.
+require_engine_settings() {
+    uses_gpu || return 0
+    if engine_is_new && [[ -z "${GPU_DEVICE_ID:-}" ]]; then
+        die "this .env is from before the audio engine: run ./setup-openaudio.sh once, to choose its card"
+    fi
+    [[ -n "$(env_or_file GPU_DEVICE_ID)" ]] \
+        || die "no card chosen: GPU_DEVICE_ID=<number> ./setup-openaudio.sh (nvidia-smi lists them)"
+    require_engine_image
 }
 
 # project_name: this instance's compose project, which also prefixes its containers and volumes. Compose's
 # order: the shell's COMPOSE_PROJECT_NAME, then .env's, then `name:` in docker-compose.yml.
 # https://docs.docker.com/compose/how-tos/project-name/
 project_name() {
-    local name="${COMPOSE_PROJECT_NAME:-$(get_env_value COMPOSE_PROJECT_NAME)}"
+    local name
+    name="$(env_or_file COMPOSE_PROJECT_NAME)"
     printf '%s\n' "${name:-openaudio}"
 }
 
 # COMPOSE_FILE names the overlay of published images; otherwise the images are built from the checkout.
 uses_published_images() {
-    [[ "${COMPOSE_FILE:-$(get_env_value COMPOSE_FILE)}" == *docker-compose.prod.yml* ]]
+    [[ "$(env_or_file COMPOSE_FILE)" == *docker-compose.prod.yml* ]]
 }
 
-# The folder of the audio engine's models, as compose reads it.
+# host_path PATH: a folder on this machine as compose reads it in a volume, absolute: `~` is the home folder,
+# and a relative path starts at the project folder, where every script runs.
+host_path() {
+    case "$1" in
+        \~ | \~/*) printf '%s\n' "$HOME${1:1}" ;;
+        /*) printf '%s\n' "$1" ;;
+        *) printf '%s\n' "$PWD/${1#./}" ;;
+    esac
+}
+
+# The folder of the audio engine's models. The scripts export it, so compose and they mean the same one.
 engine_models_dir() {
-    local dir="${ENGINE_MODELS_DIR:-$(get_env_value ENGINE_MODELS_DIR)}"
-    printf '%s\n' "${dir:-./engine_models}"
+    local dir
+    dir="$(env_or_file ENGINE_MODELS_DIR)"
+    host_path "${dir:-./engine_models}"
 }
 
 # The secret this app shows the audio engine, a file that compose mounts into both. Made once, never printed.
 ENGINE_SECRET_FILE=secrets/ot_engine_client_openaudio
 
 ensure_engine_secret() {
-    local file="$ENGINE_SECRET_FILE"
+    local file="$ENGINE_SECRET_FILE" owner
     if [[ ! -s "$file" ]]; then
         (
             umask 077
@@ -183,10 +248,11 @@ ensure_engine_secret() {
             generate_password 32 | tr -d '\n' > "$file.part"
             mv "$file.part" "$file"
         )
-        [[ "$(id -u)" != 0 ]] || chown 1000:1000 "$file"
         log_success "Generated the audio engine's secret ($file)"
     fi
+    [[ "$(id -u)" != 0 ]] || chown 1000:1000 "$file"
     # Compose mounts it with its owner and mode, and the containers run as uid 1000.
-    [[ "$(stat -c %u "$file")" == 1000 ]] \
-        || log_warn "$file is not owned by uid 1000, so the containers cannot read it: sudo chown 1000 $file"
+    owner="$(stat -c %u "$file")"
+    [[ "$owner" == 1000 ]] || die "$file belongs to uid $owner and the containers read it as uid 1000. Nothing \
+was started. Run: sudo chown 1000 $file   and then this command again."
 }

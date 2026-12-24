@@ -3,6 +3,8 @@
 set -euo pipefail
 # shellcheck source=tests/shell/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -11,7 +13,11 @@ fake_docker "$tmp/bin"
 project="$tmp/project"
 project_copy "$project"
 cp "$project/.env.example" "$project/.env"
-unset COMPOSE_PROJECT_NAME COMPOSE_FILE ENGINE_MODELS_DIR GPU_DEVICE_ID
+unset COMPOSE_PROJECT_NAME COMPOSE_FILE ENGINE_MODELS_DIR GPU_DEVICE_ID ENGINE_IMAGE GPU_SHARE_CARD
+set_env_value GPU_DEVICE_ID 1 "$project/.env"
+set_env_value ENGINE_IMAGE example/engine:1 "$project/.env"
+export GPUS="0, GPU-aaaa, 11000, 9000, Card A
+1, GPU-bbbb, 47000, 20, Card B"
 mkdir "$project/engine_models"
 echo '{}' > "$project/engine_models/engine-provision.json"
 
@@ -68,14 +74,14 @@ check_contains "and starts them in order, waiting until healthy" "up -d --wait" 
 check "and never restarts them all at once" "" "$(grep -F "compose restart" "$DOCKER_LOG" || true)"
 check "stop comes before start" "stop up" \
     "$(grep -oE "compose (stop|up)" "$DOCKER_LOG" | awk '{print $2}' | paste -sd' ' -)"
-NO_GPU=1 run restart
-check_contains "restart without a GPU keeps the GPU worker at 0" "--scale celery-gpu-worker=0 --scale ot-engine=0" \
-    "$(cat "$DOCKER_LOG")"
+GPU_FAULT=1 run restart
+check "restart with a card that does not answer fails" 1 "$status"
+check "and stops nothing that runs" "" "$(grep -E 'compose (stop|up|rm)' "$DOCKER_LOG" || true)"
 
 run no-such-command
 check "an unknown command fails" 1 "$status"
 
-# A machine without a GPU: `start` scales the GPU worker to 0 and `health` does not count it as a failure.
+# GPU_DEVICE_ID=none: `start` scales the GPU worker to 0 and `health` does not count it as a failure.
 export DOCKER_PS="postgres running healthy
 redis running healthy
 backend running healthy
@@ -85,19 +91,21 @@ celery-query-worker running healthy
 celery-beat running healthy
 flower running healthy
 frontend running healthy"
-NO_GPU=1 run start
-check_contains "start without a GPU runs no GPU worker" "--scale celery-gpu-worker=0 --scale ot-engine=0" \
-    "$(cat "$DOCKER_LOG")"
-GPU_DEVICE_ID=none run start
-check_contains "GPU_DEVICE_ID=none does the same on a machine that has one" "--scale celery-gpu-worker=0" "$(cat "$DOCKER_LOG")"
-NO_GPU=1 run health
+GPU_DEVICE_ID=none GPU_FAULT=1 run start
+check "start without a card asks no card" 0 "$status"
+up="$(grep '^compose up' "$DOCKER_LOG" || true)"
+check_contains "it runs no GPU worker" "--scale celery-gpu-worker=0" "$up"
+check "and does not name the engine, whose image may not exist" "" "$(grep ot-engine <<< "$up" || true)"
+check_contains "but everything else" "celery-cpu-worker celery-engine-worker celery-gpu-worker celery-query-worker" "$up"
+check "an engine from before is taken away" 1 "$(grep -c '^compose rm --stop --force ot-engine$' "$DOCKER_LOG" || true)"
+GPU_DEVICE_ID=none run health
 check "health succeeds without a GPU" 0 "$status"
-check_contains "and says why the worker is absent" "celery-gpu-worker: not started (no GPU)" "$output"
-check_contains "and why the engine is" "ot-engine: not started (no GPU)" "$output"
-run health
-check "with a GPU the missing worker is a failure" 1 "$status"
+check_contains "and says why the worker is absent" "celery-gpu-worker: not started (GPU_DEVICE_ID=none)" "$output"
+check_contains "and why the engine is" "ot-engine: not started (GPU_DEVICE_ID=none)" "$output"
+GPU_FAULT=1 run health
+check "a card that does not answer explains no missing worker" 1 "$status"
 DOCKER_PS="$DOCKER_PS
-celery-gpu-worker exited " NO_GPU=1 run health
+celery-gpu-worker exited " GPU_DEVICE_ID=none run health
 check "a GPU worker that exists and is down is a failure" 1 "$status"
 
 # The audio engine: what start needs for it.
@@ -115,9 +123,71 @@ run start
 check "start refuses an engine without any model" 1 "$status"
 check_contains "with the command to run" "./openaudio.sh engine-models" "$output"
 check "and starts nothing" "" "$(grep 'compose up' "$DOCKER_LOG" || true)"
-NO_GPU=1 run start
+GPU_DEVICE_ID=none run start
 check "without a GPU the engine's models are not needed" 0 "$status"
 mv "$tmp/marker" "$project/engine_models/engine-provision.json"
+mkdir -p "$tmp/home/store"
+echo '{}' > "$tmp/home/store/engine-provision.json"
+HOME="$tmp/home" ENGINE_MODELS_DIR="$TILDE/store" run start
+check "a store under ~ is found, as compose does" 0 "$status"
+
+# A fault of the card or of Docker stops a start and changes nothing.
+nothing_done() {
+    check "$1: it fails" 1 "$status"
+    check "$1: nothing is started, stopped or scaled" "" \
+        "$(grep -E '^compose (up|stop|rm|down)|^volume rm' "$DOCKER_LOG" || true)"
+}
+GPU_FAULT=1 run start
+nothing_done "nvidia-smi fails"
+check_contains "it says what" "nvidia-smi fails" "$output"
+check_contains "and how to go on without" "GPU_DEVICE_ID=none ./setup-openaudio.sh" "$output"
+NO_RUNTIME=1 run start
+nothing_done "Docker without the NVIDIA runtime"
+check_contains "it says what" "NVIDIA Container Toolkit" "$output"
+GPU_FAULT=1 run db reset
+nothing_done "db reset with a card that does not answer"
+GPU_FAULT=1 run update
+nothing_done "update with a card that does not answer"
+FAKE_UID=1001 run start
+nothing_done "a secret the containers cannot read"
+check_contains "it says how to fix it" "sudo chown 1000 secrets/ot_engine_client_openaudio" "$output"
+check "without the secret itself" "" "$(grep -F "$(< "$secret")" <<< "$output" || true)"
+
+# The card is looked at again: it was chosen long ago.
+export GPU_APPS="GPU-bbbb, 4242, python train.py, 40000 MiB"
+run start
+nothing_done "another program on the card"
+check_contains "it says which" "process 4242  python train.py  40000 MiB" "$output"
+GPU_DEVICE_ID=GPU-bbbb run start
+nothing_done "the same card by its UUID"
+DOCKER_OWN="c1" DOCKER_OWN_CARDS=1 run start
+check "a card this instance works on already is no obstacle" 0 "$status"
+DOCKER_OWN="c1" DOCKER_OWN_CARDS=0 run start
+nothing_done "this instance on another card"
+GPU_SHARE_CARD=true run start
+check "nor one the operator shares" 0 "$status"
+unset GPU_APPS
+GPU_DEVICE_ID=5 run start
+nothing_done "a card that is not there"
+
+# An .env from before the audio engine, with the card 0 of its .env.example.
+cp "$project/.env" "$tmp/env"
+sed -i -e '/^ENGINE_/d' -e 's/^GPU_DEVICE_ID=.*/GPU_DEVICE_ID=0/' "$project/.env"
+run start
+nothing_done "an old .env"
+check_contains "it names setup" "./setup-openaudio.sh once, to choose its card" "$output"
+for command in stop status logs "db backup"; do
+    read -ra words <<< "$command"
+    run "${words[@]}"
+    check "with an old .env '$command' works" 0 "$status"
+done
+rm -rf "$project/backups"
+cp "$tmp/env" "$project/.env"
+set_env_value ENGINE_IMAGE "" "$project/.env"
+run start
+nothing_done "no engine image"
+check_contains "it says so plainly" "no image of the audio engine is published for this version" "$output"
+cp "$tmp/env" "$project/.env"
 DOCKER_CONFIG_FAIL=1 run start
 check "a missing setting stops start" 1 "$status"
 check_contains "and names setup" "./setup-openaudio.sh" "$output"
@@ -133,6 +203,8 @@ check "the engine's image only when it is missing" "compose pull --policy missin
     "$(grep '^compose pull.*ot-engine' "$DOCKER_LOG" || true)"
 check_contains "it names the release it pulls" "release latest" "$output"
 check_contains "and how to move to a newer one" "installer of the newer release" "$output"
+GPU_DEVICE_ID=none run update
+check "without a card the engine's image is not asked for" "" "$(grep 'pull.*ot-engine' "$DOCKER_LOG" || true)"
 sed -i 's/^COMPOSE_FILE=.*/COMPOSE_FILE=docker-compose.yml/' "$project/.env"
 run update
 check "update of a build does not pull over it" 0 "$(grep -c '^compose pull' "$DOCKER_LOG" || true)"

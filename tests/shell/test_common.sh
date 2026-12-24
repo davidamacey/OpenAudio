@@ -30,12 +30,13 @@ check "the prompt goes to stderr" "Name? " "$(cat "$tmp/err")"
 ask ""
 check "an empty answer gives the default" "fallback" "$(cat "$tmp/out")"
 
-answer="$(echo "from a pipe" | ASSUME_YES=true prompt_user "Name? " fallback 2> "$tmp/err")"
+# Not through a pipe: nobody reads it, and pipefail would report the writer's SIGPIPE.
+answer="$(ASSUME_YES=true prompt_user "Name? " fallback 2> "$tmp/err" <<< "from stdin")"
 check "no prompt when told not to ask: default" "fallback" "$answer"
 check "no prompt when told not to ask: silent" "" "$(cat "$tmp/err")"
 
 # No terminal at all (CI, cron): nothing is read and nothing is asked.
-answer="$(echo "piped" | setsid -w bash "$tmp/ask_without_tty.sh" "$ROOT/scripts/common.sh" 2> "$tmp/err")"
+answer="$(setsid -w bash "$tmp/ask_without_tty.sh" "$ROOT/scripts/common.sh" 2> "$tmp/err" <<< "piped")"
 check "without a terminal: default" "fallback" "$answer"
 check "without a terminal: no prompt" "" "$(cat "$tmp/err")"
 
@@ -99,6 +100,14 @@ check "a single-quoted project name" "oa2" \
 status=0
 (set_env_value A $'two\nlines' "$env_file") 2> /dev/null || status=$?
 check "a value with a newline is refused" 1 "$status"
+
+# A host folder as compose reads it.
+host() { (cd "$tmp" && HOME=/home/someone && host_path "$1"); }
+check "the home folder" "/home/someone/models" "$(host "$TILDE/models")"
+check "alone too" "/home/someone" "$(host "$TILDE")"
+check "a relative path starts at the project" "$tmp/models" "$(host ./models)"
+check "also without ./, which compose would take for a volume's name" "$tmp/models" "$(host models)"
+check "an absolute one stays" "/srv/models" "$(host /srv/models)"
 
 password="$(generate_password)"
 check "a password is 48 hex characters" yes "$([[ "$password" =~ ^[0-9a-f]{48}$ ]] && echo yes)"
