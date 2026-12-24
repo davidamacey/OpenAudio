@@ -103,6 +103,7 @@ class FakeEngine(
 ):
     def __init__(self) -> None:
         self.features = list(FEATURES)
+        self.capabilities: list[pb.CapabilityStatus] = []
         self.major = 1
         self.capacity_calls = 0
         self.requests: list[Any] = []
@@ -146,7 +147,12 @@ class FakeEngine(
         self.capacity_calls += 1
         self._enter(request, context)
         version = pb.ContractVersion(major=self.major, minor=12)
-        return pb.CapacityResponse(contract_version=version, features=self.features)
+        return pb.CapacityResponse(
+            contract_version=version,
+            features=self.features,
+            engine_version="0.8.0",
+            capabilities=self.capabilities,
+        )
 
     def ListModelSets(self, request, context):
         if "ListModelSets" in self.answers:
@@ -201,6 +207,12 @@ class FakeEngine(
 
     def EmbedAudioQuery(self, request, context):
         return self._answer("EmbedAudioQuery", request, context)
+
+
+def off(name: str, reason: str, *sets: str, defaults: int = 0) -> pb.CapabilityStatus:
+    """A capability that is off, with the sets that could serve it; the first `defaults` are its default."""
+    choices = [pb.CapabilityChoice(set=s, is_default=i < defaults) for i, s in enumerate(sets)]
+    return pb.CapabilityStatus(name=name, state="off", reason=reason, choices=choices)
 
 
 @contextmanager

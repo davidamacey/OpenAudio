@@ -3,24 +3,64 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import grpc
 import pytest
 
+from app.db.enums import JobKind, JobStatus
+from app.db.models import Job
 from app.engine._gen import engine_pb2 as pb
 from app.engine.client import EngineClient
 from app.workers import engine_job, tasks
 from app.workers.context import JobBusy, JobFailed
-from app.workers.engine_job import BROKEN_WAIT_S, cancel_jobs, engine_client
+from app.workers.engine_job import (
+    BROKEN_WAIT_S,
+    UNREACHABLE_FOR,
+    EngineUnreachable,
+    cancel_jobs,
+    engine_client,
+)
 from tests.engine.fake_engine import FakeEngine, refuse, serving
 
 Code = grpc.StatusCode
 
 
-def submit(client: EngineClient) -> None:
-    with engine_client(lambda: client) as engine:
+class FakeContext:
+    """The parts of a `JobContext` a wait is written through."""
+
+    def __init__(self) -> None:
+        params = {"steps": ["events"], "options": {}}
+        self.job = Job(kind=JobKind.understand, params=params, status=JobStatus.running)
+
+    @contextmanager
+    def session(self) -> Iterator[None]:
+        yield
+
+    def lock_running(self, _db: Any) -> Job:
+        return self.job
+
+
+@pytest.fixture
+def ctx() -> Any:
+    return FakeContext()
+
+
+@pytest.fixture
+def gone(secret_file: Path, engine: FakeEngine) -> Iterator[EngineClient]:
+    """A client of an engine that is not there any more."""
+    with serving(engine) as target:
+        pass
+    client = EngineClient(target, secret_file)
+    yield client
+    client.close()
+
+
+def submit(client: EngineClient, ctx: Any = None) -> None:
+    with engine_client(ctx or cast(Any, FakeContext()), lambda: client) as engine:
         request = pb.SubmitRequest(job_id="job", analysis=pb.AnalysisOptions(events="auto"))
         engine.run_job(request, on_tick=lambda: None, timeout_s=20)
 
@@ -57,14 +97,80 @@ def test_a_job_waits_and_only_a_break_at_its_work_counts(
     assert (caught.value.retry_after_s, caught.value.counted) == (waits, counted)
 
 
-def test_an_engine_that_is_not_there_is_waited_for(secret_file: Path, engine: FakeEngine) -> None:
-    with serving(engine) as target:
-        pass
-    client = EngineClient(target, secret_file)
-    with pytest.raises(JobBusy, match="cannot be reached") as caught, engine_client(lambda: client):
-        client.capacity()
+def test_an_engine_that_is_not_there_is_waited_for(gone: EngineClient, ctx: Any) -> None:
+    with (
+        pytest.raises(JobBusy, match="cannot be reached") as caught,
+        engine_client(ctx, lambda: gone),
+    ):
+        gone.capacity()
     assert not caught.value.counted
-    client.close()
+    assert "cannot be reached" in ctx.job.params["waiting_for"]
+    assert ctx.job.params["unreachable_since"] is not None
+
+
+START = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def test_an_engine_that_stays_away_is_given_up_after_minutes(
+    gone: EngineClient, ctx: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [START]
+    monkeypatch.setattr(engine_job.flow, "now", lambda: now[0])
+
+    def ask() -> None:
+        with engine_client(ctx, lambda: gone):
+            gone.capacity()
+
+    with pytest.raises(JobBusy):
+        ask()
+    now[0] = START + UNREACHABLE_FOR - timedelta(seconds=1)
+    with pytest.raises(JobBusy):
+        ask()
+    now[0] = START + UNREACHABLE_FOR
+    with pytest.raises(EngineUnreachable, match=r"Gave up after 15 minutes: .*cannot be reached"):
+        ask()
+
+
+@pytest.mark.parametrize(
+    ("reason", "gives_up"), [("QUEUE_FULL", False), ("NOT_READY", True), ("DRAINING", True)]
+)
+def test_only_an_engine_that_is_not_up_has_the_short_wait(
+    engine: FakeEngine,
+    client: EngineClient,
+    ctx: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    reason: str,
+    gives_up: bool,
+) -> None:
+    now = [START]
+    monkeypatch.setattr(engine_job.flow, "now", lambda: now[0])
+    engine.on("Submit", refusing(Code.UNAVAILABLE, reason, retry_after_s=1))
+    with pytest.raises(JobBusy):
+        submit(client, ctx)
+    now[0] = START + timedelta(hours=1)
+    with pytest.raises(EngineUnreachable if gives_up else JobBusy):
+        submit(client, ctx)
+
+
+def test_an_engine_that_answered_meanwhile_starts_the_short_wait_anew(
+    engine: FakeEngine,
+    client: EngineClient,
+    gone: EngineClient,
+    ctx: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [START]
+    monkeypatch.setattr(engine_job.flow, "now", lambda: now[0])
+    with pytest.raises(JobBusy):
+        submit(gone, ctx)
+    engine.on("Submit", refusing(Code.RESOURCE_EXHAUSTED, "QUEUE_FULL", retry_after_s=1))
+    with pytest.raises(JobBusy):
+        submit(client, ctx)
+    assert ctx.job.params["unreachable_since"] is None
+    assert ctx.job.params["waiting_for"].startswith("the engine is busy")
+    now[0] = START + timedelta(hours=1)
+    with pytest.raises(JobBusy):
+        submit(gone, ctx)
 
 
 @pytest.mark.parametrize(
@@ -107,11 +213,7 @@ def test_jobs_nobody_waits_for_are_cancelled(
 
 
 def test_a_cancel_the_engine_did_not_hear_is_sent_again(
-    secret_file: Path, engine: FakeEngine, monkeypatch: pytest.MonkeyPatch
+    gone: EngineClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with serving(engine) as target:
-        pass
-    gone = EngineClient(target, secret_file)
     monkeypatch.setattr(engine_job, "get_client", lambda: gone)
     assert cancel_jobs(["a", "b"]) == ["a", "b"]
-    gone.close()

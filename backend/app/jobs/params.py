@@ -55,10 +55,13 @@ class StepParams(_Params):
 
 class EngineParams(_Params):
     """Of a kind whose job waits for the audio engine. Having these params is what makes it one
-    (`ENGINE_KINDS`). `first_try_at`: since when it has been waiting (`context.JobBusy`); a retry starts
-    without it."""
+    (`ENGINE_KINDS`). `first_try_at`: since when it has been waiting (`context.JobBusy`);
+    `unreachable_since`: since when the engine has not answered it, null once it does; `waiting_for`: the
+    last reason, for the user. A retry starts without them."""
 
     first_try_at: datetime | None = None
+    unreachable_since: datetime | None = None
+    waiting_for: str | None = None
 
 
 class UnderstandParams(EngineParams):

@@ -16,7 +16,7 @@ from app.db.enums import JobKind, JobStatus
 from app.db.models import Job
 from app.jobs import claims, flow
 from app.workers import context
-from app.workers.context import JobBusy, execute
+from app.workers.context import JobBusy, JobFailed, execute
 from tests.job_fakes import FakeDb, FakeJobs, scope
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
@@ -128,14 +128,55 @@ def test_after_six_hours_of_waiting_it_fails(
 
 
 def test_a_broken_engine_counts_as_a_try(fake: FakeJobs, db: FakeDb) -> None:
-    parent, job, _after = chain(fake)
+    parent, job, after = chain(fake)
     execute(job.id, busy(60.0, counted=True))
     assert job.deliveries == 1 and job.status == JobStatus.queued
     execute(job.id, busy())  # waiting for it to start again is none
     assert job.deliveries == 1 and job.status == JobStatus.queued
     execute(job.id, busy(60.0, counted=True))
     assert (job.status, job.error) == (JobStatus.failed, "the engine is busy")
-    assert parent.status == JobStatus.failed
+    assert parent.status == JobStatus.running and after.celery_id is not None
+
+
+def test_a_lost_engine_step_stops_nothing_and_is_told_at_the_end(
+    fake: FakeJobs, db: FakeDb
+) -> None:
+    parent, job, after = chain(fake)
+
+    def fails(_ctx: Any) -> None:
+        raise JobFailed("No events result.")
+
+    execute(job.id, fails)
+    execute(after.id, lambda _ctx: None)
+    assert after.status == JobStatus.succeeded
+    assert (parent.status, parent.error) == (
+        JobStatus.failed,
+        "understand failed: No events result.",
+    )
+
+
+def test_another_step_that_fails_still_stops_the_chain(fake: FakeJobs, db: FakeDb) -> None:
+    parent = fake.new(JobKind.analyze, status=JobStatus.running)
+    first = fake.new(JobKind.diarization, parent=parent)
+    after = fake.new(JobKind.features, parent=parent)
+    flow.finish(cast(Session, db), first, JobStatus.failed, error="no memory")
+    assert (after.status, parent.status) == (JobStatus.skipped, JobStatus.failed)
+
+
+def test_a_chain_of_nothing_but_a_skipped_step_is_skipped(fake: FakeJobs, db: FakeDb) -> None:
+    parent = fake.new(JobKind.analyze, status=JobStatus.running)
+    only = fake.new(JobKind.understand, parent=parent, params=PARAMS)
+    flow.finish(cast(Session, db), only, JobStatus.skipped, error="it is not installed")
+    assert (parent.status, parent.error) == (JobStatus.skipped, "it is not installed")
+
+
+def test_a_tool_request_whose_operation_was_skipped_is_not_done(fake: FakeJobs, db: FakeDb) -> None:
+    parent = fake.new(JobKind.pipeline, status=JobStatus.running)
+    fetched = fake.new(JobKind.ingest, parent=parent)
+    asked = fake.new(JobKind.analyze, parent=parent)
+    flow.finish(cast(Session, db), fetched, JobStatus.succeeded)
+    flow.finish(cast(Session, db), asked, JobStatus.skipped, error="it is paused")
+    assert (parent.status, parent.error) == (JobStatus.skipped, "it is paused")
 
 
 def test_work_that_broke_ends_the_wait_before_it(

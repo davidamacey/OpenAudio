@@ -88,12 +88,13 @@ def _queue_analysis(ctx: JobContext, recording_id: int) -> None:
     from app.services import engine_steps
     from app.services.work import build_analyze_chain
 
-    offered = engine_steps.offered()
     with ctx.session() as db:
         defaults = analysis_defaults.load(db)
-        on_engine = offered - set(defaults.engine_steps_off)
-        # Asked for by nobody just now, so what only an engine does is left out without one.
-        steps = [s for s in defaults.steps if s in on_engine or not engine_only(s)]
+        off = analysis_defaults.switched_off(db)
+        there = bool(engine_steps.on_engine())
+        # Asked for by nobody just now, so what is switched off is left out, and with no engine set up
+        # what only an engine does.
+        steps = [s for s in defaults.steps if s not in off and (there or not engine_only(s))]
         if not defaults.auto_analyze or not steps:
             return
         parent = build_analyze_chain(
@@ -102,7 +103,6 @@ def _queue_analysis(ctx: JobContext, recording_id: int) -> None:
             steps,
             defaults.options,
             via=RequestedVia.upload,
-            offered=offered,
         )
         flow.start_children(db, parent)
 

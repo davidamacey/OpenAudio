@@ -37,7 +37,7 @@ once.
 | Case | Result |
 | --- | --- |
 | Queued and not picked up for 12 hours | Failed, for example when there is no GPU worker |
-| Running for more than about 6 hours | Failed |
+| Running for more than about 6 hours | Failed; a job of the audio engine is tried again |
 | Delivered `JOB_MAX_DELIVERIES` times without finishing | Failed, for example a file that crashes the worker |
 
 On running out of GPU memory, the worker unloads idle models and tries once more.

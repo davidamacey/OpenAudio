@@ -18,6 +18,7 @@ from app.core import redis_client
 from app.core.celery import celery_app
 from app.core.config import get_settings
 from app.db.enums import JobKind, JobStatus
+from app.db.models import Job
 from app.jobs import claims, flow
 from app.workers import context, tasks
 from tests.job_fakes import FakeDb, FakeJobs, FakeRedis, scope
@@ -146,6 +147,37 @@ def test_a_lost_fan_out_counts_against_the_cpu_queue(fake: FakeJobs) -> None:
     batch = _waiting(fake, JobKind.batch)
     assert _reap(db, {"gpu"}) == 0 and fake.rows[batch].status == JobStatus.queued
     assert _reap(db, {"cpu"}) == 1 and fake.rows[batch].status == JobStatus.failed
+
+
+def _worker_died(fake: FakeJobs, kind: JobKind, status: JobStatus = JobStatus.running) -> Job:
+    params = {"steps": ["events"]} if kind == JobKind.understand else None
+    job = fake.new(kind, status=status, celery_id="dead", params=params)
+    job.started_at = NOW - timedelta(hours=8)
+    job.deliveries = 1
+    fake.stale_rows.append(job.id)
+    return job
+
+
+def test_a_job_of_the_engine_whose_worker_died_is_sent_again(fake: FakeJobs) -> None:
+    """The engine may still work at it. The broker's second message for the dead try is another task."""
+    db = FakeDb(fake)
+    job = _worker_died(fake, JobKind.understand)
+    assert _reap(db, set()) == 0
+    assert job.status == JobStatus.queued and job.error is None and job.deliveries == 1
+    assert job.celery_id not in (None, "dead")
+    assert [message[0] for message in db.sent()] == ["openaudio.understand"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "status"),
+    [(JobKind.diarization, JobStatus.running), (JobKind.understand, JobStatus.cancelling)],
+)
+def test_any_other_job_whose_worker_died_fails(
+    fake: FakeJobs, kind: JobKind, status: JobStatus
+) -> None:
+    db = FakeDb(fake)
+    job = _worker_died(fake, kind, status)
+    assert _reap(db, set()) == 1 and job.status == JobStatus.failed
 
 
 class _Scope:

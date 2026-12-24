@@ -33,7 +33,9 @@ counts as none: setup and `start` stop with the reason and change nothing.
 - Search by description.
 - "Listen" questions and captions.
 
-A job of this kind stays queued and is marked failed after 12 hours.
+With `GPU_DEVICE_ID=none`, sound events, emotion, language and background noise are skipped at once, and the job
+says that the audio engine is not deployed. A job for the GPU worker stays queued and is marked failed after 12
+hours.
 
 Cleaning asks for quality scores by default, so those wait too. Untick **Score quality before and after** in the
 Clean tab.

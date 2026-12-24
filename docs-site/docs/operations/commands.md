@@ -43,12 +43,16 @@ Run these in the installation folder.
 
 `/health/ready` and the Models page also have a check `engine`, for the audio engine (`ot-engine`):
 
-- `degraded: engine not reachable`, with the reason: it does not answer or refuses the secret. Its jobs wait.
-- `degraded: models not installed`, with their names: run `./openaudio.sh engine-models`. A step the
-  engine does not offer for this reason runs on the GPU worker where the app has a model of its own.
+- `not deployed`: this install runs without the engine. Without a GPU its steps are skipped at once.
+- `degraded: engine not reachable`, with the reason: it does not answer or refuses the secret. Its jobs wait up
+  to 15 minutes.
+- `degraded: models not installed`, with their names: run the command it shows. An optional model is named when a
+  step in use needs it: one of the saved steps, or one asked for lately.
+- `engine not ready`, with a model or step and the engine's reason, such as paused or being verified.
 
-The server stays ready in both cases: uploads, playback, labels and exports do not need the engine. Without
-a worker for the queue `engine`, the server is not ready.
+The answer's `status` is the worst of its checks. `fail` (HTTP 503) means that the server cannot do its own work:
+uploads, playback, labels and exports. `degraded` (HTTP 200) means that it can, and that some analysis is skipped,
+waits or fails. Without a worker for the queue `engine`, the server is not ready.
 
 The engine publishes no port. The API, the `cpu` and the `engine` worker show it a secret, the file
 `secrets/ot_engine_client_openaudio`, which setup or the first start makes. Its owner must be user 1000. To

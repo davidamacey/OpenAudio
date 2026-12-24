@@ -10,7 +10,8 @@ from app.db.enums import ModelTask
 from app.schemas.common import Wire
 from app.schemas.recordings import AnalysisStep, AnalyzeOptions, EngineStep
 
-CheckState = Literal["ok", "fail"]
+# `fail`: the app cannot do its own work (503). `degraded`: it serves, and some analysis is off or waits.
+CheckState = Literal["ok", "degraded", "fail"]
 DEFAULT_STEPS: tuple[AnalysisStep, ...] = ("vad", "diarization", "features", "quality", "embed")
 
 
@@ -80,6 +81,6 @@ class AnalysisSettings(Wire):
     auto_analyze: bool = True
     steps: list[AnalysisStep] = Field(default_factory=lambda: list(DEFAULT_STEPS))
     options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
-    # Steps the audio engine offers that this app does not leave to it. One the app has a model for
-    # runs here instead.
+    # Steps of the audio engine that are switched off: with an engine they run nowhere, and a request for
+    # one is answered `switched_off`.
     engine_steps_off: list[EngineStep] = Field(default_factory=list)

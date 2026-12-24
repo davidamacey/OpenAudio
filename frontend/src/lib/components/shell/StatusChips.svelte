@@ -3,11 +3,13 @@
   import { jobStore } from '#lib/stores/jobs.svelte.js';
   import { systemStore } from '#lib/stores/system.svelte.js';
 
-  const failing = $derived(
+  const named = (status: 'degraded' | 'fail') =>
     Object.entries(systemStore.health?.checks ?? {})
-      .filter(([, check]) => check.status !== 'ok')
+      .filter(([, check]) => check.status === status)
       .map(([name]) => name)
-  );
+      .join(', ');
+  const failing = $derived(named('fail'));
+  const degraded = $derived(named('degraded'));
   const gpus = $derived(systemStore.info?.gpus ?? []);
   const gb = (mb: number) => (mb / 1024).toFixed(1);
   const running = $derived(jobStore.active.length);
@@ -19,8 +21,8 @@
 {#if systemStore.error}
   <a href="/models" class="chip chip-danger">API unreachable</a>
 {:else if systemStore.health}
-  <a href="/models" class="chip {failing.length ? 'chip-warn' : 'chip-success'}">
-    {failing.length ? `Not ready: ${failing.join(', ')}` : 'Ready'}
+  <a href="/models" class="chip {failing || degraded ? 'chip-warn' : 'chip-success'}">
+    {failing ? `Not ready: ${failing}` : degraded ? `Limited: ${degraded}` : 'Ready'}
   </a>
   {#if systemStore.info}
     <a href="/models" class="chip {systemStore.info.workers.length ? '' : 'chip-warn'}">

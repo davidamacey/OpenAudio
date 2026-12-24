@@ -14,21 +14,25 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.db.enums import JobStatus, Layer, ModelTask, RequestedVia, RunStatus, Source
-from app.db.models import AnalysisRun, Annotation, Job, ModelVersion
+from app.db.models import AnalysisRun, Annotation, Job, ModelVersion, Recording
 from app.engine._gen import engine_pb2 as pb
+from app.engine.client import EngineClient
+from app.engine.errors import engine_error
 from app.jobs import flow
 from app.repositories import analysis as repo
 from app.repositories import run_scores
 from app.schemas.recordings import AnalyzeOptions
-from app.services import engine_steps, event_scores, work
+from app.schemas.system import AnalysisSettings
+from app.services import analysis_defaults, event_scores, views, work
 from app.storage.local import LocalStorage
 from app.storage.scores import read_scores
-from app.workers import context
+from app.workers import context, engine_job
 from tests.db import factories
 from tests.db.understand_job import DOG, files, heard, job, labels, run_it, runs, spoken, submitted
 from tests.engine.analysis_samples import always, answer, event_table, report
-from tests.engine.fake_engine import FakeEngine, refuse
+from tests.engine.fake_engine import FakeEngine, off, refuse
 
 pytestmark = pytest.mark.db
 
@@ -279,7 +283,6 @@ def test_busy_waits_and_runs(db: Session, ai: FakeEngine, sent: list) -> None:
         ["diarization", "events", "features"],
         AnalyzeOptions(),
         via=RequestedVia.ui,
-        offered=frozenset({"events"}),
     )
     first, row, last = work.flow.jobs_repo.children(db, chain.id)
     flow.finish(db, first, JobStatus.succeeded)
@@ -295,10 +298,13 @@ def test_busy_waits_and_runs(db: Session, ai: FakeEngine, sent: list) -> None:
     for _ in range(3):
         assert run_it(db, row).status == JobStatus.queued
     assert (row.deliveries, row.error) == (0, None)
+    [step] = [s for s in views.job(db, chain).steps if s.id == row.public_id]
+    assert step.waiting == "Waiting for the audio engine: the engine is busy (JobsService.Submit)"
     assert chain.status == JobStatus.running and last.celery_id is None
     ai.on("Submit", always(answer(heard())))
     assert run_it(db, row).status == JobStatus.succeeded
     assert sent[-1][0] == "openaudio.features", "the chain goes on"
+    assert all(s.waiting is None for s in views.job(db, chain).steps)
 
 
 def test_a_refusal_is_the_users_to_read(db: Session, ai: FakeEngine, sent: list) -> None:
@@ -375,16 +381,125 @@ def test_speech_that_nobody_looked_for_is_not_assumed_missing(
     assert submitted(ai) == []
 
 
-def test_a_retry_starts_its_own_wait(
+def chain_of(db: Session, rec: Recording, steps: list[Any]) -> tuple[Job, Job, Job]:
+    """A chain at its engine job, with a step after it."""
+    chain = work.build_analyze_chain(db, rec.id, steps, AnalyzeOptions(), via=RequestedVia.ui)
+    row, after = work.flow.jobs_repo.children(db, chain.id)
+    chain.status = JobStatus.running
+    db.commit()
+    return chain, row, after
+
+
+def test_a_step_whose_model_is_not_there_is_skipped_and_the_chain_goes_on(
+    db: Session, ai: FakeEngine, sent: list
+) -> None:
+    ai.features = []
+    ai.capabilities = [off("events", "not_installed", "ced-base")]
+    rec = spoken(db)
+    chain, row, after = chain_of(db, rec, ["events", "features"])
+    run_it(db, row)
+    why = "No events result: its model is not installed on the engine."
+    assert (row.status, row.error, row.summary) == (JobStatus.skipped, why, why)
+    assert row.result["steps"]["events"]["reason"] == "not_installed"
+    assert submitted(ai) == []
+    [run] = runs(db, rec, ModelTask.events)
+    assert (run.slot_state, run.slot_reason) == ("skipped", "not_installed")
+    info = event_scores.available(db, LocalStorage(Path("/nowhere")), rec.public_id)
+    assert "its model is not installed on the engine" in (info.unavailable or "")
+    assert sent[-1][0] == "openaudio.features" and after.celery_id is not None
+    after.status = JobStatus.running
+    flow.finish(db, after, JobStatus.succeeded, summary="Measured.")
+    db.commit()
+    db.refresh(chain)
+    assert (chain.status, chain.summary) == (JobStatus.succeeded, f"{why} Measured.")
+
+
+def test_a_step_switched_off_is_skipped_and_the_rest_runs(
+    db: Session, ai: FakeEngine, sent: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        analysis_defaults, "load", lambda _db: AnalysisSettings(engine_steps_off=["emotion"])
+    )
+    rec = spoken(db)
+    ai.on("Submit", always(answer(pb.Analysis(slots=[report("events")], events=[DOG]))))
+    row = run_it(db, job(db, rec, ["events", "emotion"]))
+    assert row.status == JobStatus.succeeded and not submitted(ai)[0].analysis.affect
+    [run] = runs(db, rec, ModelTask.emotion)
+    assert (run.slot_state, run.slot_reason) == ("skipped", "switched_off")
+
+
+def test_on_an_install_without_the_engine_nothing_waits(
+    db: Session, ai: FakeEngine, sent: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "gpu_choice", "none")
+    rec = spoken(db)
+    _chain, row, after = chain_of(db, rec, ["events", "features"])
+    run_it(db, row)
+    assert row.status == JobStatus.skipped
+    assert row.error == "No events result: the audio engine is not deployed on this install."
+    assert [r.slot_reason for r in runs(db, rec, ModelTask.events)] == ["not_deployed"]
+    assert ai.capacity_calls == 0 and after.celery_id is not None
+
+
+def test_an_engine_that_stays_away_costs_its_step_and_no_other(
+    db: Session, ai: FakeEngine, sent: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rec = spoken(db)
+    chain, row, after = chain_of(db, rec, ["events", "features"])
+
+    def nobody(self: EngineClient) -> pb.CapacityResponse:
+        raise engine_error("UNAVAILABLE")
+
+    monkeypatch.setattr(EngineClient, "capacity", nobody)
+    assert run_it(db, row).status == JobStatus.queued
+    [step, _] = views.job(db, chain).steps
+    assert "cannot be reached" in (step.waiting or "") and after.celery_id is None
+    later = flow.now() + engine_job.UNREACHABLE_FOR
+    monkeypatch.setattr(flow, "now", lambda: later)
+    run_it(db, row)
+    assert row.status == JobStatus.failed
+    assert "No events result: the audio engine could not be reached." in (row.error or "")
+    assert "Gave up after 15 minutes: the engine cannot be reached" in (row.error or "")
+    [run] = runs(db, rec, ModelTask.events)
+    assert (run.slot_state, run.slot_reason) == ("failed", "unreachable")
+    assert after.celery_id is not None and chain.status == JobStatus.running
+
+
+def test_a_job_the_engine_took_has_waited_for_nothing(
+    db: Session, ai: FakeEngine, sent: list
+) -> None:
+    """The worker stops an hour into the work and the engine is restarted with it: the wait before that
+    work is no reason to give up."""
+    row = job(db, spoken(db), ["events"])
+    long_ago = "2026-01-01T00:00:00Z"
+    waits = {"first_try_at": long_ago, "unreachable_since": long_ago, "waiting_for": "x"}
+    row.params = {**row.params, **waits}
+    db.commit()
+    ai.on("Submit", always(answer(heard())))
+    assert run_it(db, row).status == JobStatus.succeeded
+    assert {name: row.params[name] for name in waits} == dict.fromkeys(waits)
+
+
+def test_the_steps_in_use_are_the_saved_ones_and_those_asked_for_lately(
     db: Session, sent: list, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(get_settings(), "engine_url", "http://ot-engine:8711")
+    saved = AnalysisSettings(steps=["vad", "events"])
+    monkeypatch.setattr(analysis_defaults, "load", lambda _db: saved)
+    job(db, spoken(db), ["noise"])
+    assert {"events", "noise"} <= analysis_defaults.steps_in_use(db)
+    saved.engine_steps_off = ["events"]
+    assert "events" not in analysis_defaults.steps_in_use(db)
+
+
+def test_a_retry_starts_its_own_wait(db: Session, sent: list) -> None:
     from app.services import jobs as jobs_service
 
-    monkeypatch.setattr(engine_steps, "offered", lambda: engine_steps.NONE)
     rec = spoken(db)
     old = job(db, rec, ["events"])
-    old.params = {**old.params, "first_try_at": "2026-01-01T00:00:00Z"}
+    old.params = {**old.params, "first_try_at": "2026-01-01T00:00:00Z", "waiting_for": "x"}
     old.status = JobStatus.failed
     db.commit()
     new = jobs_service.retry_job(db, old.public_id)
-    assert new.params["first_try_at"] is None and new.params["steps"] == ["events"]
+    assert new.params["first_try_at"] is None and new.params["waiting_for"] is None
+    assert new.params["steps"] == ["events"]

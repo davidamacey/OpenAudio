@@ -228,7 +228,7 @@ def test_backfill_queues_one_batch_with_a_chain_per_recording(db: Session, sent:
     assert count >= 3
     assert [name for name, *_ in sent] == ["openaudio.fan_out_batch"]
     batch = db.scalars(select(Job).where(Job.public_id == uuid.UUID(job_id))).one()
-    work.expand_batch(db, batch.id, frozenset())
+    work.expand_batch(db, batch.id)
     db.commit()
     chains = db.scalars(select(Job).where(Job.parent_job_id == batch.id)).all()
     assert len(chains) == count and all(c.kind == JobKind.analyze for c in chains)

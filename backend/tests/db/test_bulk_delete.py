@@ -68,7 +68,7 @@ def _clean_batch(db: Session, n: int) -> tuple[Job, list[Job]]:
     )
     batch = jobs_repo.by_public_id(db, out.id)
     assert batch is not None
-    work.expand_batch(db, batch.id, frozenset())
+    work.expand_batch(db, batch.id)
     db.commit()
     return batch, jobs_repo.children(db, batch.id)
 

@@ -188,7 +188,7 @@ export type BulkSet = {
 
 export type Check = {
   detail?: string | null;
-  status: 'ok' | 'fail';
+  status: 'ok' | 'degraded' | 'fail';
 };
 
 export type CleanRequest = {
@@ -414,6 +414,7 @@ export type Job = {
   status: JobStatus;
   steps: Array<JobStep>;
   summary?: string | null;
+  waiting?: string | null;
 };
 
 export type JobKind =
@@ -457,6 +458,7 @@ export type JobStep = {
   progress: number;
   recording_id?: string | null;
   status: JobStatus;
+  waiting?: string | null;
 };
 
 export type KeepThreshold = {
@@ -700,7 +702,7 @@ export type Readiness = {
   checks: {
     [key: string]: Check;
   };
-  status: 'ok' | 'fail';
+  status: 'ok' | 'degraded' | 'fail';
 };
 
 export type Recording = {

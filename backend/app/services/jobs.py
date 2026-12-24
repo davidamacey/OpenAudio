@@ -10,7 +10,13 @@ from app.core.errors import Conflict, NotFound
 from app.db.enums import JobKind, JobStatus, RequestedVia
 from app.db.models import Job
 from app.jobs import flow
-from app.jobs.params import PARENT_KINDS, AnalyzeParams, BatchParams
+from app.jobs.params import (
+    PARENT_KINDS,
+    STEP_KINDS,
+    AnalyzeParams,
+    BatchParams,
+    EngineParams,
+)
 from app.repositories import jobs as repo
 from app.repositories import recordings as rec_repo
 from app.repositories.paging import decode_cursor, encode_cursor, split_page
@@ -75,7 +81,6 @@ def cancel_job(db: Session, job_id: UUID) -> JobOut:
 
 def retry_job(db: Session, job_id: UUID) -> JobOut:
     """A new job of the same kind, recording and parameters (BE H4). Ingest retries re-ingest."""
-    offered = engine_steps.offered()
     old = get_row(db, job_id)
     if old.status not in RETRYABLE:
         raise Conflict(
@@ -105,7 +110,6 @@ def retry_job(db: Session, job_id: UUID) -> JobOut:
             chain_params.steps,
             chain_params.options,
             via=RequestedVia.retry,
-            offered=offered,
         )
         flow.start_children(db, chain)
         db.commit()
@@ -114,11 +118,20 @@ def retry_job(db: Session, job_id: UUID) -> JobOut:
         raise Conflict(f"{old.kind.value} jobs cannot be retried")
     if old.kind == JobKind.ingest and old.recording_id is not None:
         _ingest_again(db, old.id, old.recording_id)
+    # How long the old one waited for the engine says nothing about this one.
+    kind, params = (
+        old.kind,
+        {k: v for k, v in old.params.items() if k not in EngineParams.model_fields},
+    )
+    # A step that ran here before there was an engine is the engine's now.
+    for step in engine_steps.on_engine():
+        if kind == STEP_KINDS[step] != JobKind.understand:
+            kind, params = JobKind.understand, {**params, "steps": [step]}
+            break
     job = flow.create(
         db,
-        old.kind,
-        # When the old one first found the engine busy says nothing about this one.
-        {k: v for k, v in old.params.items() if k != "first_try_at"},
+        kind,
+        params,
         via=RequestedVia.retry,
         recording_id=old.recording_id,
         collection_id=old.collection_id,

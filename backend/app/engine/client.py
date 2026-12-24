@@ -60,6 +60,15 @@ def _state_word(state: pb.ModelSetState) -> str:
     return known.name.removeprefix("MODEL_SET_STATE_").lower() if known else "unspecified"
 
 
+# The steps of an install at work, in words; the other phases are ends.
+_INSTALLING: Final = {
+    pb.MODEL_INSTALL_PHASE_PULLING: "downloading",
+    pb.MODEL_INSTALL_PHASE_CONVERTING: "converting",
+    pb.MODEL_INSTALL_PHASE_EXPORTING: "converting",
+    pb.MODEL_INSTALL_PHASE_VERIFYING: "verifying",
+}
+
+
 @dataclass(frozen=True)
 class EngineModel:
     """One model set of the engine, as the model page shows it."""
@@ -69,6 +78,7 @@ class EngineModel:
     served: bool
     installed: bool
     state: str  # `installed`, `not_installed`, `stale` (another version is on disk) or `failed`
+    installing: str  # what an install at work does now, in words; empty without one
     optional: bool  # the engine's stack does not start with it
     resident: bool
     offered: bool
@@ -90,6 +100,7 @@ class EngineModel:
             served=status.served,
             installed=status.state == pb.MODEL_SET_STATE_INSTALLED,
             state=_state_word(status.state),
+            installing=_INSTALLING.get(status.job.phase, ""),
             optional=status.optional,
             resident=status.resident,
             offered=status.offered,

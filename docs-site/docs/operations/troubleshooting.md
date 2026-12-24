@@ -26,6 +26,16 @@ Fix that and run `./openaudio.sh start` again. See [Without a GPU](../installati
 - No GPU worker: see above. A queued job is failed after 12 hours.
 - The **Models** page says when no worker answers.
 
+## A step says "Waiting for the audio engine" or was skipped
+
+- Waiting: the text gives the reason. A busy engine is asked for up to 6 hours, one that does not answer for up to 15
+  minutes. Then the step fails and the others still run.
+- Skipped: its model is not installed, it is paused or switched off, or this install has no engine. No other model
+  does the step instead.
+
+`./openaudio.sh health` names the missing models and the command to run. See
+[Commands](commands.md).
+
 ## A model is missing
 
 A job fails or a request answers `not_ready`, and the **Models** page shows the model as not in the store.
@@ -81,7 +91,7 @@ or another program works on the card. Fix that, or choose another card with `GPU
 
 ## The audio engine is not reachable
 
-The Models page gives the reason. The rest of the app works meanwhile, and the engine's jobs wait.
+The Models page gives the reason. The rest of the app works meanwhile, and the engine's jobs wait up to 15 minutes.
 
 - It does not run: `./openaudio.sh logs ot-engine`. It needs an NVIDIA card with free memory.
 - It does not accept the secret: `./openaudio.sh restart`, so that both sides read the same file.
