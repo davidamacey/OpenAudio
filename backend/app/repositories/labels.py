@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from typing import NamedTuple
 from uuid import UUID
 
 from sqlalchemy import REAL, and_, cast, delete, func, or_, select
@@ -19,6 +20,7 @@ from app.db.models import (
     TranscriptWord,
 )
 from app.repositories.paging import cursor_row, escape_like
+from app.repositories.run_scores import RETHRESHOLD
 
 
 def by_public_id(db: Session, public_id: UUID, *, for_update: bool = False) -> Annotation | None:
@@ -127,16 +129,27 @@ def search_page(
     return list(db.scalars(stmt.order_by(Annotation.id.desc()).limit(limit + 1)))
 
 
-def model_keys(db: Session, run_ids: Sequence[int]) -> dict[int, str]:
+class RunSource(NamedTuple):
+    """What made the annotations of a run."""
+
+    model_key: str
+    approximate: bool  # found again from stored scores, not by the model's own analysis
+
+
+def run_sources(db: Session, run_ids: Sequence[int]) -> dict[int, RunSource]:
     """Primary keys of analysis_runs and model_versions; one query for a page."""
     if not run_ids:
         return {}
     rows = db.execute(
-        select(AnalysisRun.id, ModelVersion.model_key)
+        select(
+            AnalysisRun.id,
+            ModelVersion.model_key,
+            func.coalesce(AnalysisRun.params[RETHRESHOLD].as_boolean(), False),
+        )
         .join(ModelVersion, ModelVersion.id == AnalysisRun.model_version_id)
         .where(AnalysisRun.id.in_(set(run_ids)))
     )
-    return dict(rows.all())
+    return {run_id: RunSource(key, approximate) for run_id, key, approximate in rows}
 
 
 def speaker_public_ids(db: Session, speaker_ids: Sequence[int]) -> dict[int, UUID]:

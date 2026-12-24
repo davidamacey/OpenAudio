@@ -243,6 +243,11 @@
       },
       "Annotation": {
         "properties": {
+          "approximate": {
+            "default": false,
+            "title": "Approximate",
+            "type": "boolean"
+          },
           "attrs": {
             "additionalProperties": true,
             "title": "Attrs",
@@ -1273,8 +1278,13 @@
         "type": "object"
       },
       "EventScores": {
-        "description": "What the sensitivity control works with. Without `scores_id` it cannot: `unavailable` says why, and\nis null too when the audio engine never looked for events in this recording.",
+        "description": "What the sensitivity control works with. Without `scores_id` it cannot: `unavailable` says why, and\nis null too when the audio engine never looked for events in this recording. `approximate`: the events\nthe recording has now were kept from stored scores; only a new analysis brings the engine's own back.",
         "properties": {
+          "approximate": {
+            "default": false,
+            "title": "Approximate",
+            "type": "boolean"
+          },
           "incomplete": {
             "anyOf": [
               {

@@ -35,6 +35,16 @@ describe('buildLanes', () => {
     expect(lane.items.map((i) => i.row)).toEqual([0, 1, 0]);
   });
 
+  it('marks a lane with marks of a model that are approximate', () => {
+    const event = { layer: 'event', label: 'Dog', approximate: true } as const;
+    const marked = (over: object) =>
+      buildLanes([annotation('1', { ...event, source: 'model', ...over })], [], [])[1].approximate;
+    expect(marked({})).toBe(true);
+    expect(marked({ approximate: false })).toBe(false);
+    // A person looked at it and changed it.
+    expect(marked({ source: 'model_edited' })).toBe(false);
+  });
+
   it('names languages and shows captions', () => {
     const lanes = buildLanes(
       [

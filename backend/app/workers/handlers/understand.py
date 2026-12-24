@@ -27,6 +27,7 @@ from app.engine.analysis_result import (
     Found,
     SlotEnd,
     read_slot,
+    score_declaration,
     slot_ends,
 )
 from app.engine.client import EngineClient, get_client
@@ -235,6 +236,7 @@ def _with_table(ctx: JobContext, outcome: _Outcome, written: _Written) -> _Outco
             encoding=pb.TableEncoding.Name(table.encoding).removeprefix("TABLE_ENCODING_").lower(),
             values=table.values,
             label_index=table.label_index,
+            declared=score_declaration(table),
         )
     except ValueError as exc:
         log.warning("job %s: the scores of %s are malformed: %s", ctx.public_id, outcome.step, exc)

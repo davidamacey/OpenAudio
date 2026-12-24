@@ -88,6 +88,8 @@ export function ignoresShortcut(target: EventTarget | null, key: string): boolea
   if ((key === ' ' || key === 'Enter') && target.closest('button, a, summary, audio')) return true;
   return (
     (key.startsWith('Arrow') || key === 'Home' || key === 'End') &&
-    !!target.closest('[role="tablist"], [role="radiogroup"], [role="slider"], audio')
+    !!target.closest(
+      '[role="tablist"], [role="radiogroup"], [role="slider"], [role="toolbar"], audio'
+    )
   );
 }

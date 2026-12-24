@@ -14,16 +14,18 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.analysis.event_rule import IMPLEMENTED
 from app.api.app import create_app
 from app.api.deps import get_storage
 from app.core.config import get_settings
+from app.core.hashing import sha256_file
 from app.db.enums import Layer, ModelTask, RunStatus, Source
 from app.db.models import AnalysisRun, Annotation, Recording
 from app.db.session import get_db
 from app.repositories import analysis as repo
 from app.repositories import run_scores
 from app.repositories.analysis import SlotOutcome
-from app.services import event_scores
+from app.services import event_scores, recordings
 from app.storage.base import remove_files
 from app.storage.local import LocalStorage
 from app.storage.scores import read_scores, write_scores
@@ -34,7 +36,7 @@ pytestmark = pytest.mark.db
 
 Make = Callable[[], Session]
 EVENTS = ModelTask.events
-LABELS = ["Dog", "Speech", "Car"]
+LABELS = ["Dog", "Bell", "Car"]
 # At 0.4: Dog in the second window. At 0.3: Dog in the first three, Car in the last.
 SCORES = [[0.25, 0.0, 0.0], [0.5, 0.05, 0.0], [0.3, 0.0, 0.0], [0.0, 0.0, 0.35]]
 DOG_AT_03 = {"start_s": 0.0, "end_s": 3.0, "label": "Dog", "confidence": 0.5}
@@ -63,6 +65,14 @@ def api(committed: Make, store: LocalStorage) -> Iterator[TestClient]:
     yield TestClient(app)
 
 
+def rule(**other: Any) -> dict[str, Any]:
+    """The rule this server implements, with other values for some of its features."""
+    return {name: values[0] for name, values in IMPLEMENTED.items()} | other
+
+
+DECLARED = {"shown_names": True, "rule": rule()}
+
+
 def analysed(
     db: Session,
     store: LocalStorage,
@@ -71,6 +81,7 @@ def analysed(
     scores: list[list[float]] | None = SCORES,
     *,
     top_k: int | None = None,
+    declared: dict[str, Any] | None = DECLARED,
     outcome: SlotOutcome | None = SlotOutcome("events", "done", None),
 ) -> list[str]:
     """What an analysis at 0.4 leaves behind; answers the files it retired."""
@@ -102,6 +113,7 @@ def analysed(
             encoding="f32le",
             values=values.tobytes(),
             label_index=index,
+            declared=declared,
         )
         run_scores.add(db, run.id, stored)
     retired = repo.make_current(db, run.id)
@@ -213,6 +225,106 @@ def test_the_highest_scores_answer_until_their_limit(
     other = factories.recording(db)
     analysed(db, store, tmp_path, other, [[0.95, 0.9, 0.85]], top_k=1)
     assert "Too few scores" in api.get(path(other)).json()["unavailable"]
+
+
+@pytest.mark.parametrize("listed", [0.24, 0.48])
+def test_a_threshold_at_the_limit_of_the_highest_scores(
+    api: TestClient, committed: Make, store: LocalStorage, tmp_path: Path, listed: float
+) -> None:
+    """Dog and Bell tie, and Bell is not listed: the lowest threshold is one at which neither counts."""
+    db = committed()
+    rec = factories.recording(db)
+    analysed(db, store, tmp_path, rec, [[listed, listed, 0.9]], top_k=2)
+    info = api.get(path(rec)).json()
+    lowest = info["lowest_threshold"]
+    assert lowest == pytest.approx(listed / 0.8)
+    assert [e["label"] for e in look(api, rec, lowest).json()["events"]] == ["Car"]
+    below = float(np.nextafter(np.float32(lowest), np.float32(0)))
+    for answer in (look(api, rec, below), keep(api, rec, below, info["scores_id"])):
+        assert (answer.status_code, answer.json()["code"]) == (400, "threshold_too_low")
+
+
+@pytest.mark.parametrize(
+    ("declared", "why"),
+    [
+        (None, "this engine version does not say which sound names may be shown"),
+        ({"rule": rule()}, "does not say which sound names may be shown"),
+        ({"shown_names": True, "rule": None}, "its events cannot be found again"),
+        ({"shown_names": True, "rule": rule(gap_steps=3)}, "cannot repeat (gap_steps)"),
+    ],
+)
+def test_a_table_is_used_only_as_far_as_the_engine_declares_it(
+    api: TestClient,
+    committed: Make,
+    store: LocalStorage,
+    tmp_path: Path,
+    declared: dict[str, Any] | None,
+    why: str,
+) -> None:
+    """Refused on all three routes, without a name from the table in any answer."""
+    db = committed()
+    rec = factories.recording(db)
+    analysed(db, store, tmp_path, rec, declared=declared)
+    [file] = files(store.root)
+    scores_id = sha256_file(file)
+    info = api.get(path(rec))
+    assert info.status_code == 200 and info.json()["scores_id"] is None
+    assert info.json()["unavailable"].startswith("The sensitivity cannot be changed: ")
+    assert why in info.json()["unavailable"]
+    for answer in (look(api, rec, 0.3), keep(api, rec, 0.3, scores_id)):
+        assert (answer.status_code, answer.json()["code"]) == (409, "scores_unusable")
+        assert why in answer.json()["detail"]
+        assert not any(label in answer.text for label in LABELS)
+    assert events(db, rec) == [(1.0, 2.0, "Dog", Source.model)] and len(runs(db, rec, EVENTS)) == 1
+
+
+def test_kept_events_are_marked_until_a_new_analysis(
+    api: TestClient, committed: Make, store: LocalStorage, tmp_path: Path
+) -> None:
+    """Beside the slider and on every event, also when the slider itself is off."""
+    db = committed()
+    rec = factories.recording(db)
+    analysed(db, store, tmp_path, rec)
+
+    def marks() -> tuple[bool, set[bool]]:
+        rows = api.get(f"/api/v1/recordings/{rec.public_id}/annotations").json()["items"]
+        assert rows and all(r["model_key"] == "set-events" for r in rows)
+        return api.get(path(rec)).json()["approximate"], {r["approximate"] for r in rows}
+
+    assert marks() == (False, {False})
+    assert keep(api, rec, 0.3, api.get(path(rec)).json()["scores_id"]).status_code == 200
+    assert marks() == (True, {True})
+    [file] = files(store.root)
+    file.unlink()
+    assert api.get(path(rec)).json()["unavailable"] is not None and marks() == (True, {True})
+    analysed(db, store, tmp_path, rec)
+    assert marks() == (False, {False})
+
+
+def test_the_same_scores_under_another_declaration_are_not_kept(
+    api: TestClient,
+    committed: Make,
+    store: LocalStorage,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The names and the declaration are not in the file: its hash is the same."""
+    db = committed()
+    rec = factories.recording(db)
+    analysed(db, store, tmp_path, rec)
+    scores_id = api.get(path(rec)).json()["scores_id"]
+    db.rollback()
+    real = repo.lock_recording
+
+    def lock(session: Session, recording_id: int) -> None:
+        monkeypatch.setattr(event_scores.repo, "lock_recording", real)
+        analysed(db, store, tmp_path, rec, declared=None)
+        real(session, recording_id)
+
+    monkeypatch.setattr(event_scores.repo, "lock_recording", lock)
+    answer = keep(api, rec, 0.3, scores_id)
+    assert (answer.status_code, answer.json()["code"]) == (409, "scores_replaced")
+    assert len(runs(db, rec, EVENTS)) == 2
 
 
 def test_a_part_of_the_recording_stays_a_part(
@@ -340,9 +452,27 @@ def test_a_file_that_goes_before_it_is_read_is_looked_for_once_more(
     answer = look(api, rec, 0.3)
     assert answer.status_code == status
     if status == 200:
-        assert [e["label"] for e in answer.json()["events"]] == ["Speech"]
+        assert [e["label"] for e in answer.json()["events"]] == ["Bell"]
     else:
         assert answer.json()["code"] == "scores_replaced"
+
+
+def test_a_file_that_is_gone_for_good_is_no_scores(
+    api: TestClient, committed: Make, store: LocalStorage, tmp_path: Path
+) -> None:
+    """Nothing replaced the run, so there is nothing newer to look at again."""
+    db = committed()
+    rec = factories.recording(db)
+    analysed(db, store, tmp_path, rec)
+    scores_id = api.get(path(rec)).json()["scores_id"]
+    [file] = files(store.root)
+    file.unlink()
+    info = api.get(path(rec))
+    assert info.status_code == 200 and info.json()["scores_id"] is None
+    assert "the file with its scores is missing" in info.json()["unavailable"]
+    for answer in (look(api, rec, 0.3), keep(api, rec, 0.3, scores_id)):
+        assert (answer.status_code, answer.json()["code"]) == (409, "no_scores")
+    assert len(runs(db, rec, EVENTS)) == 1
 
 
 def test_events_of_replaced_scores_are_not_kept(
@@ -384,6 +514,93 @@ def test_an_analysis_that_ends_while_events_are_kept_wins(
     assert (answer.status_code, answer.json()["code"]) == (409, "scores_replaced")
     assert events(db, rec) == [(1.0, 2.0, "Dog", Source.model)]
     assert sum(r.is_current for r in runs(db, rec, EVENTS)) == 1 and len(files(store.root)) == 1
+
+
+def test_two_who_keep_at_once_take_turns(
+    api: TestClient, committed: Make, store: LocalStorage, tmp_path: Path
+) -> None:
+    """Both wait for the recording with their events worked out. The second replaces the first's, and the
+    one table goes along."""
+    db, other = committed(), committed()
+    rec = factories.recording(db)
+    analysed(db, store, tmp_path, rec)
+    scores_id = api.get(path(rec)).json()["scores_id"]
+    before = files(store.root)
+    repo.lock_recording(other, rec.id)
+    with ThreadPoolExecutor(2) as pool:
+        try:
+            pending = {t: pool.submit(keep, api, rec, t, scores_id) for t in (0.3, 0.34)}
+            for each in pending.values():
+                with pytest.raises(TimeoutError):  # it waits for the lock
+                    each.result(timeout=1)
+        finally:
+            other.rollback()
+        answers = {t: p.result(timeout=20) for t, p in pending.items()}
+    assert {t: (a.status_code, a.json()) for t, a in answers.items()} == {
+        0.3: (200, {"count": 2}),
+        0.34: (200, {"count": 2}),
+    }
+    [now] = [r for r in runs(db, rec, EVENTS) if r.is_current]
+    start_s = {0.3: 0.0, 0.34: 1.0}[now.params["event_threshold"]]
+    assert events(db, rec) == [
+        (start_s, 3.0, "Dog", Source.model),
+        (3.0, 4.0, "Car", Source.model),
+    ]
+    assert len(runs(db, rec, EVENTS)) == 3 and files(store.root) == before
+    assert api.get(path(rec)).json()["scores_id"] == scores_id
+
+
+def test_a_recording_deleted_while_its_events_are_kept_is_gone(
+    api: TestClient, committed: Make, store: LocalStorage, tmp_path: Path
+) -> None:
+    db, other = committed(), committed()
+    rec = factories.recording(db)
+    analysed(db, store, tmp_path, rec)
+    scores_id, rec_id = api.get(path(rec)).json()["scores_id"], rec.id
+    gone = Recording(public_id=rec.public_id)
+    other.execute(select(Recording.id).where(Recording.id == rec_id).with_for_update())
+    with ThreadPoolExecutor(1) as pool:
+        try:
+            pending = pool.submit(keep, api, gone, 0.3, scores_id)
+            with pytest.raises(TimeoutError):
+                pending.result(timeout=1)
+            recordings.delete_recording(other, store, gone.public_id)
+        finally:
+            other.rollback()
+        answer = pending.result(timeout=20)
+    assert (answer.status_code, answer.json()["code"]) == (404, "not_found")
+    left = select(AnalysisRun.id).where(AnalysisRun.recording_id == rec_id)
+    assert db.scalars(left).all() == [] and files(store.root) == []
+
+
+def test_a_delete_waits_for_events_being_kept_and_takes_them_along(
+    api: TestClient,
+    committed: Make,
+    store: LocalStorage,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db, other = committed(), committed()
+    rec = factories.recording(db)
+    analysed(db, store, tmp_path, rec)
+    scores_id, rec_id, public_id = api.get(path(rec)).json()["scores_id"], rec.id, rec.public_id
+    db.rollback()
+    real = repo.make_current
+    with ThreadPoolExecutor(1) as pool:
+        deleting: list[Any] = []
+
+        def make_current(session: Session, run_id: int) -> list[str]:
+            deleting.append(pool.submit(recordings.delete_recording, other, store, public_id))
+            with pytest.raises(TimeoutError):  # it waits for `keep`
+                deleting[0].result(timeout=1)
+            return real(session, run_id)
+
+        monkeypatch.setattr(event_scores.repo, "make_current", make_current)
+        answer = keep(api, Recording(public_id=public_id), 0.3, scores_id)
+        assert (answer.status_code, answer.json()) == (200, {"count": 2})
+        deleting[0].result(timeout=20)
+    left = select(AnalysisRun.id).where(AnalysisRun.recording_id == rec_id)
+    assert db.scalars(left).all() == [] and files(store.root) == []
 
 
 def test_no_connection_waits_for_the_file(

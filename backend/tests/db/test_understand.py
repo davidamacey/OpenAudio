@@ -21,7 +21,7 @@ from app.jobs import flow
 from app.repositories import analysis as repo
 from app.repositories import run_scores
 from app.schemas.recordings import AnalyzeOptions
-from app.services import engine_steps, work
+from app.services import engine_steps, event_scores, work
 from app.storage.local import LocalStorage
 from app.storage.scores import read_scores
 from app.workers import context
@@ -74,6 +74,13 @@ def test_527_scores_round_trip(db: Session, ai: FakeEngine, media: Path, sent: l
     assert path.read_bytes().startswith(table.values) and len(table.values) == 40 * 527 * 4
     stored = run_scores.of_current(db, rec.id, ModelTask.events)
     assert stored is not None and stored.labels == list(table.labels)
+    # Contract 1.12 cannot vouch for the names, so the sensitivity slider is off.
+    assert stored.declared is None
+    info = event_scores.available(db, LocalStorage(media), rec.public_id)
+    assert info.scores_id is None and info.unavailable == (
+        "The sensitivity cannot be changed: this engine version does not say which sound names may "
+        "be shown."
+    )
     starts, values, _ = read_scores(LocalStorage(media), stored)
     assert starts.tolist() == [float(i) for i in range(40)]
     assert values.shape == (40, 527)

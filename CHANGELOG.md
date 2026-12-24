@@ -22,7 +22,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   are new in the API; nothing writes `sound_span` yet.
 - A sensitivity slider for sound events on the timeline, for recordings the audio engine analysed: it previews the
   events of another threshold from the stored scores, without another analysis, and "Keep this" makes them the
-  recording's (`/recordings/{id}/event-scores`). The events are approximate, and the page says so.
+  recording's (`/recordings/{id}/event-scores`). Kept events are approximate and stay marked as such (`approximate` in
+  the API); only a new analysis brings back the engine's own. The slider is off, with the reason, unless the engine
+  says how its scores may be used: engine 0.8.0 (contract 1.12) does not yet.
 
 ### Removed
 

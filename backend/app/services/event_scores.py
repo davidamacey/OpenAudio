@@ -8,7 +8,14 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.analysis.window_events import MAX_EVENTS, TooManyEvents, find_events, lowest_threshold
+from app.analysis.event_rule import refusal
+from app.analysis.window_events import (
+    MAX_EVENTS,
+    TooManyEvents,
+    covers,
+    find_events,
+    lowest_threshold,
+)
 from app.core.errors import Conflict, Invalid
 from app.db.enums import Layer, ModelTask, Source
 from app.engine.reasons import in_words
@@ -34,9 +41,17 @@ class _Table(NamedTuple):
     scores: WindowScores
 
 
+class _Look(NamedTuple):
+    """The current run with its scores, or why nothing can be made of the ones it stored."""
+
+    run: CurrentRun | None
+    table: _Table | None = None
+    problem: Conflict | None = None
+
+
 def available(db: Session, store: Storage, recording_id: UUID) -> EventScores:
     rec_id = get_row(db, recording_id).id
-    run, table = _open(db, store, rec_id)
+    run, table, problem = _open(db, store, rec_id)
     if run is None:
         reason = repo.last_reason(db, rec_id, _EVENTS)
         why = f"The last analysis found no sound events: {in_words(reason)}." if reason else None
@@ -44,6 +59,9 @@ def available(db: Session, store: Storage, recording_id: UUID) -> EventScores:
     if run.outcome is None:
         return EventScores()
     reason = run.outcome.reason
+    if problem is not None:
+        why = f"The sensitivity cannot be changed: {problem.detail}."
+        return EventScores(unavailable=why, approximate=run.approximate)
     if table is None:
         why = in_words(reason) if reason else "the engine sent none"
         return EventScores(unavailable=f"This analysis has no scores to work with: {why}.")
@@ -57,14 +75,15 @@ def available(db: Session, store: Storage, recording_id: UUID) -> EventScores:
         threshold=run.params.get("event_threshold"),
         lowest_threshold=lowest,
         top_k=table.stored.top_k,
+        approximate=run.approximate,
         incomplete=in_words(reason) if reason else None,
     )
 
 
 def preview(db: Session, store: Storage, recording_id: UUID, threshold: float) -> EventPreview:
-    scores_id, events = _events(db, store, recording_id, threshold)
+    stored, events = _events(db, store, recording_id, threshold)
     return EventPreview(
-        scores_id=scores_id,
+        scores_id=stored.sha256,
         threshold=threshold,
         events=[
             FoundEvent(
@@ -77,13 +96,16 @@ def preview(db: Session, store: Storage, recording_id: UUID, threshold: float) -
 
 def keep(db: Session, store: Storage, recording_id: UUID, body: KeepThreshold) -> Count:
     """The events are worked out before the lock is taken, and written only when the scores they came from
-    are still the current ones."""
+    are still the current ones. Only a new analysis brings back the ones they replace."""
     rec_id = get_row(db, recording_id).id
-    scores_id, events = _events(db, store, recording_id, body.threshold)
+    stored, events = _events(db, store, recording_id, body.threshold)
     repo.lock_recording(db, rec_id)
     before = run_scores.current(db, rec_id, _EVENTS)
-    now = before.scores.sha256 if before is not None and before.scores is not None else None
-    if before is None or not body.scores_id == scores_id == now:
+    if before is None:
+        get_row(db, recording_id)  # it was deleted meanwhile: not found
+        raise _replaced()
+    # The whole row: the names are not in the file, whose hash the caller has.
+    if body.scores_id != stored.sha256 or before.scores != stored:
         raise _replaced()
     run = repo.start_run(
         db,
@@ -95,7 +117,7 @@ def keep(db: Session, store: Storage, recording_id: UUID, body: KeepThreshold) -
             **before.params,
             "event_threshold": body.threshold,
             "rules_version": RULES_VERSION,
-            "rethreshold": True,
+            run_scores.RETHRESHOLD: True,
         },
         # A part of the recording's scores gives a part of its events.
         outcome=before.outcome,
@@ -129,16 +151,18 @@ def _share(score: float) -> float:
 
 def _events(
     db: Session, store: Storage, recording_id: UUID, threshold: float
-) -> tuple[str, list[EventTag]]:
-    """The events at `threshold`, with the id of the scores they come from."""
+) -> tuple[StoredScores, list[EventTag]]:
+    """The events at `threshold`, with the scores they come from."""
     rec = get_row(db, recording_id)
     duration_s = rec.duration_s
-    _, table = _open(db, store, rec.id)
+    _, table, problem = _open(db, store, rec.id)
+    if problem is not None:
+        raise problem
     if table is None:
         raise Conflict("this recording has no stored scores of its sound events", code="no_scores")
     stored, scores = table
-    lowest = lowest_threshold(scores)
-    if threshold < lowest:
+    if not covers(scores, threshold):
+        lowest = lowest_threshold(scores)
         raise Invalid(
             f"only the {stored.top_k} highest scores of each moment are stored: they do not say what "
             f"there is below a threshold of {lowest:.2f}",
@@ -151,23 +175,28 @@ def _events(
             f"more than {MAX_EVENTS} sound events at this sensitivity; lower it",
             code="too_many_events",
         ) from None
-    return stored.sha256, events
+    return stored, events
 
 
-def _open(
-    db: Session, store: Storage, recording_id: int
-) -> tuple[CurrentRun | None, _Table | None]:
+def _open(db: Session, store: Storage, recording_id: int) -> _Look:
     """The current run and its scores. The transaction is ended before the file is read, so no connection
     waits for it; a job that replaces the run in between removes the file, and the new run is read."""
+    gone = None
     for _ in range(_LOOKS):
         run = run_scores.current(db, recording_id, _EVENTS)
         db.commit()
         if run is None or run.scores is None:
-            return run, None
+            return _Look(run)
+        why = refusal(run.scores.declared)
+        if why is not None:
+            return _Look(run, problem=Conflict(why, code="scores_unusable"))
+        if run.scores.storage_key == gone:
+            lost = "the file with its scores is missing; analyse the recording again"
+            return _Look(run, problem=Conflict(lost, code="no_scores"))
         try:
-            return run, _Table(run.scores, read_scores(store, run.scores))
+            return _Look(run, _Table(run.scores, read_scores(store, run.scores)))
         except FileNotFoundError:
-            continue
+            gone = run.scores.storage_key
     raise _replaced()
 
 
