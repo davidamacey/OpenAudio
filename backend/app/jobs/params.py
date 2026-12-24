@@ -54,8 +54,9 @@ class StepParams(_Params):
 
 
 class EngineParams(_Params):
-    """Of a kind that asks the audio engine. `first_try_at`: when it first found the engine busy
-    (`context.JobBusy`); a retry starts without it."""
+    """Of a kind whose job waits for the audio engine. Having these params is what makes it one
+    (`ENGINE_KINDS`). `first_try_at`: since when it has been waiting (`context.JobBusy`); a retry starts
+    without it."""
 
     first_try_at: datetime | None = None
 
@@ -119,6 +120,9 @@ JOB_PARAMS: dict[JobKind, type[BaseModel]] = {
 
 # Parents only coordinate their children; they have no Celery task.
 PARENT_KINDS = frozenset({JobKind.analyze, JobKind.batch, JobKind.pipeline})
+# Jobs that only wait for the audio engine, on a queue of their own: they need neither this app's GPU nor
+# a processor. Only these can be put back in the queue, which needs `first_try_at`.
+ENGINE_KINDS = frozenset(k for k, model in JOB_PARAMS.items() if issubclass(model, EngineParams))
 # Children of these run one after another; a batch runs its children side by side.
 SEQUENTIAL_KINDS = frozenset({JobKind.analyze, JobKind.pipeline})
 # Steps the engine can do, by the name of its slot. All that one recording needs go in one job, which

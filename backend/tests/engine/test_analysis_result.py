@@ -13,7 +13,7 @@ from google.protobuf.message import Message
 from app.db.enums import Layer
 from app.engine._gen import engine_pb2 as pb
 from app.engine.analysis_request import TurnWindow
-from app.engine.analysis_result import NOT_KEPT, read_slot, slot_ends
+from app.engine.analysis_result import MALFORMED, NOT_KEPT, read_slot, slot_ends
 from tests.engine.analysis_samples import MODEL, event_table, report, scores
 
 WINDOWS = [TurnWindow("t0", 0.0, 6.0, 71), TurnWindow("t1", 6.0, 12.0, 72)]
@@ -27,7 +27,7 @@ def full() -> pb.Analysis:
         report(
             slot,
             "PARTIAL",
-            "internal",
+            "deadline",
             **how,
             failed_windows=[lost],
             transfer=pb.Transfer(h2d_bytes=1),
@@ -90,6 +90,7 @@ def everything(analysis: pb.Analysis) -> list[Any]:
                 table.window_s,
                 table.encoding,
                 table.values,
+                table.label_index,
             )
             out.append((found.said, found.rows, found.params, kept))
     return out
@@ -132,7 +133,7 @@ def test_every_field_of_analysis_is_used_or_listed(message: str, name: str) -> N
         m.ClearField(name)
     try:
         same = everything(cut) == before
-    except KeyError:  # a slot without its name or state cannot be read at all
+    except (KeyError, ValueError):  # a slot without its name, or a row without its end
         same = False
     assert same == (f"{message}.{name}" in NOT_KEPT)
 
@@ -152,7 +153,8 @@ def test_an_emotion_is_an_emotion_and_all_scores_are_kept() -> None:
     turn = pb.TurnVoice(id="t1", start_s=6, end_s=12, affect=scores(sad=0.6, happy=0.3, valence=9))
     [row] = read("affect", pb.Analysis(turns=[turn])).rows
     assert row["label"] == "sad" and row["confidence"] == 0.6 and row["layer"] == Layer.emotion
-    assert row["speaker_id"] == 72 and (row["start_s"], row["end_s"]) == (6.0, 12.0)
+    assert (row["start_s"], row["end_s"]) == (6.0, 12.0)
+    assert "speaker_id" not in row, "who speaks is worked out when the rows are written"
     assert row["attrs"] == {"scores": {"sad": 0.6, "happy": 0.3, "valence": 9.0}}
 
 
@@ -162,10 +164,15 @@ def test_a_turn_without_scores_gets_no_row_and_is_counted() -> None:
     assert found.rows == [] and found.params["unscored"] == 1 and "1 had too little" in found.said
 
 
-def test_an_answer_for_other_turns_is_not_given_to_these_speakers() -> None:
-    """A joined job was asked with the turns of its first request."""
-    turn = pb.TurnVoice(id="t1", start_s=5, end_s=9, affect=scores(sad=0.6))
-    assert read("affect", pb.Analysis(turns=[turn])).rows == []
+def test_an_answer_for_other_turns_keeps_its_own_times() -> None:
+    """A joined job was asked with the turns of its first request: `t1` is another one now, and `t7` is
+    none of them. The scores belong to the seconds the engine names."""
+    turns = [
+        pb.TurnVoice(id=name, start_s=start, end_s=end, affect=scores(sad=0.6))
+        for name, start, end in (("t1", 5, 9), ("t7", 9, 11))
+    ]
+    rows = read("affect", pb.Analysis(turns=turns)).rows
+    assert [(r["start_s"], r["end_s"]) for r in rows] == [(5.0, 9.0), (9.0, 11.0)]
 
 
 def test_the_languages_of_the_windows_become_the_spans_that_route_transcription() -> None:
@@ -195,3 +202,60 @@ def test_a_level_that_was_not_measured_is_left_out() -> None:
     assert read("noise", pb.Analysis(noise=pb.NoiseReport())).params["noise"] == {
         "pauses_muted": False
     }
+
+
+NAN = float("nan")
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"start_s": 2, "end_s": 2},
+        {"start_s": 3, "end_s": 2},
+        {"start_s": -1, "end_s": 2},
+        {"start_s": 1, "end_s": float("inf")},
+        {"start_s": NAN, "end_s": 2},
+        {"start_s": 1, "end_s": 2, "label": "D\0g"},
+    ],
+    ids=str,
+)
+def test_a_row_the_database_refuses_is_found_before(event: dict[str, Any]) -> None:
+    good = pb.SoundEvent(label="Dog", start_s=1, end_s=2, score=0.5)
+    bad = pb.SoundEvent(**{"label": "Dog", "score": 0.5, **event})
+    assert len(read("events", pb.Analysis(events=[good])).rows) == 1
+    with pytest.raises(ValueError):
+        read("events", pb.Analysis(events=[good, bad]))
+
+
+def test_a_number_json_cannot_hold_is_found_before() -> None:
+    turn = pb.TurnVoice(id="t1", start_s=6, end_s=12, affect=scores(sad=0.6, valence=NAN))
+    with pytest.raises(ValueError):
+        read("affect", pb.Analysis(turns=[turn]))
+    with pytest.raises(ValueError):
+        read("noise", pb.Analysis(noise=pb.NoiseReport(background_db=NAN)))
+
+
+def test_a_result_names_its_model() -> None:
+    end = slot_ends(pb.Analysis(slots=[report("events", model=None)]))["events"]
+    with pytest.raises(ValueError, match="model"):
+        read_slot(end, pb.Analysis(), WINDOWS)
+
+
+@pytest.mark.parametrize(
+    ("state", "reason", "stored"),
+    [
+        # The contract gives a reason exactly when a slot is not DONE; the table insists on it.
+        (pb.ANALYSIS_SLOT_STATE_DONE, "busy", ("done", None)),
+        (pb.ANALYSIS_SLOT_STATE_SKIPPED, "", ("skipped", "internal")),
+        (pb.ANALYSIS_SLOT_STATE_FAILED, "Not A Code", ("failed", "internal")),
+        (pb.ANALYSIS_SLOT_STATE_SKIPPED, "a_newer_code", ("skipped", "a_newer_code")),
+        (pb.ANALYSIS_SLOT_STATE_UNSPECIFIED, "", ("failed", MALFORMED)),
+        (99, "busy", ("failed", MALFORMED)),
+    ],
+)
+def test_how_a_slot_ended_can_always_be_stored(
+    state: Any, reason: str, stored: tuple[str, str | None]
+) -> None:
+    analysis = pb.Analysis(slots=[pb.AnalysisSlotReport(slot="events", state=state, reason=reason)])
+    end = slot_ends(analysis)["events"]
+    assert (end.state, end.reason) == stored

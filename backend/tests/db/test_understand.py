@@ -14,12 +14,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
-from app.db.enums import JobKind, JobStatus, Layer, ModelTask, RequestedVia, RunStatus, Source
-from app.db.models import AnalysisRun, Annotation, Job, ModelVersion, Recording
+from app.db.enums import JobStatus, Layer, ModelTask, RequestedVia, RunStatus, Source
+from app.db.models import AnalysisRun, Annotation, Job, ModelVersion
 from app.engine._gen import engine_pb2 as pb
-from app.engine.client import EngineClient
-from app.jobs import claims, flow
+from app.jobs import flow
 from app.repositories import analysis as repo
 from app.repositories import run_scores
 from app.schemas.recordings import AnalyzeOptions
@@ -27,127 +25,19 @@ from app.services import engine_steps, work
 from app.storage.local import LocalStorage
 from app.storage.scores import read_scores
 from app.workers import context
-from app.workers.context import execute
-from app.workers.handlers import understand
-from app.workers.tasks import load_handler
 from tests.db import factories
-from tests.engine.analysis_samples import always, answer, event_table, report, scores
-from tests.engine.fake_engine import SECRET, FakeEngine, refuse, serving
+from tests.db.understand_job import DOG, files, heard, job, labels, run_it, runs, spoken, submitted
+from tests.engine.analysis_samples import always, answer, event_table, report
+from tests.engine.fake_engine import FakeEngine, refuse
 
 pytestmark = pytest.mark.db
 
 Make = Callable[[], Session]
-OFFERED = ["jobs.analysis.events", "jobs.analysis.affect", "jobs.analysis.noise"]
-DOG = pb.SoundEvent(label="Dog", start_s=1, end_s=2, score=0.8)
-
-
-@pytest.fixture
-def media(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    folder = tmp_path / "media"
-    monkeypatch.setattr(get_settings(), "media_dir", folder)
-    monkeypatch.setattr(get_settings(), "scratch_dir", tmp_path / "scratch")
-    monkeypatch.setattr(context, "get_storage", lambda: LocalStorage(folder))
-    monkeypatch.setattr(claims, "record", lambda _queue: None)
-    return folder
-
-
-@pytest.fixture
-def ai(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, media: Path) -> Iterator[FakeEngine]:
-    secret = tmp_path / "secret"
-    secret.write_text(SECRET)
-    fake = FakeEngine()
-    fake.features = [*OFFERED]
-    with serving(fake) as target:
-        client = EngineClient(target, secret, tick_s=0.01)
-        monkeypatch.setattr(understand, "get_client", lambda: client)
-        yield fake
-        client.close()
 
 
 @pytest.fixture
 def db(committed: Make) -> Session:
     return committed()
-
-
-def submitted(ai: FakeEngine) -> list[pb.SubmitRequest]:
-    return [r for r in ai.requests if isinstance(r, pb.SubmitRequest)]
-
-
-def spoken(db: Session, **kw: Any) -> Recording:
-    """A recording whose diarization found two turns."""
-    rec = factories.recording(db, original_key="recordings/x/original.mp3", **kw)
-    run = factories.run(db, rec, ModelTask.diarization)
-    repo.make_current(db, run.id)
-    for start, name in ((0.0, "SPEAKER_00"), (6.0, "SPEAKER_01")):
-        speaker = factories.speaker(db, rec, run, name, None)
-        factories.annotation(
-            db,
-            rec,
-            start,
-            start + 6.0,
-            layer=Layer.speaker,
-            source=Source.model,
-            run_id=run.id,
-            speaker_id=speaker.id,
-        )
-    db.commit()
-    return rec
-
-
-def job(db: Session, rec: Recording, steps: list[str], parent: Job | None = None) -> Job:
-    row = flow.create(
-        db,
-        JobKind.understand,
-        {"steps": steps, "options": AnalyzeOptions(event_threshold=0.4).model_dump()},
-        via=RequestedVia.ui,
-        recording_id=rec.id,
-        parent=parent,
-    )
-    db.commit()
-    return row
-
-
-def run_it(db: Session, row: Job) -> Job:
-    execute(row.id, load_handler(row.kind))
-    db.expire_all()
-    db.refresh(row)
-    return row
-
-
-def runs(db: Session, rec: Recording, kind: ModelTask) -> list[AnalysisRun]:
-    return list(
-        db.scalars(
-            select(AnalysisRun)
-            .where(AnalysisRun.recording_id == rec.id, AnalysisRun.kind == kind)
-            .order_by(AnalysisRun.id)
-        )
-    )
-
-
-def labels(db: Session, rec: Recording, layer: Layer) -> list[str | None]:
-    return list(
-        db.scalars(
-            select(Annotation.label)
-            .where(Annotation.recording_id == rec.id, Annotation.layer == layer)
-            .order_by(Annotation.start_s)
-        )
-    )
-
-
-def files(media: Path) -> list[Path]:
-    return sorted(p for p in media.rglob("*") if p.is_file())
-
-
-def heard(*events: pb.SoundEvent, mood: str = "happy") -> pb.Analysis:
-    """Events with their table, the mood of the second turn, and the noise."""
-    turn = pb.TurnVoice(id="t1", start_s=6, end_s=12, affect=scores(**{mood: 0.7, "arousal": 0.9}))
-    return pb.Analysis(
-        slots=[report("events"), report("affect"), report("noise")],
-        events=events or [DOG],
-        scores=[event_table()],
-        turns=[turn],
-        noise=pb.NoiseReport(background_db=-50, speech_over_noise_db=20),
-    )
 
 
 def test_one_job_writes_a_run_for_every_slot(db: Session, ai: FakeEngine, sent: list) -> None:
@@ -184,7 +74,7 @@ def test_527_scores_round_trip(db: Session, ai: FakeEngine, media: Path, sent: l
     assert path.read_bytes().startswith(table.values) and len(table.values) == 40 * 527 * 4
     stored = run_scores.of_current(db, rec.id, ModelTask.events)
     assert stored is not None and stored.labels == list(table.labels)
-    starts, values = read_scores(LocalStorage(media), stored)
+    starts, values, _ = read_scores(LocalStorage(media), stored)
     assert starts.tolist() == [float(i) for i in range(40)]
     assert values.shape == (40, 527)
     assert values[1, 0] == np.float32((527 % 97) / 97)
@@ -310,7 +200,7 @@ def test_when_the_outcome_cannot_be_told_the_file_stays(
         raise OperationalError("SELECT", {}, Exception("no database"))
 
     monkeypatch.setattr(repo, "make_current", down)
-    monkeypatch.setattr(repo, "run_exists", down)
+    monkeypatch.setattr(repo, "was_committed", down)
     assert run_it(db, job(db, rec, ["events"])).status == JobStatus.failed
     assert len(files(media)) == 1, "a file too many costs space, one too few a result"
 
@@ -437,7 +327,7 @@ def test_cancel_frees_the_engine(
 
     ai.on("Submit", works)
     assert run_it(db, row).status == JobStatus.cancelled
-    assert ai.cancelled_jobs == [str(row.public_id)]
+    assert set(ai.cancelled_jobs) == {str(row.public_id)}
     assert runs(db, rec, ModelTask.events) == []
 
 

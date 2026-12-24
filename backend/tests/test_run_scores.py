@@ -76,6 +76,7 @@ def _write(store: LocalStorage, tmp: Path, table: pb.ScoreTable, rec: Any) -> sc
         window_s=table.window_s,
         encoding=pb.TableEncoding.Name(table.encoding).removeprefix("TABLE_ENCODING_").lower(),
         values=table.values,
+        label_index=table.label_index,
     )
 
 
@@ -85,13 +86,35 @@ def test_a_table_comes_back_as_the_engine_sent_it(tmp_path: Path, encoding: str)
     stored = _write(store, tmp_path, table, rec)
     raw = store.local_path(stored.storage_key).read_bytes()
     assert raw[: len(table.values)] == table.values and len(raw) == stored.size_bytes
-    starts, values = scores.read_scores(store, stored)
-    assert starts.tolist() == STARTS
+    starts, values, label_index = scores.read_scores(store, stored)
+    assert starts.tolist() == STARTS and label_index is None and stored.top_k is None
     assert isinstance(values, np.memmap) and values.tobytes() == table.values
     speech = values[:, stored.labels.index("Speech")].astype(np.float32)
     assert speech == pytest.approx([0.1, 0.7, 0.8, 0.95], abs=1e-3)
     assert stored.storage_key.startswith(recording_prefix(rec) + "scores/")
     assert list(tmp_path.glob("*.bin")) == []  # moved, not copied
+
+
+@pytest.mark.parametrize("encoding", ["f32le", "f16le"])
+def test_a_table_of_the_highest_scores_comes_back(tmp_path: Path, encoding: str) -> None:
+    """`TOP`: `label_index` and `values` are windows x k, the index uint16 little-endian. The file has the
+    scores, the indexes, then the starts, without gaps."""
+    code = {"f32le": "f", "f16le": "e"}[encoding]
+    values = struct.pack(f"<8{code}", 0.9, 0.3, 0.7, 0.4, 0.8, 0.6, 0.95, 0.15)
+    index = struct.pack("<8H", 2, 0, 1, 2, 1, 2, 1, 2)
+    table = _table(encoding)
+    table.values, table.label_index = values, index
+    store = LocalStorage(tmp_path / "media")
+    stored = _write(store, tmp_path, table, uuid4())
+    assert (stored.top_k, stored.rows, stored.labels) == (2, 4, LABELS)
+    raw = store.local_path(stored.storage_key).read_bytes()
+    assert raw == values + index + struct.pack("<4d", *STARTS)
+    assert stored.size_bytes == len(raw)
+    starts, read, label_index = scores.read_scores(store, stored)
+    assert starts.tolist() == STARTS and label_index is not None
+    assert read.astype(np.float32)[2] == pytest.approx([0.8, 0.6], abs=1e-3)
+    assert [stored.labels[i] for i in label_index[:, 0]] == ["Car", "Speech", "Speech", "Speech"]
+    assert [stored.labels[i] for i in label_index[:, 1]] == ["Dog", "Car", "Car", "Car"]
 
 
 def test_a_recording_too_short_for_a_window_has_an_empty_table(tmp_path: Path) -> None:
@@ -102,12 +125,12 @@ def test_a_recording_too_short_for_a_window_has_an_empty_table(tmp_path: Path) -
         pb.ScoreTable(labels=LABELS, window_s=1.0, encoding="TABLE_ENCODING_F32LE"),
         uuid4(),
     )
-    starts, values = scores.read_scores(store, stored)
+    starts, values, _ = scores.read_scores(store, stored)
     assert (starts.size, values.shape, stored.size_bytes) == (0, (0, 3), 0)
 
 
 def test_run_scores_shape_is_checked(tmp_path: Path) -> None:
-    """A table with a row too few, and one that has only the highest labels of each window."""
+    """A table with a row too few, one with fewer scores than label indexes, and an unknown encoding."""
     store = LocalStorage(tmp_path / "media")
     short = _table("f32le")
     short.values = short.values[: -4 * len(LABELS)]
@@ -115,9 +138,17 @@ def test_run_scores_shape_is_checked(tmp_path: Path) -> None:
         _write(store, tmp_path, short, uuid4())
     top = _table("f32le")
     top.values = top.values[: 4 * len(STARTS)]
-    top.label_index = struct.pack("<4H", 2, 1, 1, 1)
+    top.label_index = struct.pack("<8H", 2, 1, 1, 0, 1, 0, 1, 0)
     with pytest.raises(ValueError, match="not 16"):
         _write(store, tmp_path, top, uuid4())
+    for wrong in (struct.pack("<3H", 2, 1, 1), struct.pack("<4H", 2, 1, 3, 1), b"\0"):
+        top.label_index = wrong
+        with pytest.raises(ValueError, match="label index"):
+            _write(store, tmp_path, top, uuid4())
+    late = _table("f32le")
+    late.start_s[1] = float("nan")
+    with pytest.raises(ValueError, match="without a start"):
+        _write(store, tmp_path, late, uuid4())
     unknown = _table("f32le")
     unknown.encoding = pb.TABLE_ENCODING_UNSPECIFIED
     with pytest.raises(ValueError, match="unspecified"):
@@ -179,7 +210,7 @@ class Ctx:
 
 
 def _finish(ctx: Ctx) -> None:
-    analysis.finish_run(cast(Any, ctx), 7, lambda _db: None)
+    analysis.finish_run(cast(Any, ctx), 7, lambda _db: ctx.calls.append("write"))
 
 
 def _clean(ctx: Ctx) -> None:
@@ -215,6 +246,7 @@ def test_the_file_of_the_retired_run_goes_after_the_commit(
         ctx.calls.append(f"retire for {run_id}")
         return [OLD_FILE]
 
+    monkeypatch.setattr(analysis.repo, "lock_recording", lambda *_: ctx.calls.append("lock"))
     monkeypatch.setattr(analysis.repo, "make_current", make_current)
     monkeypatch.setattr(editing, "model_run", model_run)
     for name in ("Enhancer", "Separator"):
@@ -223,4 +255,5 @@ def test_the_file_of_the_retired_run_goes_after_the_commit(
     monkeypatch.setattr(editing.media_audio, "read_mono", lambda *_: np.zeros(200, np.float32))
     monkeypatch.setattr(editing.media_audio, "write_flac", lambda *_: None)
     step(ctx)
-    assert ctx.calls == ["retire for 7", "commit", f"remove {OLD_FILE}"]
+    locked = ["lock", "write"] if step is _finish else []
+    assert ctx.calls == [*locked, "retire for 7", "commit", f"remove {OLD_FILE}"]

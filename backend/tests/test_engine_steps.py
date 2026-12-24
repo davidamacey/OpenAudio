@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from app.core.config import get_settings
 from app.core.errors import Conflict
 from app.db.enums import RequestedVia
 from app.engine.client import EngineClient
+from app.engine.errors import EngineBroken
 from app.jobs.params import ENGINE_STEPS, STEP_ORDER
 from app.schemas.recordings import AnalyzeOptions, EngineStep
 from app.schemas.system import AnalysisSettings
@@ -121,17 +123,39 @@ def test_a_tool_request_needs_no_model_here_for_what_the_engine_does() -> None:
     assert reason == "no model in the store for: events"
 
 
+def test_a_tool_request_minds_the_steps_switched_off(
+    monkeypatch: pytest.MonkeyPatch, saved: AnalysisSettings
+) -> None:
+    """The engine offers it, the operator keeps it away, and there is no model here."""
+    settings = get_settings().model_copy(update={"model_store_dir": Path("/nowhere")})
+    monkeypatch.setattr(engine_steps, "offered", lambda: ALL)
+    db = cast(Session, None)
+
+    def tag() -> tuple[bool, str | None]:
+        [found] = [o for o in tool.operations(db, settings).operations if o.id == "tag"]
+        return found.ready, found.reason
+
+    assert tag() == (True, None)
+    tool._validate(db, settings, "tag", {}, 0, ALL)
+    saved.engine_steps_off = ["events"]
+    assert tag() == (False, "no model in the store for: events")
+    with pytest.raises(Conflict, match="no model in the store for: events"):
+        tool._validate(db, settings, "tag", {}, 0, ALL)
+
+
 @pytest.fixture
 def asked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[FakeEngine]:
     secret = tmp_path / "secret"
     secret.write_text(SECRET)
     engine = FakeEngine()
     monkeypatch.setattr(get_settings(), "engine_url", "http://engine:1")
+    engine_steps.forget()
     with serving(engine) as target:
         client = EngineClient(target, secret)
         monkeypatch.setattr(engine_steps, "get_client", lambda: client)
         yield engine
         client.close()
+    engine_steps.forget()
 
 
 def test_what_is_offered_is_what_the_engine_says(asked: FakeEngine) -> None:
@@ -139,9 +163,76 @@ def test_what_is_offered_is_what_the_engine_says(asked: FakeEngine) -> None:
     assert engine_steps.offered() == {"emotion", "noise"}
 
 
-def test_an_engine_that_does_not_answer_gets_nothing(asked: FakeEngine) -> None:
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    now = [100.0]
+    monkeypatch.setattr(engine_steps, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    return now
+
+
+def test_an_engine_that_never_answered_gets_all_it_could_do(
+    asked: FakeEngine, tmp_path: Path
+) -> None:
+    """A wrong secret stays wrong: the steps must not run here meanwhile, by another model."""
+    (tmp_path / "secret").write_text("another-secret")
+    assert engine_steps.offered() == ALL
+    assert "does not accept this app's secret" in str(engine_steps.problem())
+
+
+def test_an_engine_that_stopped_answering_keeps_the_steps_it_offered(
+    asked: FakeEngine, clock: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked.features = ["jobs.analysis.affect"]
+    assert engine_steps.offered() == {"emotion"} and engine_steps.problem() is None
+    client = engine_steps.get_client()
+    client._capacity = None  # its time is over
     asked.major = 2  # another contract: the client refuses it
-    assert engine_steps.offered() == frozenset()
+    assert engine_steps.offered() == {"emotion"}
+    assert "contract 2" in str(engine_steps.problem())
+    asked.major, asked.features = 1, ["jobs.analysis.events"]
+    clock[0] += engine_steps.FAILED_FOR_S
+    assert engine_steps.offered() == {"events"} and engine_steps.problem() is None
+
+
+def test_a_failure_is_not_asked_for_again_at_once(asked: FakeEngine, clock: list[float]) -> None:
+    """Each question may wait 5 s for an engine that says nothing."""
+    asked.major = 2
+    for _ in range(4):
+        engine_steps.offered()
+        engine_steps.problem()
+    assert asked.capacity_calls == 1
+    clock[0] += 9.9
+    engine_steps.offered()
+    assert asked.capacity_calls == 1
+    clock[0] += 0.1
+    engine_steps.offered()
+    assert asked.capacity_calls == 2
+
+
+def test_one_request_waits_for_the_engine_and_the_others_do_not(
+    asked: FakeEngine, clock: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked.features = ["jobs.analysis.affect"]
+    engine_steps.offered()
+    waiting, go = threading.Event(), threading.Event()
+
+    def slow() -> EngineClient:
+        waiting.set()
+        assert go.wait(20)
+        raise EngineBroken("gone")
+
+    monkeypatch.setattr(engine_steps, "get_client", slow)
+    first = threading.Thread(target=engine_steps.offered)
+    first.start()
+    try:
+        assert waiting.wait(20)
+        waiting.clear()
+        assert engine_steps.offered() == {"emotion"}, "the last answer, without a wait"
+        assert not waiting.is_set()
+    finally:
+        go.set()
+        first.join(20)
+    assert engine_steps.problem() == "gone"
 
 
 def test_without_an_engine_none_is_asked(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -150,7 +241,7 @@ def test_without_an_engine_none_is_asked(monkeypatch: pytest.MonkeyPatch) -> Non
 
     monkeypatch.setattr(get_settings(), "engine_url", "")
     monkeypatch.setattr(engine_steps, "get_client", never)
-    assert engine_steps.offered() == frozenset()
+    assert engine_steps.offered() == frozenset() and engine_steps.problem() is None
 
 
 def test_an_upload_leaves_out_what_only_the_engine_does_when_there_is_none(
@@ -170,7 +261,9 @@ def test_an_upload_leaves_out_what_only_the_engine_does_when_there_is_none(
 
 
 def test_every_reason_of_the_contract_has_words_for_the_user() -> None:
-    """Listed from the contract by hand; `busy` and `internal` say no more than their code."""
+    """Listed from the contract by hand; `busy` and `internal` say no more than their code. The last two
+    are this app's own."""
     known = "deadline does_not_fit no_room paused live_open not_in_stack not_installed not_offered"
     known += " licence load_failed no_turns needs_original hits_truncated result_too_large"
+    known += " malformed_result no_report"
     assert set(understand._WHY) == set(known.split())

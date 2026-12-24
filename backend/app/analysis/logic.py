@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import accumulate
 from typing import Protocol
 
 from app.ml.runtime import EventTag, Span, Turn, Word
@@ -73,25 +75,29 @@ class Timed(Protocol):
 def assign_speakers(
     items: Sequence[Timed], turns: Sequence[tuple[float, float, int | None]]
 ) -> list[int | None]:
-    """For each span, the speaker whose turn overlaps it most; the nearest turn when none does."""
-    if not turns:
-        return [None] * len(items)
-    ordered = sorted(turns)
+    """For each span, the speaker whose turn overlaps it most; the nearest turn when none does (one
+    that starts more than 30 s after it is not near). Of equal ones the earliest."""
+    ordered = sorted(turns, key=lambda t: t[:2])
+    starts = [t[0] for t in ordered]
+    # The latest end of the turns up to each: how far back a turn can still reach into a span.
+    reach = list(accumulate((t[1] for t in ordered), max))
     out: list[int | None] = []
     for item in items:
-        best: int | None = None
-        best_overlap = 0.0
+        best: tuple[float, int | None] = (0.0, None)
         nearest: tuple[float, int | None] = (float("inf"), None)
-        for t0, t1, spk in ordered:
-            if t0 > item.end_s + 30:
+        # Backwards, so a long recording is not walked from its start for every span.
+        for i in reversed(range(bisect_right(starts, item.end_s + 30))):
+            before = item.start_s - reach[i]
+            if before >= 0 and (best[0] > 0 or before > nearest[0]):
                 break
-            ov = overlap(item.start_s, item.end_s, t0, t1)
-            if ov > best_overlap:
-                best, best_overlap = spk, ov
+            t0, t1, speaker = ordered[i]
+            shared = overlap(item.start_s, item.end_s, t0, t1)
+            if shared > 0 and shared >= best[0]:
+                best = (shared, speaker)
             gap = max(t0 - item.end_s, item.start_s - t1, 0.0)
-            if gap < nearest[0]:
-                nearest = (gap, spk)
-        out.append(best if best_overlap > 0 else nearest[1])
+            if gap <= nearest[0]:
+                nearest = (gap, speaker)
+        out.append(best[1] if best[0] > 0 else nearest[1])
     return out
 
 

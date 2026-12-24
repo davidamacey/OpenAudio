@@ -35,6 +35,7 @@ log = logging.getLogger(__name__)
 
 _PENDING = "openaudio_enqueue"
 _REVOKE = "openaudio_revoke"
+_ENGINE = "openaudio_cancel_in_engine"
 # The one task a parent has: a batch's children are created by a worker, not in the request.
 FAN_OUT_TASK = "openaudio.fan_out_batch"
 FAN_OUT_QUEUE = "cpu"
@@ -56,6 +57,12 @@ def _celery_revoke(task_ids: list[str]) -> None:
 
     # revoke takes a list of ids (Celery user guide, Workers: Revoking multiple tasks).
     celery_app.control.revoke(task_ids)
+
+
+def _celery_cancel_in_engine(public_ids: list[str]) -> None:
+    from app.core.celery import CANCEL_ENGINE_TASK, celery_app
+
+    celery_app.send_task(CANCEL_ENGINE_TASK, kwargs={"job_ids": public_ids})
 
 
 _sender: list[Sender] = [_celery_send]
@@ -92,12 +99,20 @@ def _send_pending(session: Session) -> None:
             log.warning(
                 "revoke of %d cancelled jobs failed; the worker will skip them", len(revoked)
             )
+    in_engine: list[str] = session.info.pop(_ENGINE, [])
+    if in_engine:
+        try:
+            _celery_cancel_in_engine(in_engine)
+        except Exception:
+            # What is committed stays: the engine ends these at their own deadline.
+            log.exception("could not cancel in the engine: %s", ", ".join(in_engine))
 
 
 @event.listens_for(Session, "after_rollback")
 def _drop_pending(session: Session) -> None:
     session.info.pop(_PENDING, None)
     session.info.pop(_REVOKE, None)
+    session.info.pop(_ENGINE, None)
 
 
 def new_row(
@@ -263,8 +278,10 @@ def finish(
     if result is not None:
         job.result = result
     db.flush()
-    if status != JobStatus.succeeded and fail_ingest:
-        _fail_ingests(db, [job], status, job.error)
+    if status != JobStatus.succeeded:
+        _cancel_in_engine_after_commit(db, [job])
+        if fail_ingest:
+            _fail_ingests(db, [job], status, job.error)
     if job.parent_job_id is not None:
         parent = jobs_repo.lock(db, job.parent_job_id)
         if parent is not None:
@@ -420,6 +437,7 @@ def _stop(db: Session, locked: Sequence[Job], *, ask_running: bool, fail_ingest:
     ]
     asked = [k for k in below if k not in stop]
     _revoke_after_commit(db, [k for k in stop if k.celery_id is not None])
+    _cancel_in_engine_after_commit(db, stop)
     jobs_repo.set_status(db, [k.id for k in stop], JobStatus.cancelled, finished_at=now())
     if fail_ingest:
         _fail_ingests(db, stop, JobStatus.cancelled)
@@ -430,6 +448,19 @@ def _revoke_after_commit(db: Session, jobs: Sequence[Job]) -> None:
     ids = [j.celery_id for j in jobs if j.celery_id is not None]
     if ids:
         db.info.setdefault(_REVOKE, []).extend(ids)
+
+
+def _cancel_in_engine_after_commit(db: Session, jobs: Sequence[Job]) -> None:
+    """A job that ends without success and was tried before: the engine goes on with a job whose caller
+    is gone, and could hold the card for hours. It does not mind an id it never had."""
+    ids = [
+        str(j.public_id)
+        for j in jobs
+        if j.kind in job_params.ENGINE_KINDS
+        and (j.deliveries or (j.params or {}).get("first_try_at"))
+    ]
+    if ids and get_settings().engine_url:
+        db.info.setdefault(_ENGINE, []).extend(ids)
 
 
 def queue_of(kind: JobKind) -> str:

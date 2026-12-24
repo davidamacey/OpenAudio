@@ -152,29 +152,37 @@ class EngineClient:
 
         `on_tick` runs at least once a second; what it or `on_event` raises cancels the job in the engine
         and is raised here. `on_event` gets the events before the end: accepted, progress and finished
-        analysis slots. After `EngineBusy` or `EngineBroken` the same `job_id` may be sent again; a
-        caller that gives up instead calls `cancel`.
+        analysis slots. After `EngineBusy` or `EngineBroken` the same `job_id` may be sent again
+        (`exc.accepted`: the engine had the job); a caller that gives up instead calls `cancel`.
         """
         method = "JobsService.Submit"
         stub = rpc.JobsServiceStub(self._open())
         call = self._start(method, stub.Submit, request, timeout_s)
         parts = ResultParts(method)
+        # The first event is `accepted`, or the end of a job that had finished: either way it is there.
+        accepted = False
         try:
             with closing(follow(call, on_tick, self._tick_s)) as messages:
                 for message in messages:
+                    accepted = True
                     result = _ended(message.event, parts, method)
                     if result is not None:
                         return result
                     if on_event is not None and not message.event.HasField("result_chunk"):
                         on_event(message.event)
+            raise engine_error(
+                "UNAVAILABLE", method=method, detail="the stream ended without a result"
+            )
         except grpc.RpcError as exc:
-            raise self._failed(exc, method) from exc
-        except EngineError:
+            error = self._failed(exc, method)
+            error.accepted = accepted
+            raise error from exc
+        except EngineError as exc:
+            exc.accepted = accepted
             raise
         except BaseException:
             self._abandon(request.job_id)
             raise
-        raise engine_error("UNAVAILABLE", method=method, detail="the stream ended without a result")
 
     def cancel(self, job_id: str) -> bool:
         """Stop a job; False when the engine does not know it. The engine answers this id with
@@ -259,10 +267,16 @@ class EngineClient:
         return call(request, timeout=timeout_s, metadata=auth_metadata(self._secret_file))
 
     def _messages[R](self, method: str, messages: Generator[R]) -> Generator[R]:
+        accepted = False
         try:
-            yield from messages
+            with closing(messages):
+                for message in messages:
+                    accepted = True
+                    yield message
         except grpc.RpcError as exc:
-            raise self._failed(exc, method) from exc
+            error = self._failed(exc, method)
+            error.accepted = accepted
+            raise error from exc
 
     def _failed(self, exc: grpc.RpcError, method: str) -> EngineError:
         # The next engine at this address may be another build: ask it again.

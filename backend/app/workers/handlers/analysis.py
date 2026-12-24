@@ -73,6 +73,7 @@ def finish_run(ctx: JobContext, run_id: int, write: Callable[[Session], object])
     """Write the results and promote the run in one transaction, then remove the files of the run it
     replaced (a crash in between leaves a file, never a row without one)."""
     with ctx.session() as db:
+        repo.lock_recording(db, ctx.require_recording().id)
         write(db)
         retired = repo.make_current(db, run_id)
     remove_files(ctx.store, retired)

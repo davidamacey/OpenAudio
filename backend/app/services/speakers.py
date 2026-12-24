@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.analysis.vectors import centroid
 from app.core.errors import Conflict, Invalid, NotFound
 from app.db.models import Identity, Speaker
+from app.repositories import analysis as analysis_repo
 from app.repositories import speakers as repo
 from app.schemas.common import Ref
 from app.schemas.speakers import IdentityMatch, Matches, SpeakerMatch, SpeakerMerge, SpeakerUpdate
@@ -85,9 +86,14 @@ def update_speaker(db: Session, speaker_id: UUID, body: SpeakerUpdate) -> Speake
 
 def merge_speakers(db: Session, body: SpeakerMerge) -> SpeakerOut:
     """Move every turn and word of the sources onto the target, then recompute its statistics and
-    voice embedding (speech-weighted) and delete the sources."""
+    voice embedding (speech-weighted) and delete the sources. An analysis that is writing its marks is
+    waited for, or reads the speakers that are left."""
     if body.target_id in body.source_ids:
         raise Invalid("a speaker cannot be merged into itself")
+    recording_id = repo.recording_of(db, body.target_id)
+    if recording_id is None:
+        raise NotFound("speaker not found")
+    analysis_repo.lock_recording(db, recording_id)
     target = get_row(db, body.target_id, for_update=True)
     sources = repo.by_public_ids(db, list(dict.fromkeys(body.source_ids)))
     if len(sources) != len(set(body.source_ids)):

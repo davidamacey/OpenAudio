@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
 from pathlib import Path
 
 import grpc
@@ -97,16 +98,11 @@ def test_a_missing_feature_is_refused_before_anything_is_sent(
 
 def test_a_job_gives_its_events_then_its_result(engine: FakeEngine, client: EngineClient) -> None:
     whole = pb.JobResult(analysis=pb.Analysis(events=[pb.SoundEvent(label="dog")] * 50))
-    data = whole.SerializeToString()
+    engine.chunk_bytes = 20
     engine.on(
         "Submit",
         lambda _request, _context: iter(
-            [
-                pb.JobEvent(accepted=pb.Accepted()),
-                pb.JobEvent(progress=pb.Progress(fraction=0.5)),
-                pb.JobEvent(result_chunk=pb.ResultChunk(seq=0, data=data[:20])),
-                pb.JobEvent(result_chunk=pb.ResultChunk(seq=1, data=data[20:], last=True)),
-            ]
+            [pb.JobEvent(progress=pb.Progress(fraction=0.5)), pb.JobEvent(result=whole)]
         ),
     )
     kinds: list[str | None] = []
@@ -130,10 +126,48 @@ def test_a_missing_part_is_never_a_result(engine: FakeEngine, client: EngineClie
 def test_a_stream_without_an_end_is_broken_and_the_job_is_kept(
     engine: FakeEngine, client: EngineClient
 ) -> None:
-    engine.on("Submit", lambda _r, _c: iter([pb.JobEvent(accepted=pb.Accepted())]))
-    with pytest.raises(EngineBroken):
+    engine.on("Submit", lambda _r, _c: iter([]))
+    with pytest.raises(EngineBroken) as caught:
         run(client)
-    assert engine.cancelled_jobs == []  # the same id finds it again
+    assert caught.value.accepted, "it was at work"
+    assert engine.cancelled_jobs == []
+    whole = pb.JobResult(audio_duration_s=3)
+    engine.finish("job", pb.JobEvent(result=whole))
+    kinds: list[str | None] = []
+    assert run(client, on_event=lambda e: kinds.append(e.WhichOneof("kind"))) == whole
+    assert kinds == [], "a job that has ended answers with its end alone"
+
+
+def test_a_call_the_engine_did_not_take_says_so(engine: FakeEngine, client: EngineClient) -> None:
+    engine.on("Submit", lambda _r, context: refuse(context, grpc.StatusCode.UNAVAILABLE))
+    with pytest.raises(EngineBroken) as caught:
+        run(client)
+    assert not caught.value.accepted
+
+    def breaks(_request: object, context: grpc.ServicerContext) -> Iterator[pb.JobEvent]:
+        yield pb.JobEvent(progress=pb.Progress(fraction=0.5))
+        refuse(context, grpc.StatusCode.UNAVAILABLE)
+
+    engine.on("Submit", breaks)
+    with pytest.raises(EngineBroken) as caught:
+        run(client)
+    assert caught.value.accepted
+
+
+def test_a_broken_separation_says_whether_it_had_begun(
+    engine: FakeEngine, client: EngineClient
+) -> None:
+    def breaks(_request: object, context: grpc.ServicerContext) -> Iterator[pb.SeparateResponse]:
+        yield pb.SeparateResponse()
+        refuse(context, grpc.StatusCode.UNAVAILABLE)
+
+    engine.on("Separate", breaks)
+    with (
+        pytest.raises(EngineBroken) as caught,
+        client.separate(pb.SeparateRequest(), on_tick=lambda: None, timeout_s=20) as messages,
+    ):
+        assert len(list(messages)) == 1
+    assert caught.value.accepted
 
 
 def test_a_job_the_engine_cancelled_is_not_retried(

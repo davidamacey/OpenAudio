@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
@@ -37,7 +38,10 @@ def recording(db: Session, **kw: Any) -> Recording:
 def run(
     db: Session, rec: Recording, kind: ModelTask = ModelTask.vad, key: str = "test-model"
 ) -> AnalysisRun:
-    mv = ModelVersion(model_key=f"{key}-{next(_seq)}", revision="r1", task=kind, licence="test")
+    # Unlike recordings, model versions outlive a test that commits: a counter alone would find the ones
+    # of an earlier run of the suite.
+    name = f"{key}-{next(_seq)}-{uuid4().hex[:8]}"
+    mv = ModelVersion(model_key=name, revision="r1", task=kind, licence="test")
     db.add(mv)
     db.flush()
     r = AnalysisRun(

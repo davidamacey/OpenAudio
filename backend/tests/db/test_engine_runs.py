@@ -385,23 +385,28 @@ def test_a_table_of_the_highest_scores_fits(
         values=struct.pack(f"<6{number}", *[0.5] * 6),
         label_index=struct.pack("<6H", 7, 526, 0, 1, 2, 3),
     )
-    parts = table.values + table.label_index + struct.pack("<3d", *table.start_s)
     rec = factories.recording(db)
-    stored = replace(
-        _scores(store, rec, tmp_path),
-        labels=labels,
+    stored = write_scores(
+        store,
+        rec.public_id,
+        tmp_path,
+        labels=table.labels,
+        start_s=table.start_s,
+        window_s=table.window_s,
         encoding=encoding,
-        top_k=2,
-        size_bytes=len(parts),
+        values=table.values,
+        label_index=table.label_index,
     )
+    parts = table.values + table.label_index + struct.pack("<3d", *table.start_s)
+    assert (stored.top_k, stored.size_bytes) == (2, len(parts))
     run = _run(db, rec, DONE)
     run_scores.add(db, run.id, stored)
     repo.make_current(db, run.id)
     db.expire_all()
     found = run_scores.of_current(db, rec.id, ModelTask.events)
     assert found == stored
-    with pytest.raises(ValueError, match="cannot be read yet"):  # apps-46
-        read_scores(store, found)
+    index = read_scores(store, found).label_index
+    assert index is not None and index.tolist() == [[7, 526], [0, 1], [2, 3]]
 
 
 def test_the_current_run_and_its_scores_are_found_by_their_index(
