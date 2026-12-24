@@ -4,7 +4,7 @@ sidebar_position: 4
 
 # Without a GPU
 
-`./openaudio.sh start` leaves the GPU worker out when Docker has no NVIDIA GPU. `./openaudio.sh health` says so.
+`./openaudio.sh start` leaves the GPU worker and the audio engine out when Docker has no NVIDIA GPU. `./openaudio.sh health` says so.
 
 ## What works
 

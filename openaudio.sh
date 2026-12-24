@@ -7,9 +7,11 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 source scripts/common.sh
 
 PROJECT="$(project_name)"
-SERVICES=(postgres redis backend celery-cpu-worker celery-gpu-worker celery-query-worker celery-beat flower frontend)
-# The named volumes of docker-compose.yml. The model store is not one of them and is never removed.
-VOLUMES=("${PROJECT}_pg18_data" "${PROJECT}_media" "${PROJECT}_redis8_data")
+SERVICES=(postgres redis backend celery-cpu-worker celery-engine-worker ot-engine celery-gpu-worker
+    celery-query-worker celery-beat flower frontend)
+# The named volumes of docker-compose.yml. The model stores are not among them and are
+# never removed.
+VOLUMES=("${PROJECT}_pg18_data" "${PROJECT}_media" "${PROJECT}_redis8_data" "${PROJECT}_engine_spool")
 
 usage() {
     cat << 'EOF'
@@ -27,6 +29,7 @@ Usage: ./openaudio.sh COMMAND
   db restore FILE      Restore a dump made by 'db backup'
   db reset             Delete the database and create an empty one
   models [options]     Fill the model store (scripts/download-models.sh --help)
+  engine-models [opt]  Fill the audio engine's model store (scripts/engine-models.sh --help)
   samples              Download the test samples into samples/
   shell [service]      Shell in a container ('db' opens psql, 'redis' opens redis-cli)
   push [options]       Build, scan and push the images (scripts/build-push.sh --help)
@@ -58,12 +61,22 @@ start() {
         --build) args+=(--build) ;;
         *) die "unknown option for start: $1 (the mode is COMPOSE_FILE in .env)" ;;
     esac
+    docker compose config -q || die "settings are missing in .env: run ./setup-openaudio.sh"
+    ensure_engine_secret
     if ! has_gpu; then
-        log_warn "No NVIDIA GPU available to Docker: the GPU worker is not started, so diarization,"
-        log_warn "events, emotion, transcription and separation jobs will wait."
-        args+=(--scale celery-gpu-worker=0)
+        log_warn "No NVIDIA GPU available to Docker: the GPU worker and the audio engine are not started, so"
+        log_warn "diarization, events, emotion, transcription and separation jobs will wait."
+        args+=(--scale celery-gpu-worker=0 --scale ot-engine=0)
+    elif [[ ! -s "$(engine_models_dir)/engine-provision.json" ]]; then
+        # Written by the engine's own check of the first set. Some sets missing is no reason to stop.
+        die "the audio engine has no models in $(engine_models_dir): run ./openaudio.sh engine-models first"
     fi
-    docker compose "${args[@]}"
+    if ! docker compose "${args[@]}"; then
+        log_error "Not every service became healthy:"
+        health || true
+        log_info "Without ot-engine alone the app works, and what the engine does waits: ./openaudio.sh logs ot-engine"
+        return 1
+    fi
     access_info
 }
 
@@ -75,7 +88,7 @@ health() {
         line="$(awk -v s="$service" '$1 == s { print $2, $3 }' <<< "$listing")"
         if [[ "$line" == "running healthy" ]]; then
             log_success "$service"
-        elif [[ -z "$line" && "$service" == celery-gpu-worker ]] && ! has_gpu; then
+        elif [[ -z "$line" && "$service" =~ ^(celery-gpu-worker|ot-engine)$ ]] && ! has_gpu; then
             log_warn "$service: not started (no GPU)"
         else
             log_error "$service: ${line:-not created}"
@@ -91,7 +104,13 @@ update() {
         # IMAGE_TAG names one release, the one of these compose files: this fetches its images again.
         log_info "Images of release ${IMAGE_TAG:-$(get_env_value IMAGE_TAG)} (IMAGE_TAG in .env)."
         log_info "To move to a newer release, run the installer of the newer release first (README.md, Update)."
-        docker compose pull
+        local service services=()
+        for service in "${SERVICES[@]}"; do
+            [[ "$service" == ot-engine ]] || services+=("$service")
+        done
+        docker compose pull "${services[@]}"
+        # Pinned by its digest, or an image built on this machine that no registry has.
+        docker compose pull --policy missing ot-engine
     else
         # Built from this checkout: pulling the published images would replace the build.
         docker compose build --pull
@@ -203,6 +222,7 @@ main() {
         update) update ;;
         db) database "$@" ;;
         models) exec scripts/download-models.sh "$@" ;;
+        engine-models) exec scripts/engine-models.sh "$@" ;;
         samples) samples ;;
         shell) shell "$@" ;;
         push) exec scripts/build-push.sh "$@" ;;

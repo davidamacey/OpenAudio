@@ -156,6 +156,7 @@ test_videos/
 # AI model downloads (runtime only). models/ itself holds the manifest and cards and is tracked.
 /backend/models/
 /model_store/
+/engine_models/
 *.bin
 *.safetensors
 *.gguf

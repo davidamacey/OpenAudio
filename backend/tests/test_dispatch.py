@@ -9,7 +9,7 @@ from typing import cast
 import pytest
 from sqlalchemy.orm import Session
 
-from app.core.celery import GPU_KINDS, celery_app, queue_for, task_name
+from app.core.celery import QUEUE_KINDS, celery_app, queue_for, task_name
 from app.db.enums import JobKind
 from app.db.models import Job
 from app.jobs import flow
@@ -52,9 +52,16 @@ def test_queues_and_routes() -> None:
     assert queue_for(JobKind.diarization) == "gpu"
     assert queue_for(JobKind.vad) == "cpu"
     assert queue_for(JobKind.enhance) == "cpu"
-    assert JobKind.separation in GPU_KINDS
+    assert queue_for(JobKind.separation) == "gpu"
     assert queue_for(JobKind.understand) == "engine", "a job that waits holds no GPU worker"
     assert "openaudio.reap_stale_jobs" in celery_app.tasks
+
+
+def test_queue_of_every_kind() -> None:
+    """Exactly one, and none by default: a kind nobody placed would run on the CPU worker unnoticed."""
+    placed = [kind for kinds in QUEUE_KINDS.values() for kind in kinds]
+    assert sorted(placed) == sorted(JobKind)
+    assert {queue_for(kind) for kind in JobKind} == set(QUEUE_KINDS) == {"cpu", "gpu", "engine"}
 
 
 def test_steps_run_diarization_before_the_steps_that_read_it() -> None:

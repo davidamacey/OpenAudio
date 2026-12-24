@@ -19,6 +19,7 @@ Run these in the installation folder.
 | `./openaudio.sh db restore FILE` | Restore a dump. It asks first. |
 | `./openaudio.sh db reset` | Delete the database and create an empty one. It asks first. |
 | `./openaudio.sh models [options]` | Fill the model store. See [Download the models](../installation/download-models.md). |
+| `./openaudio.sh engine-models [options]` | Fill the audio engine's model store. See [The audio engine's models](../installation/download-models.md#the-audio-engines-models). |
 | `./openaudio.sh samples` | Download test samples into `samples/`. |
 | `./openaudio.sh shell [service]` | A shell in a container. `db` opens psql, `redis` opens redis-cli. |
 | `./openaudio.sh build [service]` | Build images from a checkout. |
@@ -28,8 +29,8 @@ Run these in the installation folder.
 
 ## Services
 
-`postgres`, `redis`, `backend`, `celery-cpu-worker`, `celery-gpu-worker`, `celery-query-worker`, `celery-beat`,
-`flower` and `frontend`.
+`postgres`, `redis`, `backend`, `celery-cpu-worker`, `celery-engine-worker`, `ot-engine`, `celery-gpu-worker`,
+`celery-query-worker`, `celery-beat`, `flower` and `frontend`.
 
 ```bash
 ./openaudio.sh logs celery-gpu-worker
@@ -40,10 +41,18 @@ Run these in the installation folder.
 `./openaudio.sh health` shows each service. The API also answers on `/health` and `/health/ready`. The
 **Models** page shows server health, workers, GPU memory and free disk.
 
-With the audio engine set up (`ENGINE_URL`), `/health/ready` and the Models page also have a check `engine`. It
-says `degraded: engine not reachable` and the reason when the engine does not answer or refuses the secret; the
-server stays ready and the jobs wait. Without a worker for the queue `engine`, the server is not ready. The API
-and the `cpu` worker both need the engine's secret: each decides which steps go to the engine.
+`/health/ready` and the Models page also have a check `engine`, for the audio engine (`ot-engine`):
+
+- `degraded: engine not reachable`, with the reason: it does not answer or refuses the secret. Its jobs wait.
+- `degraded: models not installed`, with their names: run `./openaudio.sh engine-models`. A step the
+  engine does not offer for this reason runs on the GPU worker where the app has a model of its own.
+
+The server stays ready in both cases: uploads, playback, labels and exports do not need the engine. Without
+a worker for the queue `engine`, the server is not ready.
+
+The engine publishes no port. The API, the `cpu` and the `engine` worker show it a secret, the file
+`secrets/ot_engine_client_openaudio`, which setup or the first start makes. Its owner must be user 1000. To
+replace it, delete the file and run `./openaudio.sh restart`.
 
 > Screenshot pending: the Models page.
 

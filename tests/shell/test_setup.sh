@@ -22,7 +22,7 @@ chmod +x "$tmp/bin/hostname"
 
 # Nothing of the developer's own settings reaches the runs.
 unset MODEL_STORE_DIR HF_TOKEN COMPOSE_FILE COMPOSE_PROJECT_NAME POSTGRES_PASSWORD REDIS_PASSWORD \
-    IMAGE_TAG OPENAUDIO_DIR OPENAUDIO_RAW_BASE
+    IMAGE_TAG OPENAUDIO_DIR OPENAUDIO_RAW_BASE GPU_DEVICE_ID ENGINE_IMAGE ENGINE_MODELS_DIR
 
 run_setup() {
     env "$@" bash "$project/setup-openaudio.sh" --yes --env-only 2> "$tmp/err" < /dev/null
@@ -113,6 +113,64 @@ check "--build on a new .env" "docker-compose.yml" "$(compose_files)"
 rm -f "$env_file"
 setup -- --env-only --dev
 check "--dev on a new .env" "$dev" "$(compose_files)"
+
+# The card. `with_cards CARDS [VAR=VALUE...]`: setup on a new .env with those cards.
+with_cards() {
+    local cards="$1"
+    shift
+    rm -f "$env_file"
+    setup GPUS="$cards" "$@" -- --env-only
+    card="$(get_env_value GPU_DEVICE_ID "$env_file")"
+}
+idle="0, GPU-aaaa, 11000, 300, Card A"
+other="1, GPU-bbbb, 47000, 20, Card B"
+with_cards "$idle"
+check "the only card is taken when it is idle" 0 "$card"
+with_cards "$idle" GPU_APPS="GPU-aaaa"
+check "not when a program computes on it" "" "$card"
+check_contains "it says so" "Card A, 11000 MiB free, in use" "$output"
+check_contains "and how to choose" "GPU_DEVICE_ID=<number> ./setup-openaudio.sh" "$output"
+with_cards "0, GPU-aaaa, 2000, 9300, Card A"
+check "nor when its memory is in use" "" "$card"
+with_cards "$idle"$'\n'"$other"
+check "between two cards nobody guesses" "" "$card"
+check_contains "both are listed" "1  Card B, 47000 MiB free, idle" "$output"
+with_cards "$idle"$'\n'"$other" GPU_DEVICE_ID=1
+check "a card given in the environment is written" 1 "$card"
+setup GPUS="$idle" -- --env-only
+check "and kept by the next run" 1 "$(get_env_value GPU_DEVICE_ID "$env_file")"
+with_cards "$idle" NO_GPU=1
+check "a machine without a card says none" none "$card"
+rm -f "$env_file"
+setup GPUS="$idle"$'\n'"$other" -- --no-models
+check "without a card chosen setup stops" 1 "$status"
+check "before it pulls anything" 0 "$(grep -c '^pull ' "$DOCKER_LOG" || true)"
+
+# The audio engine's secret, image and folder.
+secret="$project/secrets/ot_engine_client_openaudio"
+rm -f "$secret" "$env_file"
+setup -- --env-only
+check "the engine's secret is made" 64 "$(tr -dc '0-9a-f' < "$secret" | wc -c)"
+check "only its owner reads it" "600 700" "$(stat -c %a "$secret" "$project/secrets" | paste -sd' ')"
+check "it is not printed" "" "$(grep -F "$(< "$secret")" <<< "$output" || true)"
+before="$(sha256sum "$secret")"
+setup -- --env-only --new-passwords
+check "another run keeps it" "$before" "$(sha256sum "$secret")"
+check "the engine's model folder is made" yes "$([[ -d "$project/engine_models" ]] && echo yes)"
+check "the engine's image is the build on this machine" opentranscribe-engine:dev \
+    "$(get_env_value ENGINE_IMAGE "$env_file")"
+rm -f "$env_file"
+setup DOCKER_MISSING=opentranscribe-engine:dev -- --no-models
+check "without an image setup stops" 1 "$status"
+check_contains "and says what to do" "ENGINE_IMAGE=<its name> ./setup-openaudio.sh" "$output"
+setup ENGINE_IMAGE=example/engine:1 -- --env-only
+check "an image given in the environment is written" example/engine:1 "$(get_env_value ENGINE_IMAGE "$env_file")"
+setup -- --env-only
+check "and kept while no release names one" example/engine:1 "$(get_env_value ENGINE_IMAGE "$env_file")"
+set_env_value ENGINE_IMAGE example/engine@sha256:abc "$project/.env.example"
+setup -- --env-only
+check "a release's image replaces it" example/engine@sha256:abc "$(get_env_value ENGINE_IMAGE "$env_file")"
+cp "$ROOT/.env.example" "$project/.env.example"
 
 # A second instance.
 rm -f "$env_file"

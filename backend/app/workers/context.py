@@ -134,17 +134,15 @@ class JobContext:
         return self.store.local_path(rec.canonical_key)
 
     def progress(self, fraction: float, *, force: bool = False) -> None:
-        """Record progress at most once a second; raises JobCancelled when cancel was asked."""
+        """Record progress at most once a second. Raises when the job is not running any more
+        (`lock_running`), which ends the handler and with it the engine's work: a threads pool has no
+        time limit of its own, so the row is what stops a handler there."""
         now = time.monotonic()
         if not force and now - self._last_progress < PROGRESS_EVERY_S:
             return
         self._last_progress = now
         with self.session() as db:
-            job = jobs_repo.lock(db, self.job_id)
-            if job is None or job.status in TERMINAL_STATUSES:
-                raise JobLost("the job was deleted or has ended")
-            if job.status == JobStatus.cancelling:
-                raise JobCancelled("cancelled")
+            job = self.lock_running(db)
             job.progress = max(0.0, min(0.99, fraction))
 
     def lock_running(self, db: Session) -> Job:

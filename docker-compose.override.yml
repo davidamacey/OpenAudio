@@ -22,6 +22,10 @@ services:
     <<: *app
     volumes: *source
 
+  celery-engine-worker:
+    <<: *app
+    volumes: *source
+
   celery-beat:
     <<: *app
     volumes:

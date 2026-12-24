@@ -8,6 +8,7 @@ services:
   postgres: *pull
   backend: *pull
   celery-cpu-worker: *pull
+  celery-engine-worker: *pull
   celery-gpu-worker: *pull
   celery-query-worker: *pull
   celery-beat: *pull

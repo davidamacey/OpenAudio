@@ -81,10 +81,22 @@ Migrations have no statement or lock timeout.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `MODEL_STORE_DIR` | `./model_store` | Host folder of the models, mounted read-only at `/models`. |
-| `GPU_DEVICE_ID` | `0` | Host card the GPU worker uses. |
+| `GPU_DEVICE_ID` | empty | Host card the GPU worker and the audio engine use: its number or UUID from `nvidia-smi -L`, or `none`. Setup shows the cards and asks. Nothing starts while it is empty. |
 | `GPU_MEMORY_LIMIT_GB` | empty | Cap on GPU memory per process. Empty means no cap. |
 | `MODEL_IDLE_TIMEOUT` | `300` | Seconds without work after which a model is unloaded. |
-| `HF_TOKEN` | empty | Hugging Face token. Only the model downloader reads it. |
+| `HF_TOKEN` | empty | Hugging Face token. Only the two model downloaders read it. |
+
+## Audio engine
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `ENGINE_IMAGE` | empty | Image of the audio engine. Setup writes the one of the release, or a local build. Nothing starts while it is empty. |
+| `ENGINE_MODELS_DIR` | `./engine_models` | Host folder of the engine's models, mounted read-only into the engine. |
+| `ENGINE_CAPABILITIES` | empty | Capabilities to install beside those the engine starts with, comma-separated. |
+| `ENGINE_MODEL_SETS` | empty | Single model sets to install, comma-separated, for a choice within a capability. |
+| `ENGINE_ACCEPT_LICENCES` | empty | Licences accepted without a prompt, comma-separated, as `./openaudio.sh engine-models --list` prints them. |
+
+See [The audio engine's models](../installation/download-models.md#the-audio-engines-models).
 
 ## Limits
 

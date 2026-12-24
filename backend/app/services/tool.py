@@ -562,12 +562,14 @@ def status_feed(settings: Settings) -> StatusFeed:
                 best_for=spec.best_for,
             )
         )
-    pools = [
-        FeedPool(
-            name=f"gpu{settings.gpu_device_id}",
-            gpu=settings.gpu_device_id,
-            limit_mb=gpu.get("limit_mb"),
-            used_mb=gpu.get("used_mb"),
+    pools = []
+    if (card := settings.gpu_device_id) is not None:
+        pools.append(
+            FeedPool(
+                name=f"gpu{card}",
+                gpu=card,
+                limit_mb=gpu.get("limit_mb"),
+                used_mb=gpu.get("used_mb"),
+            )
         )
-    ]
     return StatusFeed(updated_at=int(time.time()), pools=pools, models=models)

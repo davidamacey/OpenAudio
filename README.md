@@ -29,7 +29,8 @@ Originals are never changed: every cleaned or cut version is a new recording lin
   See [Without a GPU](#without-a-gpu).
 
 The containers run as user 1000. If your user has another id, give user 1000 write access to the model store
-folder (`MODEL_STORE_DIR`), or the models cannot be downloaded.
+folders (`MODEL_STORE_DIR`, `ENGINE_MODELS_DIR`), or the models cannot be downloaded, and make it the owner of
+the file `secrets/ot_engine_client_openaudio`.
 
 ## Install
 
@@ -82,12 +83,19 @@ For them, accept the licence on each page, create a token, put `HF_TOKEN=...` in
 ./openaudio.sh models
 ```
 
-The same command downloads anything that is missing or damaged. Some licences are non-commercial: see the
+The same command downloads anything that is missing or damaged. The audio engine (`ot-engine`) has a store of
+its own, which setup offers to fill and which it needs before the first start:
+
+```bash
+./openaudio.sh engine-models
+```
+
+Some licences are non-commercial: see the
 cards in `models/cards/`.
 
 ## Without a GPU
 
-`./openaudio.sh start` leaves the GPU worker out, and `./openaudio.sh health` says so.
+`./openaudio.sh start` leaves the GPU worker and the audio engine out, and `./openaudio.sh health` says so.
 
 - **Works:** upload and import, noise removal, speech detection, trim, split and redact, spectrogram and voice
   measurements, manual labelling and export, collections, clip finding and duplicates, and "Read" questions.
@@ -122,6 +130,7 @@ Then update.
 ```bash
 curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenAudio/v0.2.0/setup-openaudio.sh | bash -s -- --no-models
 cd ~/openaudio
+./openaudio.sh engine-models
 ./openaudio.sh update
 ./openaudio.sh models
 ```
@@ -132,6 +141,7 @@ A clone: check out the release, and let setup move `IMAGE_TAG` to it.
 git fetch --tags
 git checkout v0.2.0
 ./setup-openaudio.sh --env-only
+./openaudio.sh engine-models
 ./openaudio.sh update
 ./openaudio.sh models
 ```
