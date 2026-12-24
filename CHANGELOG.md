@@ -29,7 +29,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not answer for 15 minutes, and the job shows what it waits for (`waiting`). An install without a GPU has no
   engine, so these steps are skipped at once. Setting `engine_steps_off` (API only) switches steps off.
   The server is not ready without a worker for the queue `engine`.
-  A job whose worker was killed is sent again and finds its work in the engine, instead of failing.
+  A job whose worker was killed is sent again within minutes and finds its work in the engine, instead of failing.
 - `/health/ready` has a third state, `degraded` (HTTP 200): the server works, and some analysis is off or waits. The
   check `engine` names the models that a step in use lacks and what does not run, with the engine's reason. A server
   without a GPU worker is `degraded` too; it was `ok`.

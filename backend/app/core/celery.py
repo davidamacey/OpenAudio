@@ -72,6 +72,13 @@ CANCEL_ENGINE_TASK = "openaudio.cancel_engine_jobs"
 RESULT_TTL_S = 300
 # Longest single job: a 4 h recording through transcription on a small GPU.
 TASK_TIME_LIMIT_S = 6 * 3600
+# How often the workers are asked which jobs of the engine they run, to send those of a killed worker again
+# (`tasks.resend_lost_engine_jobs`). The engine keeps a finished result for 600 s: two looks fit into half of
+# that, since the first may come before the worker is up again.
+LOST_LOOK_EVERY_S = 120.0
+# How long each of the two questions of a look waits for the workers. A busy host answers late, and an answer
+# that is missing only puts the look off.
+WORKER_ANSWER_S = 5.0
 
 
 def task_name(kind: JobKind) -> str:
@@ -88,6 +95,19 @@ def worker_queues(timeout: float) -> dict[str, list[str]]:
     https://docs.celeryq.dev/en/v5.7.0/reference/celery.app.control.html"""
     replies = celery_app.control.inspect(timeout=timeout).active_queues() or {}
     return {name: sorted(q["name"] for q in queues) for name, queues in replies.items()}
+
+
+def tasks_at_work(queue: str, timeout: float) -> set[str] | None:
+    """The ids of the tasks that the workers of `queue` run now. None when none of them answers, or not
+    both questions: then nobody knows. Only for a pool that answers while it works, which `solo` does not.
+    https://docs.celeryq.dev/en/v5.7.0/userguide/workers.html#dump-of-currently-executing-tasks"""
+    names = [name for name, queues in worker_queues(timeout).items() if queue in queues]
+    if not names:
+        return None
+    found = celery_app.control.inspect(destination=names, timeout=timeout).active() or {}
+    if set(names) - found.keys():
+        return None
+    return {task["id"] for tasks in found.values() for task in tasks}
 
 
 # Set when this process is a worker that was told to stop. Celery then waits for the running tasks (warm
@@ -144,6 +164,12 @@ def _make_app() -> Celery:
         },
         beat_schedule={
             "reap-stale-jobs": {"task": "openaudio.reap_stale_jobs", "schedule": 300.0},
+            # A look that waited until the next one is due is not made.
+            "resend-lost-engine-jobs": {
+                "task": "openaudio.resend_lost_engine_jobs",
+                "schedule": LOST_LOOK_EVERY_S,
+                "options": {"expires": LOST_LOOK_EVERY_S},
+            },
         },
     )
     return app

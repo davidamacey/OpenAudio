@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -316,6 +316,21 @@ def stale_ids(
             .limit(limit)
         )
     )
+
+
+def running_tasks(db: Session, kinds: Iterable[JobKind], *, limit: int) -> dict[int, str]:
+    """ix_jobs_status_created_at: the running jobs of these kinds and the task each runs under. No lock:
+    `flow.resend_lost` locks each one after its parents."""
+    rows = db.execute(
+        select(Job.id, Job.celery_id)
+        .where(
+            Job.status == JobStatus.running,
+            Job.kind.in_(sorted(kinds)),
+            Job.celery_id.is_not(None),
+        )
+        .limit(limit)
+    )
+    return {job_id: task_id for job_id, task_id in rows if task_id is not None}
 
 
 def open_ids_for_recordings(db: Session, recording_ids: Sequence[int]) -> list[int]:

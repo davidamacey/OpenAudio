@@ -16,6 +16,7 @@ from celery.signals import worker_ready
 from app.core.celery import (
     CANCEL_ENGINE_TASK,
     EMBED_TEXT_TASK,
+    ENGINE_QUEUE,
     TASK_TIME_LIMIT_S,
     celery_app,
     task_name,
@@ -162,3 +163,25 @@ def reap_stale_jobs() -> int:
             running_for=timedelta(seconds=TASK_TIME_LIMIT_S + 600),
             idle_queues=idle,
         )
+
+
+@celery_app.task(name="openaudio.resend_lost_engine_jobs")
+def resend_lost_engine_jobs() -> int:
+    """Send the engine's jobs again whose worker was killed, while the engine still has their work. The
+    reaper would only see them after the longest a job may run. Other kinds stay with it: their work is
+    lost with the worker, and the GPU worker cannot answer while a model runs."""
+    with session_scope() as db:
+        seen = flow.running_engine_tasks(db)
+    if not seen:
+        return 0
+    at_work = claims.tasks_at_work(ENGINE_QUEUE)
+    if at_work is None:
+        log.info(
+            "no word from the engine's workers; %d running jobs are looked at later", len(seen)
+        )
+        return 0
+    with session_scope() as db:
+        sent = flow.resend_lost(db, seen, at_work)
+    if sent:
+        log.warning("%d jobs of the engine are sent again: no worker runs them", sent)
+    return sent
