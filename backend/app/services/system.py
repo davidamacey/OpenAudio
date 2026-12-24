@@ -22,9 +22,11 @@ from app.core.version import app_version
 from app.db.session import get_engine
 from app.ml import catalog
 from app.repositories import system as repo
+from app.schemas.recordings import EngineStep
 from app.schemas.system import (
     AnalysisSettings,
     Check,
+    CheckState,
     Disk,
     Gpu,
     ModelInfo,
@@ -107,18 +109,35 @@ def _check_workers(settings: Settings) -> Check:
         return Check(status="fail", detail=f"no worker for queue {', '.join(sorted(missing))}")
     if "gpu" not in queues:
         # A machine without a GPU is ready; what needs one stays unavailable.
-        return Check(status="ok", detail="degraded: no worker for queue gpu")
+        return Check(status="degraded", detail="degraded: no worker for queue gpu")
     return Check(status="ok")
 
 
-def _check_engine() -> Check:
-    """This app is ready without the engine, and without some of its models: what needs them waits or
+def _check_engine(settings: Settings) -> Check:
+    """Never a failure: this app serves without the engine and without some of its models. What needs them
     says why it is off."""
+    if not settings.engine_url:
+        return Check(status="ok", detail="not deployed: ENGINE_URL is empty")
+    if not settings.has_engine:
+        return Check(
+            status="degraded",
+            detail="not deployed on this install (no GPU): its analysis steps are skipped",
+        )
     problem = engine_steps.problem()
     if problem is not None:
-        return Check(status="ok", detail=f"degraded: engine not reachable: {problem}")
-    lacking = engine_models.problem()
-    return Check(status="ok", detail=f"degraded: {lacking}" if lacking else None)
+        return Check(status="degraded", detail=f"degraded: engine not reachable: {problem}")
+    lacking = engine_models.problem(_steps_in_use())
+    return (
+        Check(status="degraded", detail=f"degraded: {lacking}") if lacking else Check(status="ok")
+    )
+
+
+def _steps_in_use() -> frozenset[EngineStep]:
+    try:
+        with Session(get_engine()) as db:
+            return analysis_defaults.steps_in_use(db)
+    except (SQLAlchemyError, OSError):
+        return frozenset()  # the database has a check of its own
 
 
 def _check_storage(settings: Settings, store: Storage) -> Check:
@@ -132,16 +151,18 @@ def _check_storage(settings: Settings, store: Storage) -> Check:
 
 
 def readiness(settings: Settings, store: Storage) -> Readiness:
+    """`fail` (503) only when the app cannot do its own work: uploads, playback, labels, exports. `degraded`
+    (200) when it does, and some analysis would be skipped, wait or fail."""
     checks = {
         "database": _check_db(),
         "redis": _check_redis(settings),
         "workers": _check_workers(settings),
         "storage": _check_storage(settings, store),
+        "engine": _check_engine(settings),
     }
-    if settings.engine_url:
-        checks["engine"] = _check_engine()
-    ok = all(c.status == "ok" for c in checks.values())
-    return Readiness(status="ok" if ok else "fail", checks=checks)
+    found = {c.status for c in checks.values()}
+    worst: CheckState = "fail" if "fail" in found else "degraded" if "degraded" in found else "ok"
+    return Readiness(status=worst, checks=checks)
 
 
 ModelState = Literal["absent", "idle", "loading", "loaded"]

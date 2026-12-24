@@ -1,31 +1,64 @@
-"""Which model sets the audio engine lacks, for the operator: every model is a switch, so the app runs
+"""What the audio engine lacks or cannot run now, for the operator: every model is a switch, so the app runs
 without them and says what is off."""
 
 from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Collection, Mapping
 from threading import Lock
 from typing import Final
 
+from app.engine.capability import NOT_INSTALLED, SlotOff
 from app.engine.client import EngineModel, get_client
 from app.engine.errors import EngineError
+from app.engine.reasons import in_words
+from app.schemas.recordings import EngineStep
+from app.services import engine_steps
 
 log = logging.getLogger(__name__)
 # How long one look at the sets is reused.
 TTL_S: Final = 30.0
+# Why a set that is there does not run, as the contract's codes; the others say it was not chosen.
+_NOT_READY: Final = frozenset({"paused", "load_failed", "does_not_fit", "no_room", "live_open"})
+_COMMAND: Final = "./openaudio.sh engine-models"
 _lock = Lock()
-_seen: tuple[float, str | None] | None = None
+_seen: tuple[float, list[EngineModel] | str] | None = None
 
 
-def problem() -> str | None:
-    """The sets the engine cannot serve although they should be there, and the command that installs them;
-    None when all are. Ask it only of an engine that answers."""
-    global _seen
-    with _lock:
-        if _seen is None or time.monotonic() - _seen[0] >= TTL_S:
-            _seen = (time.monotonic(), _look())
-        return _seen[1]
+def problem(steps: Collection[EngineStep]) -> str | None:
+    """The sets the engine cannot serve although its stack or one of `steps` needs them, with the command
+    that installs them, and what is there and does not run. None when all is well. Ask it only of an engine
+    that answers."""
+    sets = _sets()
+    if isinstance(sets, str):
+        return f"its models are not known: {sets}"
+    off = engine_steps.why_off()
+    off = {step: off[step] for step in sorted(steps) if step in off}
+    installing = {s.name: s.installing for s in sets if s.installing}
+    of_steps = {
+        name: words for step, why in off.items() for name, words in _missing(step, why).items()
+    }
+    lacking = {s.name: _words(s) for s in sets if _needed(s) and not s.installed} | of_steps
+    waiting = {name: words for name, words in installing.items() if name in lacking}
+    waiting |= {
+        s.name: in_words(s.off_reason)
+        for s in sets
+        if s.in_stack and s.installed and s.off_reason in _NOT_READY
+    }
+    waiting |= {
+        step: in_words(why.reason)
+        for step, why in off.items()
+        if why.reason != NOT_INSTALLED and not waiting.keys() & set(why.choices)
+    }
+    parts = []
+    if missing := [words for name, words in lacking.items() if name not in installing]:
+        command = f"{_COMMAND} --choose" if of_steps.keys() - installing.keys() else _COMMAND
+        parts.append(f"models not installed: {', '.join(missing)}; run {command}")
+    if waiting:
+        what = ", ".join(f"{name} ({words})" for name, words in waiting.items())
+        parts.append(f"engine not ready: {what}")
+    return "; ".join(parts) or None
 
 
 def forget() -> None:
@@ -33,16 +66,33 @@ def forget() -> None:
     _seen = None
 
 
-def _look() -> str | None:
+def _sets() -> list[EngineModel] | str:
+    """Every set of the engine, or why it does not list them."""
+    global _seen
+    with _lock:
+        if _seen is None or time.monotonic() - _seen[0] >= TTL_S:
+            _seen = (time.monotonic(), _look())
+        return _seen[1]
+
+
+def _look() -> list[EngineModel] | str:
     try:
-        sets = get_client().models()
+        return get_client().models()
     except EngineError as exc:
         log.warning("the engine does not list its models: %s", exc)
-        return f"its models are not known: {exc}"
-    lacking = [_words(s) for s in sets if _needed(s) and not s.installed]
-    if not lacking:
-        return None
-    return f"models not installed: {', '.join(lacking)}; run ./openaudio.sh engine-models"
+        return str(exc)
+
+
+def _missing(step: EngineStep, why: SlotOff) -> Mapping[str, str]:
+    """The sets to install for a step whose model is not there: those a new install takes, else any one of
+    its choices."""
+    if why.reason != NOT_INSTALLED:
+        return {}
+    if why.defaults:
+        return {name: f"{name} (for {step})" for name in why.defaults}
+    if why.choices:
+        return {" or ".join(why.choices): f"{' or '.join(why.choices)} (for {step})"}
+    return {step: f"the model for {step}"}
 
 
 def _needed(model: EngineModel) -> bool:

@@ -20,6 +20,12 @@
     loaded: { chip: 'chip-success', label: 'Loaded' },
   };
 
+  const CHECK = {
+    ok: { chip: 'chip-success', label: 'OK' },
+    degraded: { chip: 'chip-warn', label: 'Limited' },
+    fail: { chip: 'chip-danger', label: 'Failing' },
+  };
+
   let models = $state<ModelInfo[] | null>(null);
   let problem = $state('');
 
@@ -102,9 +108,7 @@
         <ul class="space-y-1">
           {#each checks as [name, check] (name)}
             <li class="flex flex-wrap items-center gap-2">
-              <span class="chip {check.status === 'ok' ? 'chip-success' : 'chip-danger'}">
-                {check.status === 'ok' ? 'OK' : 'Failing'}
-              </span>
+              <span class="chip {CHECK[check.status].chip}">{CHECK[check.status].label}</span>
               <span class="text-body">{name}</span>
               {#if check.detail}<span class="text-meta text-fg-3">{check.detail}</span>{/if}
             </li>
