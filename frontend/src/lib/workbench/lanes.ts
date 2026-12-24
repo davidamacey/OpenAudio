@@ -38,7 +38,10 @@ export function annotationText(a: Annotation, speakers: Speaker[], classes: Labe
   if (a.layer === 'speaker') return speakerName(speaker);
   if (a.layer === 'language' && a.label) return languageName(a.label);
   const named = classes.find((c) => c.id === a.label_class_id)?.name;
-  return [named, a.label].filter(Boolean).join(': ') || LAYER_LABEL[a.layer];
+  const text = [named, a.label].filter(Boolean).join(': ');
+  // The model judged this turn and none of its scores was high enough to name an emotion.
+  if (!text && a.layer === 'emotion' && a.source === 'model') return 'No clear emotion';
+  return text || LAYER_LABEL[a.layer];
 }
 
 export function annotationColor(a: Annotation, speakers: Speaker[], classes: LabelClass[]): string {

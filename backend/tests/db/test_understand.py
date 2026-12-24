@@ -23,6 +23,7 @@ from app.engine.client import EngineClient
 from app.engine.errors import engine_error
 from app.jobs import flow
 from app.repositories import analysis as repo
+from app.repositories import labels as labels_repo
 from app.repositories import run_scores
 from app.schemas.recordings import AnalyzeOptions
 from app.schemas.system import AnalysisSettings
@@ -30,6 +31,7 @@ from app.services import analysis_defaults, event_scores, views, work
 from app.storage.local import LocalStorage
 from app.storage.scores import read_scores
 from app.workers import context, engine_job
+from app.workers.handlers.asking import load_material
 from tests.db import factories
 from tests.db.understand_job import DOG, files, heard, job, labels, run_it, runs, spoken, submitted
 from tests.engine.analysis_samples import always, answer, event_table, report
@@ -67,6 +69,25 @@ def test_one_job_writes_a_run_for_every_slot(db: Session, ai: FakeEngine, sent: 
     turn = db.scalars(select(Annotation).where(Annotation.start_s == 6.0)).all()
     assert mood.label == "happy" and {a.speaker_id for a in turn} == {mood.speaker_id}
     assert "Tagged 1 sound events (mostly Dog)." in (row.summary or "")
+
+
+def test_a_calm_turn_is_stored_without_an_emotion(db: Session, ai: FakeEngine, sent: list) -> None:
+    """The row says that the turn was judged and by which scores. Nobody is asked to review it, and a
+    question about the recording is not told a mood."""
+    rec = spoken(db)
+    calm = heard()
+    calm.turns[0].affect[0].score = 0.3
+    ai.on("Submit", always(answer(calm)))
+    row = run_it(db, job(db, rec, ["emotion"]))
+    assert "Classified emotion in 0 segments; 1 showed no clear emotion." in (row.summary or "")
+    mood = db.scalars(select(Annotation).where(Annotation.layer == Layer.emotion)).one()
+    assert (mood.label, mood.confidence) == (None, None) and mood.speaker_id is not None
+    assert mood.attrs["scores"]["happy"] == pytest.approx(0.3)
+    assert (
+        labels_repo.review_page(db, layer=Layer.emotion, max_confidence=1, after=None, limit=9)
+        == []
+    )
+    assert load_material(db, context.RecordingRef.of(rec)).emotions == []
 
 
 @pytest.mark.parametrize(

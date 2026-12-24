@@ -14,7 +14,10 @@ const BY_STEP = {
   diarization: { label: 'Speakers', hint: 'Who speaks when, and overlaps' },
   transcription: { label: 'Transcript', hint: 'Words with times' },
   events: { label: 'Sound events', hint: 'Music, applause, animals, traffic and more' },
-  emotion: { label: 'Emotion', hint: 'Per speech segment' },
+  emotion: {
+    label: 'Emotion',
+    hint: 'Experimental: a guess per speech turn, often wrong or unclear',
+  },
   features: { label: 'Measurements', hint: 'Loudness, peak, tempo and key' },
   quality: { label: 'Quality score', hint: 'How clear the speech and sound are' },
   embed: { label: 'Search by description', hint: 'Lets Search find this recording' },

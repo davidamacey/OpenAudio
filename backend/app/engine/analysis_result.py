@@ -49,6 +49,9 @@ NOT_KEPT: Final[dict[str, str]] = {
 
 # What the emotion model says besides emotions: a scale each, not a label to choose from.
 _DIMENSIONS: Final = frozenset({"arousal", "valence", "dominance"})
+# The lowest score that names an emotion. The engine scales every score so that 0.5 is the threshold the model
+# decides by. The model has no class for a calm voice, so below this a turn has no emotion to name.
+EMOTION_THRESHOLD: Final = 0.5
 # The label of a loud sound that is none of the named events.
 _LOUD: Final = "loud_sound"
 # How much of a turn the engine's voice report covers at most (`VoiceReport` in the contract).
@@ -173,7 +176,9 @@ def _share(value: float) -> float:
     return min(1.0, max(0.0, value))
 
 
-def _row(layer: Layer, start_s: float, end_s: float, label: str, **more: Any) -> dict[str, Any]:
+def _row(
+    layer: Layer, start_s: float, end_s: float, label: str | None, **more: Any
+) -> dict[str, Any]:
     row: dict[str, Any] = {"layer": layer, "start_s": start_s, "end_s": end_s, "label": label}
     return {**row, "confidence": None, "attrs": {}, **more}
 
@@ -198,29 +203,35 @@ def _emotion(analysis: pb.Analysis, _windows: Sequence[TurnWindow]) -> Found:
     # The engine's own spans: a joined job answers for the turns of its first request, which may have
     # been edited since.
     rows: list[dict[str, Any]] = []
-    unscored = 0
+    unscored = unclear = 0
     for turn in analysis.turns:
         unscored += turn.affect_unscored != pb.AFFECT_UNSCORED_UNSPECIFIED
         scores = {s.label: s.score for s in turn.affect}
         emotions = {label: score for label, score in scores.items() if label not in _DIMENSIONS}
         if not emotions:
             continue
-        label = max(emotions, key=lambda k: emotions[k])
+        label = min(emotions, key=lambda k: (-emotions[k], k))  # of two equal ones, by name
+        clear = emotions[label] >= EMOTION_THRESHOLD
+        unclear += not clear
         rows.append(
             _row(
                 Layer.emotion,
                 turn.start_s,
                 turn.end_s,
-                label,
-                confidence=_share(emotions[label]),
+                label if clear else None,
+                confidence=_share(emotions[label]) if clear else None,
                 attrs={"scores": scores},
             )
         )
-    said = f"Classified emotion in {len(rows)} segments"
+    said = [f"Classified emotion in {len(rows) - unclear} segments"]
+    if unclear:
+        said.append(f"{unclear} showed no clear emotion")
+    if unscored:
+        said.append(f"{unscored} had too little clear speech to judge")
     return Found(
-        said=said + (f"; {unscored} had too little clear speech to judge." if unscored else "."),
+        said="; ".join(said) + ".",
         rows=rows,
-        params={"unscored": unscored},
+        params={"unscored": unscored, "unclear": unclear},
     )
 
 

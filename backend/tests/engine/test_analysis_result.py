@@ -183,6 +183,49 @@ def test_a_turn_without_scores_gets_no_row_and_is_counted() -> None:
     assert found.rows == [] and found.params["unscored"] == 1 and "1 had too little" in found.said
 
 
+def test_a_calm_turn_gets_no_emotion_and_keeps_its_scores() -> None:
+    """The model has no class for a calm voice, so the highest of three low scores names nothing."""
+    calm = pb.TurnVoice(
+        id="t1", start_s=6, end_s=12, affect=scores(angry=0.12, happy=0.31, sad=0.14)
+    )
+    [row] = read("affect", pb.Analysis(turns=[calm])).rows
+    assert row["label"] is None and row["confidence"] is None and row["layer"] == Layer.emotion
+    assert row["attrs"] == {"scores": pytest.approx({"angry": 0.12, "happy": 0.31, "sad": 0.14})}
+
+
+@pytest.mark.parametrize(
+    ("given", "label"),
+    [
+        ({"angry": 0.1, "sad": 0.5}, "sad"),  # the threshold itself is an emotion
+        ({"angry": 0.1, "sad": 0.499}, None),
+        ({"arousal": 0.9, "sad": 0.4}, None),  # a scale names nothing, however high
+        ({"sad": 0.75, "angry": 0.75}, "angry"),
+        ({"angry": 0.75, "sad": 0.75}, "angry"),
+    ],
+)
+def test_an_emotion_needs_the_models_own_threshold(
+    given: dict[str, float], label: str | None
+) -> None:
+    turn = pb.TurnVoice(id="t1", start_s=6, end_s=12, affect=scores(**given))
+    [row] = read("affect", pb.Analysis(turns=[turn])).rows
+    assert row["label"] == label
+
+
+def test_the_summary_counts_every_turn_once() -> None:
+    turns = [
+        pb.TurnVoice(id="a", start_s=0, end_s=2, affect=scores(sad=0.8)),
+        pb.TurnVoice(id="b", start_s=2, end_s=4, affect=scores(sad=0.2)),
+        pb.TurnVoice(id="c", start_s=4, end_s=6, affect=scores(happy=0.3)),
+        pb.TurnVoice(id="d", start_s=6, end_s=7, affect_unscored=pb.AFFECT_UNSCORED_TOO_SHORT),
+    ]
+    found = read("affect", pb.Analysis(turns=turns))
+    assert found.said == (
+        "Classified emotion in 1 segments; 2 showed no clear emotion; "
+        "1 had too little clear speech to judge."
+    )
+    assert found.params["unclear"] == 2 and found.params["unscored"] == 1
+
+
 def test_an_answer_for_other_turns_keeps_its_own_times() -> None:
     """A joined job was asked with the turns of its first request: `t1` is another one now, and `t7` is
     none of them. The scores belong to the seconds the engine names."""

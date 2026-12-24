@@ -87,3 +87,11 @@ def test_parse_refuses_reversed_times() -> None:
 
 def test_every_format_has_an_extension_and_media_type() -> None:
     assert set(FORMAT_EXTENSIONS) == {"rttm", "audacity", "csv", "json", "srt", "vtt", "textgrid"}
+
+
+@pytest.mark.parametrize("fmt", ["srt", "vtt"])
+def test_a_mark_without_words_is_no_subtitle(fmt: str) -> None:
+    """A turn without a clear emotion has no label; a cue of its speaker's name alone says nothing."""
+    calm = LabelItem(2.0, 3.0, "", layer=Layer.emotion, speaker="Ana")
+    text = render(fmt, [ITEMS[0], calm], name="r", duration_s=10)
+    assert text.count("-->") == 1 and "Ana" not in text
