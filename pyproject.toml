@@ -32,6 +32,7 @@ exclude = [
     "__pycache__",
     "node_modules",
     "alembic/versions",
+    "backend/app/engine/_gen",  # generated (scripts/gen-engine-proto.sh)
     "scripts/guards",  # copied from claude-setup; edited there
 ]
 

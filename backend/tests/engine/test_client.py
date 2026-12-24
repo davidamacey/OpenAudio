@@ -1,0 +1,208 @@
+"""The client against an engine in this process: version, features, secret, results and models."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+import grpc
+import pytest
+
+from app.core.config import get_settings
+from app.engine import client as client_module
+from app.engine._gen import engine_pb2 as pb
+from app.engine.client import CAPACITY_TTL_S, EngineClient, get_client, get_sound_client
+from app.engine.errors import EngineBroken, EngineRefused
+from tests.engine.fake_engine import SECRET, FakeEngine, refuse, serving
+
+
+def run(client: EngineClient, **kwargs: object) -> pb.JobResult:
+    request = pb.SubmitRequest(job_id="job", analysis=pb.AnalysisOptions(events="auto"))
+    return client.run_job(request, on_tick=lambda: None, timeout_s=20, **kwargs)
+
+
+def test_secret_is_sent_and_not_logged(
+    engine: FakeEngine, client: EngineClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    engine.on("Loudness", lambda _r, context: refuse(context, grpc.StatusCode.INTERNAL))
+    with pytest.raises(EngineBroken) as caught:
+        client.loudness(pb.LoudnessRequest(), timeout_s=20)
+    assert {m["authorization"] for m in engine.metadata} == {f"Bearer {SECRET}"}
+    assert "MediaService.Loudness" in caplog.text
+    assert SECRET not in caplog.text + repr(caught.value) + repr(caught.value.__cause__)
+
+
+@pytest.mark.parametrize("content", ["", "\n", f"{SECRET}\nsecond line", f"{SECRET}\u00e9"])
+def test_an_unusable_secret_is_refused_without_quoting_it(
+    engine: FakeEngine, client: EngineClient, secret_file: Path, content: str
+) -> None:
+    secret_file.write_text(content)
+    with pytest.raises(EngineRefused, match="secret file") as caught:
+        client.capacity()
+    assert SECRET not in str(caught.value)
+    assert engine.metadata == []
+
+
+def test_a_new_secret_file_is_used_by_the_next_call(
+    client: EngineClient, secret_file: Path
+) -> None:
+    secret_file.write_text("the-old-secret")
+    with pytest.raises(EngineRefused) as caught:
+        client.capacity()
+    assert caught.value.status == "UNAUTHENTICATED"
+    secret_file.write_text(SECRET)
+    assert client.offers("media.separate")
+
+
+def test_offers_asks_again_only_after_its_time(engine: FakeEngine, secret_file: Path) -> None:
+    now = [100.0]
+    with serving(engine) as target:
+        client = EngineClient(target, secret_file, clock=lambda: now[0])
+        assert client.offers("media.separate")
+        assert not client.offers("media.redact")
+        engine.features.remove("media.separate")
+        now[0] += CAPACITY_TTL_S - 0.5
+        assert client.offers("media.separate")
+        assert engine.capacity_calls == 1
+        now[0] += 1
+        assert not client.offers("media.separate")
+        client.close()
+
+
+def test_an_engine_that_is_not_there_is_not_a_no(secret_file: Path, engine: FakeEngine) -> None:
+    with serving(engine) as target:
+        pass
+    client = EngineClient(target, secret_file)
+    with pytest.raises(EngineBroken) as caught:
+        client.offers("media.separate")
+    assert caught.value.status == "UNAVAILABLE"
+    client.close()
+
+
+def test_another_contract_major_is_refused(engine: FakeEngine, client: EngineClient) -> None:
+    engine.major = 2
+    with pytest.raises(EngineRefused, match=r"contract 2\.11"):
+        client.offers("media.separate")
+
+
+def test_a_missing_feature_is_refused_before_anything_is_sent(
+    engine: FakeEngine, client: EngineClient
+) -> None:
+    engine.features.remove("jobs.analysis.events")
+    with pytest.raises(EngineRefused, match=r"jobs\.analysis\.events.*JobsService\.Submit"):
+        run(client)
+    assert not any(isinstance(r, pb.SubmitRequest) for r in engine.requests)
+
+
+def test_a_job_gives_its_events_then_its_result(engine: FakeEngine, client: EngineClient) -> None:
+    whole = pb.JobResult(analysis=pb.Analysis(events=[pb.SoundEvent(label="dog")] * 50))
+    data = whole.SerializeToString()
+    engine.on(
+        "Submit",
+        lambda _request, _context: iter(
+            [
+                pb.JobEvent(accepted=pb.Accepted()),
+                pb.JobEvent(progress=pb.Progress(fraction=0.5)),
+                pb.JobEvent(result_chunk=pb.ResultChunk(seq=0, data=data[:20])),
+                pb.JobEvent(result_chunk=pb.ResultChunk(seq=1, data=data[20:], last=True)),
+            ]
+        ),
+    )
+    kinds: list[str | None] = []
+    assert run(client, on_event=lambda e: kinds.append(e.WhichOneof("kind"))) == whole
+    assert kinds == ["accepted", "progress"]
+    assert engine.requests[-1].required_features == ["jobs.analysis.events"]
+    assert engine.cancelled_jobs == []
+
+
+def test_a_missing_part_is_never_a_result(engine: FakeEngine, client: EngineClient) -> None:
+    engine.on(
+        "Submit",
+        lambda _request, _context: iter(
+            [pb.JobEvent(result_chunk=pb.ResultChunk(seq=1, data=b"", last=True))]
+        ),
+    )
+    with pytest.raises(EngineBroken, match="incomplete"):
+        run(client)
+
+
+def test_a_stream_without_an_end_is_broken_and_the_job_is_kept(
+    engine: FakeEngine, client: EngineClient
+) -> None:
+    engine.on("Submit", lambda _r, _c: iter([pb.JobEvent(accepted=pb.Accepted())]))
+    with pytest.raises(EngineBroken):
+        run(client)
+    assert engine.cancelled_jobs == []  # the same id finds it again
+
+
+def test_a_job_the_engine_cancelled_is_not_retried(
+    engine: FakeEngine, client: EngineClient
+) -> None:
+    engine.on("Submit", lambda _r, _c: iter([pb.JobEvent(cancelled=pb.Cancelled())]))
+    with pytest.raises(EngineRefused) as caught:
+        run(client)
+    assert caught.value.status == "CANCELLED"
+
+
+def test_every_call_has_a_deadline(engine: FakeEngine, client: EngineClient) -> None:
+    left: dict[str, float | None] = {}
+
+    def answer(name: str, reply: object):
+        def script(_request, context):
+            left[name] = context.time_remaining()
+            return reply
+
+        return script
+
+    engine.on("Loudness", answer("loudness", pb.LoudnessResponse()))
+    engine.on("EmbedAudioQuery", answer("query", pb.EmbedAudioQueryResponse()))
+    engine.on("Denoise", answer("denoise", iter([pb.DenoiseResponse(last=True)])))
+    engine.on("ListModelSets", answer("models", pb.ListModelSetsResponse()))
+    client.loudness(pb.LoudnessRequest(), timeout_s=100)
+    client.embed_audio_query(pb.EmbedAudioQueryRequest(texts=["rain"]), timeout_s=100)
+    client.models()
+    with client.denoise(pb.DenoiseRequest(), on_tick=lambda: None, timeout_s=100) as messages:
+        assert [m.last for m in messages] == [True]
+    assert set(left) == {"loudness", "query", "denoise", "models"}
+    # Without a deadline gRPC reports None or a time years away.
+    assert all(value is not None and value < 1000 for value in left.values()), left
+
+
+def test_models_show_licence_state_and_reason(engine: FakeEngine, client: EngineClient) -> None:
+    engine.model_sets = [
+        pb.ModelSetStatus(
+            name="sam-audio-small",
+            state=pb.MODEL_SET_STATE_NOT_INSTALLED,
+            reason="run models pull",
+            slot="",
+            licence_use="custom-terms",
+            licence_required=True,
+            bytes_total=7,
+            off_reason="licence",
+        ),
+        pb.ModelSetStatus(
+            name="ced-base", state=pb.MODEL_SET_STATE_INSTALLED, slot="events", served=True
+        ),
+    ]
+    sam, ced = client.models()
+    assert (sam.installed, sam.licence_use, sam.licence_accepted) == (False, "custom-terms", False)
+    assert (sam.off_reason, sam.off_message, sam.download_bytes) == (
+        "licence",
+        "run models pull",
+        7,
+    )
+    assert (ced.slot, ced.served, ced.installed, ced.off_reason) == ("events", True, True, "")
+
+
+def test_one_client_per_engine_and_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = get_settings()
+    with pytest.raises(EngineRefused, match="ENGINE_URL"):
+        get_client()
+    monkeypatch.setattr(settings, "engine_url", "http://ot-engine:8711")
+    assert get_client() is get_client() is get_sound_client()
+    monkeypatch.setattr(settings, "engine_sound_url", "http://ot-engine-sound")
+    assert get_sound_client() is not get_client()
+    parent = get_client()
+    monkeypatch.setattr(client_module.os, "getpid", lambda: -1)
+    assert get_client() is not parent

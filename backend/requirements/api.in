@@ -23,3 +23,9 @@ dpdfnet==0.6.0
 mutagen==1.48.1
 praat-parselmouth==0.4.7
 openai==3.74.1
+# The engine client (app/engine). OpenTranscribe pins the same versions, so both apps talk to the engine
+# through one tested runtime. protobuf must not be older than the generator (grpcio-tools in dev.in):
+# https://protobuf.dev/support/cross-version-runtime-guarantee/
+grpcio==1.86.0
+grpcio-status==1.86.0
+protobuf==7.36.2

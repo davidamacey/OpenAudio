@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- A client for the OpenTranscribe audio engine (`app/engine`): jobs with progress and cancel, separation,
+  noise removal, loudness, search text, and the engine's features and models. Nothing uses it yet.
+
 ### Removed
 
 - Fake-voice detection in the web interface and the documentation: the analysis step, the warning on speakers

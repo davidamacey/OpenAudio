@@ -5,3 +5,8 @@ pytest-timeout
 ruff==0.17.8
 mypy==2.5.0
 pre-commit==4.7.0
+# Generates app/engine/_gen (scripts/gen-engine-proto.sh refuses another version: its output would differ).
+grpcio-tools==1.85.3
+types-grpcio
+types-grpcio-status
+types-protobuf

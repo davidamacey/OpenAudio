@@ -5,7 +5,7 @@
 description = "Pure backend tests: no database, Redis, Docker or GPU (lane checks and CI)"
 runs = ".venv/bin/pytest -m 'not (db or gpu or e2e)' backend/tests tests/scripts integrations/openwebui/tests"
 needs = []
-paths = ["backend/tests/*.py"]
+paths = ["backend/tests/*.py", "backend/tests/engine/**"]
 markers = []
 
 [tier.db]
