@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - A client for the OpenTranscribe audio engine (`app/engine`): jobs with progress and cancel, separation,
   noise removal, loudness, search text, and the engine's features and models. Nothing uses it yet.
+- Database tables for runs made by that engine: which analysis it was, how it ended and why something is
+  missing, the engine's version, what the model's licence allows, and the scores of every window (a file in
+  the recording's folder, deleted with it). Label layer `sound_span` and model tasks `sound_spans` and `noise`
+  are new in the API; nothing writes them yet.
 
 ### Removed
 
@@ -30,6 +34,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Finding a recording's current results reads only the current ones, not every earlier run of the recording.
 - A search that timed out no longer leaves its query to the query worker, which takes one at a time:
   the worker skips a query not started within `SEARCH_TIMEOUT_S`, so under load the searches behind it
   no longer all pass the timeout (`503`).

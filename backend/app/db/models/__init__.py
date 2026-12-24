@@ -1,6 +1,6 @@
 """Every ORM model, imported once so `Base.metadata` is complete for Alembic and the app."""
 
-from app.db.models.analysis import AnalysisRun, AudioFeatures, ModelVersion
+from app.db.models.analysis import AnalysisRun, AudioFeatures, ModelVersion, RunScores
 from app.db.models.jobs import Job, JobOutput, Setting
 from app.db.models.labels import Annotation, LabelClass, TranscriptWord
 from app.db.models.media import Collection, CollectionRecording, Recording
@@ -31,6 +31,7 @@ __all__ = [
     "Recording",
     "RecordingMatch",
     "RecordingQuestion",
+    "RunScores",
     "Setting",
     "Speaker",
     "TranscriptWord",

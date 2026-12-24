@@ -7,6 +7,7 @@ previous current run's model-made annotations are deleted, while rows a person m
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -23,23 +24,48 @@ from app.db.models import (
     ModelVersion,
     Recording,
     RecordingMatch,
+    RunScores,
     Speaker,
     TranscriptWord,
 )
 
 
-def model_version_id(db: Session, key: str, revision: str, task: ModelTask, licence: str) -> int:
+@dataclass(frozen=True)
+class SlotOutcome:
+    """How the engine ended one analysis slot, in its own words (`AnalysisSlotReport`)."""
+
+    slot: str
+    state: str  # `done`, `partial`, `skipped` or `failed`
+    reason: str | None  # the engine's code, exactly when the state is not `done`
+    engine_version: str
+
+
+def model_version_id(
+    db: Session,
+    key: str,
+    revision: str,
+    task: ModelTask,
+    licence: str,
+    licence_use: str | None = None,
+) -> int:
     """uq_model_versions_model_key (model_key, revision)."""
     db.execute(
         insert(ModelVersion)
-        .values(model_key=key, revision=revision, task=task, licence=licence)
+        .values(
+            model_key=key, revision=revision, task=task, licence=licence, licence_use=licence_use
+        )
         .on_conflict_do_nothing(index_elements=["model_key", "revision"])
     )
-    found = db.scalars(
-        select(ModelVersion.id).where(
+    found, known_use = db.execute(
+        select(ModelVersion.id, ModelVersion.licence_use).where(
             ModelVersion.model_key == key, ModelVersion.revision == revision
         )
     ).one()
+    if known_use is None and licence_use is not None:
+        # First stored by a Python step, which does not know it.
+        db.execute(
+            update(ModelVersion).where(ModelVersion.id == found).values(licence_use=licence_use)
+        )
     return int(found)
 
 
@@ -49,9 +75,11 @@ def start_run(
     recording_id: int,
     job_id: int | None,
     kind: ModelTask,
-    model_version_id: int,
+    model_version_id: int | None,
     params: dict[str, Any],
+    outcome: SlotOutcome | None = None,
 ) -> AnalysisRun:
+    """`outcome` for a run the engine made; only a slot it did not run may have no model."""
     run = AnalysisRun(
         recording_id=recording_id,
         job_id=job_id,
@@ -61,6 +89,11 @@ def start_run(
         status=RunStatus.running,
         is_current=False,
     )
+    if outcome is not None:
+        run.slot = outcome.slot
+        run.slot_state = outcome.state
+        run.slot_reason = outcome.reason
+        run.engine_version = outcome.engine_version
     db.add(run)
     db.flush()
     return run
@@ -72,13 +105,15 @@ def current_run(db: Session, recording_id: int, kind: ModelTask) -> AnalysisRun 
         select(AnalysisRun).where(
             AnalysisRun.recording_id == recording_id,
             AnalysisRun.kind == kind,
-            AnalysisRun.is_current.is_(True),
+            AnalysisRun.is_current,
         )
     ).one_or_none()
 
 
-def make_current(db: Session, run_id: int) -> None:
-    """Retire the previous current run of the same (recording, kind) and promote this one."""
+def make_current(db: Session, run_id: int) -> list[str]:
+    """Retire the previous current run of the same (recording, kind) and promote this one. Answers the
+    storage keys of the retired run's files: the caller removes them after its commit
+    (`storage.base.remove_files`), so a rollback never leaves a row without its file."""
     run = db.scalars(select(AnalysisRun).where(AnalysisRun.id == run_id).with_for_update()).one()
     # Two runs of one recording finishing together take turns: without this both see no current run and
     # the second breaks uq_analysis_runs_current.
@@ -90,10 +125,11 @@ def make_current(db: Session, run_id: int) -> None:
         .where(
             AnalysisRun.recording_id == run.recording_id,
             AnalysisRun.kind == run.kind,
-            AnalysisRun.is_current.is_(True),
+            AnalysisRun.is_current,
         )
         .with_for_update()
     ).one_or_none()
+    files: list[str] = []
     if previous is not None and previous.id != run.id:
         previous.is_current = False
         db.flush()
@@ -106,6 +142,12 @@ def make_current(db: Session, run_id: int) -> None:
         # ix_audio_windows_run_id, ix_recording_matches_run_id
         db.execute(delete(AudioWindow).where(AudioWindow.run_id == previous.id))
         db.execute(delete(RecordingMatch).where(RecordingMatch.run_id == previous.id))
+        # pk_run_scores
+        files += db.scalars(
+            delete(RunScores)
+            .where(RunScores.run_id == previous.id)
+            .returning(RunScores.storage_key)
+        )
     if run.kind == ModelTask.diarization:
         # Speakers of any earlier pass that no kept annotation or word still points at.
         db.execute(
@@ -120,6 +162,7 @@ def make_current(db: Session, run_id: int) -> None:
     run.status = RunStatus.succeeded
     run.finished_at = datetime.now(UTC)
     db.flush()
+    return files
 
 
 def fail_run(db: Session, run_id: int) -> None:

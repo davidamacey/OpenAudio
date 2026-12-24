@@ -1,4 +1,4 @@
-"""Model versions, analysis runs and per-recording audio features (plan 3.2)."""
+"""Model versions, analysis runs, their window scores and per-recording audio features (plan 3.2)."""
 
 from __future__ import annotations
 
@@ -8,10 +8,13 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     Double,
     ForeignKey,
     Index,
+    Integer,
+    String,
     Text,
     UniqueConstraint,
     text,
@@ -22,6 +25,25 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, IdMixin, TimestampMixin
 from app.db.enums import ModelTask, RunStatus, pg_enum
 
+# The engine's words (engine-contract/engine.proto, AnalysisSlotReport); a test compares them.
+SLOTS = (
+    "events",
+    "affect",
+    "quality",
+    "language",
+    "audio_embed",
+    "sound_spans",
+    "delivery",
+    "noise",
+)
+SLOT_STATES = ("done", "partial", "skipped", "failed")
+# Codes a newer engine may add to: stored as it sends them, only their form is checked.
+_CODE = "'^[a-z][a-z0-9_-]{0,63}$'"
+
+
+def _one_of(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(v) for v in values)})"
+
 
 class ModelVersion(IdMixin, TimestampMixin, Base):
     __tablename__ = "model_versions"
@@ -30,8 +52,13 @@ class ModelVersion(IdMixin, TimestampMixin, Base):
     revision: Mapped[str] = mapped_column(Text)
     task: Mapped[ModelTask] = mapped_column(pg_enum(ModelTask, "model_task"))
     licence: Mapped[str | None] = mapped_column(Text)
+    # What the licence allows, as the engine says it (`any`, `non-commercial`, ...).
+    licence_use: Mapped[str | None] = mapped_column(Text)
 
-    __table_args__ = (UniqueConstraint("model_key", "revision"),)
+    __table_args__ = (
+        UniqueConstraint("model_key", "revision"),
+        CheckConstraint(f"licence_use ~ {_CODE}", name="licence_use_code"),
+    )
 
 
 class AnalysisRun(IdMixin, TimestampMixin, Base):
@@ -44,7 +71,8 @@ class AnalysisRun(IdMixin, TimestampMixin, Base):
         BigInteger, ForeignKey("jobs.id", ondelete="SET NULL")
     )
     kind: Mapped[ModelTask] = mapped_column(pg_enum(ModelTask, "model_task"))
-    model_version_id: Mapped[int] = mapped_column(
+    # Null only for a slot the engine did not run: no model answered.
+    model_version_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("model_versions.id", ondelete="RESTRICT")
     )
     params: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
@@ -56,8 +84,31 @@ class AnalysisRun(IdMixin, TimestampMixin, Base):
         DateTime(timezone=True), server_default=text("now()")
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What the engine reported; null for a run made by a Python step.
+    slot: Mapped[str | None] = mapped_column(Text)
+    slot_state: Mapped[str | None] = mapped_column(Text)
+    slot_reason: Mapped[str | None] = mapped_column(Text)
+    engine_version: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
+        CheckConstraint(_one_of("slot", SLOTS), name="slot_known"),
+        CheckConstraint(_one_of("slot_state", SLOT_STATES), name="slot_state_known"),
+        CheckConstraint("(slot IS NULL) = (slot_state IS NULL)", name="slot_has_state"),
+        # A reason exactly when something is missing. COALESCE: a null check passes.
+        CheckConstraint(
+            "(slot_reason IS NOT NULL) = COALESCE(slot_state <> 'done', false)",
+            name="slot_reason_when_not_done",
+        ),
+        CheckConstraint(f"slot_reason ~ {_CODE}", name="slot_reason_code"),
+        CheckConstraint(
+            "model_version_id IS NOT NULL OR COALESCE(slot_state IN ('skipped', 'failed'), false)",
+            name="model_unless_not_run",
+        ),
+        # A slot without a result never replaces one that has it.
+        CheckConstraint(
+            "NOT is_current OR COALESCE(slot_state NOT IN ('skipped', 'failed'), true)",
+            name="current_has_result",
+        ),
         # Re-run rule: at most one current run per (recording, kind); also the current-run lookup.
         Index(
             "uq_analysis_runs_current",
@@ -70,6 +121,37 @@ class AnalysisRun(IdMixin, TimestampMixin, Base):
         Index("ix_analysis_runs_recording_id", "recording_id"),
         Index("ix_analysis_runs_job_id", "job_id"),
         Index("ix_analysis_runs_model_version_id", "model_version_id"),
+    )
+
+
+class RunScores(Base):
+    """Where the scores of every window of a run are: a file (`app.storage.scores`), because megabytes
+    in a column would make every backup and every row version heavy."""
+
+    __tablename__ = "run_scores"
+
+    run_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("analysis_runs.id", ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    labels: Mapped[list[str]] = mapped_column(JSONB)  # the file's columns, in order
+    window_s: Mapped[float] = mapped_column(Double)
+    rows: Mapped[int] = mapped_column(Integer)
+    encoding: Mapped[str] = mapped_column(Text)
+    storage_key: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+
+    __table_args__ = (
+        CheckConstraint("encoding IN ('f16le', 'f32le')", name="encoding"),
+        # Scores row by row, then one 8-byte start per row.
+        CheckConstraint(
+            "rows >= 0 AND size_bytes = rows::bigint * "
+            "(jsonb_array_length(labels) * CASE encoding WHEN 'f16le' THEN 2 ELSE 4 END + 8)",
+            name="size",
+        ),
     )
 
 

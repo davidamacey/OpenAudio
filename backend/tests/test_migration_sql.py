@@ -2,7 +2,8 @@
 the live `jobs` table is built and dropped CONCURRENTLY, outside the migration's transaction, new
 before old, so no write to `jobs` waits while it is built (PostgreSQL "CREATE INDEX": CONCURRENTLY
 takes no lock that blocks inserts, updates or deletes, and cannot run in a transaction block); and
-the enum types made again without fake-voice detection hold exactly the application's values."""
+the enum types made again without fake-voice detection, with the values added since, hold exactly the
+application's values."""
 
 from __future__ import annotations
 
@@ -65,13 +66,37 @@ def _types_made(statements: list[str]) -> dict[str, list[str]]:
     return {m[1]: re.findall(r"'(\w+)'", m[2]) for m in made if m}
 
 
+ENGINE_RUNS = "0004_remove_synthetic:0005_engine_runs"
+# In the database since 0005, in the application with the handler of each (apps-45, apps-49).
+WITHOUT_HANDLER = ["understand", "find_sound"]
+
+
+def _values_added(statements: list[str]) -> dict[str, list[str]]:
+    added: dict[str, list[str]] = {}
+    for s in statements:
+        if m := re.fullmatch(r"ALTER TYPE (\w+) ADD VALUE IF NOT EXISTS '(\w+)'", s):
+            added.setdefault(m[1], []).append(m[2])
+    return added
+
+
 def test_the_types_made_again_hold_the_values_of_the_application() -> None:
     made = _types_made(_statements("upgrade", REMOVAL))
-    assert made == {
+    added = _values_added(_statements("upgrade", ENGINE_RUNS))
+    assert {name: values + added[name] for name, values in made.items()} == {
         "model_task": [m.value for m in ModelTask],
         "annotation_layer": [m.value for m in Layer],
-        "job_kind": [m.value for m in JobKind],
+        "job_kind": [m.value for m in JobKind] + WITHOUT_HANDLER,
     }
+
+
+def test_the_engine_values_are_added_before_the_transaction() -> None:
+    statements = _statements("upgrade", ENGINE_RUNS)
+    added = [i for i, s in enumerate(statements) if " ADD VALUE " in s]
+    opened = [i for i, s in enumerate(statements) if s == "BEGIN"]
+    closed = [i for i, s in enumerate(statements) if s == "COMMIT"]
+    assert added
+    # Alembic opens a transaction, closes it for the block, and opens the one of the tables after it.
+    assert opened[0] < closed[0] < min(added) <= max(added) < opened[1] < closed[1]
 
 
 def test_the_removal_is_one_transaction_that_locks_before_it_changes_rows() -> None:
@@ -86,11 +111,14 @@ def test_the_removal_is_one_transaction_that_locks_before_it_changes_rows() -> N
 def test_the_downgrade_puts_back_the_old_values_and_an_empty_column() -> None:
     statements = _statements("downgrade", RESTORE)
     made = _types_made(statements)
+    added = _values_added(_statements("upgrade", ENGINE_RUNS))
     for name, value, enum in (
         ("model_task", "antispoof", ModelTask),
         ("annotation_layer", "synthetic", Layer),
         ("job_kind", "synthetic", JobKind),
     ):
         assert value in made[name]
-        assert [v for v in made[name] if v != value] == [m.value for m in enum]
+        assert [v for v in made[name] if v != value] == [
+            m.value for m in enum if m.value not in added[name]
+        ]
     assert "ALTER TABLE speakers ADD COLUMN synthetic_score REAL" in statements

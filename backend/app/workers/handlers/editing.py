@@ -25,6 +25,7 @@ from app.schemas.recordings import (
 )
 from app.sound import audio as media_audio
 from app.sound import ffmpeg
+from app.storage.base import remove_files
 from app.workers.context import JobContext, JobFailed, RecordingRef
 from app.workers.handlers.analysis import model_run
 
@@ -82,9 +83,10 @@ def run_clean(ctx: JobContext) -> None:
             collection_ids=_collections(ctx, rec),
         )
         with ctx.session() as db:
-            analysis_repo.make_current(db, run_id)
+            retired = analysis_repo.make_current(db, run_id)
             if params.score_quality:
                 _queue_quality(db, child.id, rec.id)
+        remove_files(ctx.store, retired)
     ctx.summary = f"Cleaned {rec.name!r} with DPDFNet at strength {params.strength:.2f}{note}."
     ctx.result = {"recording_id": str(child.public_id)}
 
@@ -141,7 +143,8 @@ def run_separate(ctx: JobContext) -> None:
             )
             result["residual_id"] = str(residual.public_id)
         with ctx.session() as db:
-            analysis_repo.make_current(db, run_id)
+            retired = analysis_repo.make_current(db, run_id)
+        remove_files(ctx.store, retired)
     ctx.summary = f"Separated {params.prompt!r} from {rec.name!r} with SAM Audio {params.size}."
     ctx.result = result
 

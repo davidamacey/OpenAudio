@@ -2338,7 +2338,8 @@
           "transcript",
           "label",
           "language",
-          "caption"
+          "caption",
+          "sound_span"
         ],
         "title": "Layer",
         "type": "string"
@@ -2548,7 +2549,9 @@
           "audio_embedding",
           "captioning",
           "fingerprint",
-          "voice"
+          "voice",
+          "sound_spans",
+          "noise"
         ],
         "title": "ModelTask",
         "type": "string"

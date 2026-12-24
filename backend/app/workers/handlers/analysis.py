@@ -31,6 +31,7 @@ from app.repositories import analysis as repo
 from app.schemas.recordings import AnalyzeOptions
 from app.sound import audio as media_audio
 from app.sound import ffmpeg
+from app.storage.base import remove_files
 from app.workers.context import JobContext, JobFailed
 
 EVENT_WINDOW_S = 3.0
@@ -69,10 +70,12 @@ def model_run(
 
 
 def finish_run(ctx: JobContext, run_id: int, write: Callable[[Session], object]) -> None:
-    """Write the results and promote the run in one transaction."""
+    """Write the results and promote the run in one transaction, then remove the files of the run it
+    replaced (a crash in between leaves a file, never a row without one)."""
     with ctx.session() as db:
         write(db)
-        repo.make_current(db, run_id)
+        retired = repo.make_current(db, run_id)
+    remove_files(ctx.store, retired)
 
 
 def _audio(ctx: JobContext, sr: int) -> np.ndarray:
