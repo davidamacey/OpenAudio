@@ -202,6 +202,16 @@ repos:
         pass_filenames: false
         files: ^(backend/openapi\.json|models/manifest\.yaml|scripts/(docs_reference|model_store)\.py|docs-site/docs/(api-reference/routes|models/overview)\.md)$
 
+  # The engine's contract is a copy of the engine's own file, and the client code is generated from it.
+  - repo: local
+    hooks:
+      - id: engine-contract-current
+        name: engine contract is the recorded copy and its generated code matches
+        entry: scripts/gen-engine-proto.sh --check
+        language: system
+        pass_filenames: false
+        files: ^(engine-contract/|backend/app/engine/_gen/|scripts/gen-engine-proto\.sh$|backend/requirements/dev\.in$)
+
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.12.0.1
     hooks:

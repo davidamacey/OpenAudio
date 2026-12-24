@@ -9,10 +9,13 @@ packages = ["app"]
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
+# grpcio-tools writes no types for the service stubs; engine/client.py types what they return.
+untyped_calls_exclude = ["app.engine._gen"]
 
 [[tool.mypy.overrides]]
 # Untyped third-party packages. GPU libraries are imported lazily inside app/ml/runners.
 module = [
+    "google.rpc",
     "celery.*",
     "kombu.*",
     "pgvector.*",
@@ -48,6 +51,11 @@ module = [
     "open_clip.*",
 ]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Generated (scripts/gen-engine-proto.sh).
+module = ["app.engine._gen.*"]
+ignore_errors = true
 
 [[tool.mypy.overrides]]
 # Celery's task decorator and SQLAlchemy's column expressions are untyped at the edges.

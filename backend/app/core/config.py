@@ -78,6 +78,15 @@ class Settings(BaseSettings):
     opentranscribe_api_token: str = ""
     opentranscribe_timeout_s: int = 4 * 3600
 
+    # The audio engine's gRPC address (http://ot-engine:8711); no engine while it is empty. A second engine
+    # may do separation and cleaning; empty means the same one.
+    engine_url: str = ""
+    engine_sound_url: str = ""
+    engine_secret_file: Path = Path("/run/secrets/ot_engine_internal_secret")
+    # Where the engine sees the media volume (/scratch/clients/openaudio in an engine shared with
+    # OpenTranscribe).
+    engine_files_root: str = "/scratch/openaudio"
+
     # The "read" ask engine: an OpenAI-compatible server (vLLM); off while the URL is empty.
     text_llm_url: str = ""
     text_llm_model: str = ""
