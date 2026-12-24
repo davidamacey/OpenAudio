@@ -25,10 +25,6 @@ No. Everyone who can reach the app sees everything.
 
 It depends on the model that made them. Some licences are non-commercial. See [Models](./models/overview.md).
 
-## Is the synthetic-voice hint reliable?
-
-No detector is. Treat it as a hint, never as proof.
-
 ## Can I use my own transcription server?
 
 You can use an [OpenTranscribe](./user-guide/transcription.md#using-opentranscribe) server.

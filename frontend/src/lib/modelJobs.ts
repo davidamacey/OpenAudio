@@ -1,9 +1,16 @@
 /** How a model task is shown: the job in the reader's words, its icon and its colour. */
 import type { ModelInfo } from '#lib/api/models.js';
 import type { IconName } from '#lib/components/ui/iconRegistry.js';
+import type { OfferedTask } from '#lib/offered.js';
 
 // Which models do a job comes from the server.
-export const JOBS: Record<ModelInfo['task'], { name: string; icon: IconName; tint: string }> = {
+interface ModelJob {
+  name: string;
+  icon: IconName;
+  tint: string;
+}
+
+export const JOBS: Record<OfferedTask, ModelJob> = {
   enhance: {
     name: 'Noise removal',
     icon: 'wand-sparkles',
@@ -45,11 +52,6 @@ export const JOBS: Record<ModelInfo['task'], { name: string; icon: IconName; tin
     icon: 'message-square-text',
     tint: 'bg-layer-caption/15 text-layer-caption',
   },
-  antispoof: {
-    name: 'Synthetic voice hint',
-    icon: 'bot',
-    tint: 'bg-layer-synthetic/15 text-layer-synthetic',
-  },
   fingerprint: {
     name: 'Duplicates and clip finding',
     icon: 'fingerprint-pattern',
@@ -57,6 +59,15 @@ export const JOBS: Record<ModelInfo['task'], { name: string; icon: IconName; tin
   },
   voice: { name: 'Voice measurements', icon: 'activity', tint: 'bg-speaker-4/15 text-speaker-4' },
 };
+
+const BY_TASK: Partial<Record<ModelInfo['task'], ModelJob>> = JOBS;
+
+/** Each model with its job; one whose task the screen does not offer is left out. */
+export const withJobs = (models: ModelInfo[]) =>
+  models.flatMap((model) => {
+    const job = BY_TASK[model.task];
+    return job ? [{ ...model, job }] : [];
+  });
 
 /** `org/name:variant` reads better as its name. */
 export const shortName = (key: string) => key.split('/').pop()?.split(':')[0] ?? key;

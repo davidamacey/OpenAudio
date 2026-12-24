@@ -3,7 +3,7 @@
   import type { Job } from '#lib/api/models.js';
   import { formatBytes } from '#lib/format.js';
   import { cancel, retry } from '#lib/jobActions.js';
-  import { canCancel, canRetry, isFinished, jobTitle, KIND_LABEL, STATUS_LOOK } from '#lib/jobs.js';
+  import { canCancel, canRetry, isFinished, jobTitle, kindLabel, STATUS_LOOK } from '#lib/jobs.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
   import Icon from './ui/Icon.svelte';
 
@@ -63,7 +63,7 @@
       {#each job.steps as step (step.id)}
         <li class="flex items-center gap-2">
           <span class="chip {STATUS_LOOK[step.status].chip}">{STATUS_LOOK[step.status].label}</span>
-          <span class="text-fg-2">{KIND_LABEL[step.kind]}</span>
+          <span class="text-fg-2">{kindLabel(step.kind)}</span>
           {#if step.status === 'running'}
             <span class="text-fg-3 tabular-nums">{Math.round(step.progress * 100)}%</span>
           {/if}

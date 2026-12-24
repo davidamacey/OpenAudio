@@ -1,4 +1,5 @@
 import type { AnalysisStep } from './api/models';
+import type { OfferedStep } from './offered';
 
 interface Step {
   value: AnalysisStep;
@@ -25,21 +26,19 @@ const BY_STEP = {
     hint: 'Pitch, formants and clarity per speaker',
     optional: true,
   },
-  synthetic: {
-    label: 'Synthetic voice hint',
-    hint: 'Voices that may be generated',
-    optional: true,
-  },
   caption: {
     label: 'Captions',
     hint: 'A sentence about what is heard',
     optional: true,
   },
-} satisfies Record<AnalysisStep, Omit<Step, 'value'>>;
+} satisfies Record<OfferedStep, Omit<Step, 'value'>>;
 
-export const STEPS: Step[] = (Object.keys(BY_STEP) as AnalysisStep[]).map((value) => ({
+export const STEPS: Step[] = (Object.keys(BY_STEP) as OfferedStep[]).map((value) => ({
   value,
   ...BY_STEP[value],
 }));
 
 export const ALL_STEPS = STEPS.filter((s) => !s.optional).map((s) => s.value);
+
+export const offeredSteps = (steps: AnalysisStep[]): AnalysisStep[] =>
+  steps.filter((step) => Object.hasOwn(BY_STEP, step));

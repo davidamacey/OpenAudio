@@ -1,5 +1,7 @@
 # Understanding plan: see, measure, search, score, ask, match, flag and split by language
 
+Fake-voice detection was removed.
+
 Written 2026-12-21 on `main` (`ca0be19`) for branch `understand/2026-12`. Lanes, standards and checks follow
 section 0 of `docs/design/revival_plan.md`: light checks in lanes, failing test first, `--no-ff`, no push, nobody
 reads `.env`, and a `relay` grant for every GPU run. Research: `docs/research/audio-capabilities.md`. The database

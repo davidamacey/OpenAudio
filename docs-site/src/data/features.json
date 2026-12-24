@@ -12,7 +12,7 @@
   {
     "title": "Analyse",
     "icon": "activity",
-    "desc": "Who spoke when, speech, sound events, emotion, transcripts, language per turn, quality scores and a synthetic-voice hint."
+    "desc": "Who spoke when, speech, sound events, emotion, transcripts, language per turn and quality scores."
   },
   {
     "title": "Label",

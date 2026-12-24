@@ -1,4 +1,5 @@
 import type { Job, JobKind, JobStatus } from './api/models';
+import type { OfferedKind } from './offered';
 
 const DONE: JobStatus[] = ['succeeded', 'failed', 'cancelled', 'skipped'];
 
@@ -22,7 +23,7 @@ export const STATUS_LOOK: Record<JobStatus, { chip: string; label: string }> = {
   skipped: { chip: '', label: 'Skipped' },
 };
 
-export const KIND_LABEL: Record<JobKind, string> = {
+export const KIND_LABEL: Record<OfferedKind, string> = {
   ingest: 'Import',
   url_import: 'URL import',
   analyze: 'Analysis',
@@ -46,7 +47,6 @@ export const KIND_LABEL: Record<JobKind, string> = {
   quality: 'Quality score',
   embed: 'Search index',
   voice: 'Voice measurements',
-  synthetic: 'Synthetic voice hint',
   caption: 'Captions',
   fingerprint: 'Duplicate check',
   find_clip: 'Clip search',
@@ -54,9 +54,14 @@ export const KIND_LABEL: Record<JobKind, string> = {
   ask_text: 'Answer from the analysis',
 };
 
+const LABELS: Partial<Record<JobKind, string>> = KIND_LABEL;
+
+/** A kind the screen does not offer, such as an old job's, still has a name. */
+export const kindLabel = (kind: JobKind): string => LABELS[kind] ?? 'Job';
+
 /** A chat tool's job says which operation it asked for. */
 export function jobTitle(job: { kind: JobKind; params: Record<string, unknown> }): string {
   const operation = job.kind === 'pipeline' ? job.params.operation : undefined;
-  if (typeof operation !== 'string') return KIND_LABEL[job.kind];
+  if (typeof operation !== 'string') return kindLabel(job.kind);
   return `Chat request: ${operation}`;
 }

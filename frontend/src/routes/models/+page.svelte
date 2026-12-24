@@ -10,7 +10,7 @@
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { formatBytes } from '#lib/format.js';
-  import { JOBS, shortName } from '#lib/modelJobs.js';
+  import { shortName, withJobs } from '#lib/modelJobs.js';
   import { systemStore } from '#lib/stores/system.svelte.js';
 
   const STATE: Record<ModelState, { chip: string; label: string }> = {
@@ -60,7 +60,7 @@
     <EmptyState icon="cpu" title="No models registered" />
   {:else}
     <div class="card-grid">
-      {#each models.map((m) => ({ ...m, job: JOBS[m.task] })) as m (m.key + m.task)}
+      {#each withJobs(models) as m (m.key + m.task)}
         <article class="surface flex gap-3 p-3">
           <span
             class="flex size-9 shrink-0 items-center justify-center rounded-control {m.job.tint}"

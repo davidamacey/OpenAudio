@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Removed
+
+- Fake-voice detection in the web interface and the documentation: the analysis step, the warning on speakers
+  and labels, the timeline lane and the export choice. Old results are no longer shown.
+
 ### Fixed
 
 - A search that timed out no longer leaves its query to the query worker, which takes one at a time:

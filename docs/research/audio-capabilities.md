@@ -38,8 +38,7 @@ Effort, measured against the runner seam (`app/ml/runtime.py`: `ModelRunner` plu
    the rough librosa BPM/key with state-of-the-art beats and adds drums/bass/vocals/other stems. M.
 6. **Duplicate and clip finding** (Chromaprint for near-duplicates, Olaf to find a short clip inside long
    recordings): catches re-encoded copies that the sha256 check misses. S-M.
-7. **Synthetic speech warning** (Speech DF Arena 1B, SONICS for songs): a flag that a voice or song may be
-   AI-generated, shown as a hint with its score; detectors are unreliable out of domain, so never as a verdict. M.
+7. **Dropped:** fake-voice detection was removed (owner decision). The number stays so later items keep theirs.
 8. **Per-segment language ID** (SpeechBrain VoxLingua107 ECAPA, CPU): language per speech segment, which picks the
    right transcriber for mixed-language recordings instead of one language per file. S.
 
@@ -144,19 +143,16 @@ evidence. "dl/30d" is Hugging Face downloads in the last 30 days; "PyPI/mo" is p
 | [ ] | Acoustic scene (street, office, park) | One line describing the setting | CLAP zero-shot prompts (B) or CED class map | — | Apache-2.0 | S after B | no maintained scene-specific model verified |
 | [ ] | Anomaly detection | Flag unusual moments against "normal" recordings (machines, monitoring) | DCASE Task 2 method: k-NN distance on CED/Dasheng/CLAP window embeddings | GPU for embeddings | Apache-2.0 | M | nttcslab DCASE baseline 107 stars; no single standard library |
 
-### J. Synthetic audio and forensics
+### J. Forensics
 
 | | Capability | Gain and why | Model / library | Size, runs on | Licence | Effort | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [ ] | Synthetic speech score | Hint that a voice may be TTS or cloned | `Speech-Arena-2025/DF_Arena_1B_V_1` (transformers pipeline, `trust_remote_code`) | ~1B; GPU est. 3 GB | Non-commercial (LICENSE.txt) | M | Idiap; avg EER 5.9%, but 17.3% on ASVspoof 2024 and 22.2% on ADD 2022; leaderboard paper arXiv:2509.02859 |
-| [ ] | Same, permissive (weaker evidence) | As above | `garystafford/wav2vec2-deepfake-voice-detector`, `mo-thecreator/Deepfake-audio-detection` | 315M / 95M | Apache-2.0 | M | 14.8k / 16.8k dl/30d; no arena results checked (unverified quality) |
-| [ ] | AI-generated song detection | Flag Suno/Udio-style songs | SONICS SpecTTTra (arXiv:2408.14080) | small; GPU | MIT (model card) | M | 24.5k dl/30d; repo 65 stars |
 | [ ] | ENF (mains hum) extraction | Date or check continuity of a recording against grid-frequency logs | `libhum` | CPU (optional CUDA) | LGPL-3.0 | M | 24 stars, last push 2025-01 (small, unverified maturity); needs reference grid data |
 | [ ] | Edit / splice detection | Find cuts in a recording | none found maintained; ENF discontinuities and spectral/codec breaks are the research approaches | — | — | L | **(unverified)**: no reputable open tool found |
 
 ## Notes
 
-- Non-commercial licences (CC-BY-NC, NVIDIA OneWay, DF Arena, MMS, audeering, Essentia models, MuQ) are listed for
+- Non-commercial licences (CC-BY-NC, NVIDIA OneWay, MMS, audeering, Essentia models, MuQ) are listed for
   the owner's decision; permissive alternatives are given where one exists.
 - Heavy runtimes (vLLM or SGLang for ALMs, TensorFlow for Essentia models and inaSpeechSegmenter, Java for Panako,
   Kaldi for MFA) would each need their own worker image under 3.6 of the revival plan.

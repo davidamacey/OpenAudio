@@ -1,6 +1,7 @@
 import type * as api from './types';
 import { http, query } from './client';
 import { allPages } from './paging';
+import { isOffered } from '../exports';
 import type {
   Annotation,
   AnnotationCreate,
@@ -16,8 +17,8 @@ import type {
   TranscriptSegment,
 } from './models';
 
-export const listAnnotations = (recordingId: string): Promise<Annotation[]> =>
-  allPages(
+export const listAnnotations = async (recordingId: string): Promise<Annotation[]> => {
+  const all = await allPages(
     async (cursor) =>
       (
         await http.get<api.PageAnnotation>(`/recordings/${recordingId}/annotations`, {
@@ -25,6 +26,22 @@ export const listAnnotations = (recordingId: string): Promise<Annotation[]> =>
         })
       ).data
   );
+  return all.filter(isOffered);
+};
+
+/** The next page with something to show: one of only hidden layers is passed over. */
+async function offeredPage(
+  read: (cursor?: string) => Promise<Page<ReviewItem>>,
+  from?: string
+): Promise<Page<ReviewItem>> {
+  let cursor = from;
+  for (;;) {
+    const page = await read(cursor);
+    const items = page.items.filter((item) => isOffered(item.annotation));
+    if (items.length || !page.next_cursor) return { ...page, items };
+    cursor = page.next_cursor;
+  }
+}
 
 export const createAnnotation = async (
   recordingId: string,
@@ -84,12 +101,16 @@ export const listTranscript = (recordingId: string): Promise<TranscriptSegment[]
       ).data
   );
 
-export const searchLabels = async (q: string, cursor?: string): Promise<Page<ReviewItem>> =>
-  (
-    await http.get<api.PageReviewItem>('/annotations/search', {
-      params: query({ q, cursor, limit: 50 }),
-    })
-  ).data;
+export const searchLabels = (q: string, cursor?: string): Promise<Page<ReviewItem>> =>
+  offeredPage(
+    async (at) =>
+      (
+        await http.get<api.PageReviewItem>('/annotations/search', {
+          params: query({ q, cursor: at, limit: 50 }),
+        })
+      ).data,
+    cursor
+  );
 
 export interface ReviewFilters {
   layer?: Layer | '';
@@ -98,8 +119,13 @@ export interface ReviewFilters {
   limit?: number;
 }
 
-export const listReview = async (filters: ReviewFilters): Promise<Page<ReviewItem>> =>
-  (await http.get<api.PageReviewItem>('/review', { params: query(filters) })).data;
+export const listReview = (filters: ReviewFilters): Promise<Page<ReviewItem>> =>
+  offeredPage(
+    async (cursor) =>
+      (await http.get<api.PageReviewItem>('/review', { params: query({ ...filters, cursor }) }))
+        .data,
+    filters.cursor
+  );
 
 export async function importLabels(
   recordingId: string,

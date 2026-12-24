@@ -8,7 +8,7 @@
   import Toasts from '#lib/components/Toasts.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
-  import { KIND_LABEL } from '#lib/jobs.js';
+  import { kindLabel } from '#lib/jobs.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
   import { limitsStore } from '#lib/stores/limits.svelte.js';
   import { systemStore } from '#lib/stores/system.svelte.js';
@@ -21,7 +21,7 @@
     void limitsStore.load();
     // A long job ends while you are somewhere else: say so.
     const unsubscribe = jobStore.onFinished((job) => {
-      const name = KIND_LABEL[job.kind];
+      const name = kindLabel(job.kind);
       if (job.status === 'failed') toast.error(`${name} failed: ${job.error ?? 'no reason given'}`);
       else if (job.status === 'succeeded') toast.success(`${name} finished`);
     });

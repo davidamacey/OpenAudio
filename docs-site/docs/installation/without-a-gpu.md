@@ -28,7 +28,6 @@ sidebar_position: 4
 - Language of each turn.
 - Quality scores.
 - Search by description.
-- The synthetic-voice hint.
 - "Listen" questions and captions.
 
 A job of this kind stays queued and is marked failed after 12 hours.

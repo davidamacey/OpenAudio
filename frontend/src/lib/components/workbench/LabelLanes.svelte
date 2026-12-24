@@ -151,7 +151,7 @@
               bounds.start
             )} to {formatTimestamp(bounds.end)}"
             aria-pressed={active}
-            title={item.hint}
+            title={item.text}
             onpointerdown={(e) => dragItem(e, item, 'move')}
             onclick={() => pick(item)}
           >

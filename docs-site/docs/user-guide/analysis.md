@@ -22,10 +22,9 @@ workbench, from the bulk bar in the library, or automatically after upload.
 | Duplicates | Copies and shared stretches | Olaf | no | yes |
 | Language | The language of each part | VoxLingua107 | yes | no |
 | Voice measurements | Pitch, formants and clarity per speaker | Praat | no | no |
-| Synthetic voice hint | Voices that may be generated | DF Arena 1B | yes | no |
 | Captions | A sentence about what is heard | Voxtral Mini | yes | no |
 
-The last four run only when you ask for them.
+The last three run only when you ask for them.
 
 The GPU runs one job at a time. A model loads when it is first needed, which can take a minute.
 
@@ -60,11 +59,6 @@ the transcriber per language.
 - **Production quality, complexity, enjoyment and usefulness:** about 1 to 10 (Audiobox Aesthetics).
 
 They are a model's estimate. Use them to compare two versions of a recording, not as an absolute grade.
-
-## Synthetic voice hint
-
-A voice can be marked "Possibly synthetic voice" with a score. Detectors are often wrong on new voices, phone
-audio and noisy recordings. It is a hint, never proof. The model has a non-commercial licence.
 
 ## Settings
 
