@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.db.enums import ModelTask
 from app.schemas.common import Wire
-from app.schemas.recordings import AnalysisStep, AnalyzeOptions
+from app.schemas.recordings import AnalysisStep, AnalyzeOptions, EngineStep
 
 CheckState = Literal["ok", "fail"]
 DEFAULT_STEPS: tuple[AnalysisStep, ...] = ("vad", "diarization", "features", "quality", "embed")
@@ -80,3 +80,6 @@ class AnalysisSettings(Wire):
     auto_analyze: bool = True
     steps: list[AnalysisStep] = Field(default_factory=lambda: list(DEFAULT_STEPS))
     options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
+    # Steps the audio engine offers that this app does not leave to it. One the app has a model for
+    # runs here instead.
+    engine_steps_off: list[EngineStep] = Field(default_factory=list)

@@ -194,7 +194,7 @@ def test_a_batch_request_queues_one_fan_out_task(
         via=RequestedVia.ui,
     )
     assert [type(o).__name__ for o in db.added] == ["Job"], "the request creates the parent only"
-    assert db.sent() == [(FAN_OUT, "cpu", out.id, str(out.public_id))]
+    assert db.sent() == [(FAN_OUT, "cpu", out.id, str(out.public_id), 0.0)]
     assert out.celery_id == str(out.public_id)
     assert out.params["recording_ids"] == [str(r.public_id) for r in recs]
 
@@ -216,12 +216,12 @@ def test_the_fan_out_creates_the_chains_and_starts_one_wave(
         },
         celery_id="fan-out",
     )
-    work.expand_batch(_session(db), batch.id)
+    work.expand_batch(_session(db), batch.id, frozenset())
     chains = fake.kids(batch)
     assert [c.kind for c in chains] == [JobKind.analyze] * 10
     assert all([s.kind for s in fake.kids(c)] == [JobKind.vad] for c in chains)
     assert len(db.sent()) == WAVE and batch.status == JobStatus.running
-    work.expand_batch(_session(db), batch.id)
+    work.expand_batch(_session(db), batch.id, frozenset())
     assert len(fake.kids(batch)) == 10, "a redelivered fan-out adds nothing"
 
 

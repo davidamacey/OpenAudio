@@ -18,6 +18,7 @@ import logging
 from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 from pydantic import BaseModel
 from sqlalchemy import event
@@ -38,13 +39,16 @@ _REVOKE = "openaudio_revoke"
 FAN_OUT_TASK = "openaudio.fan_out_batch"
 FAN_OUT_QUEUE = "cpu"
 REAP_LIMIT = 500
-Sender = Callable[[str, str, int, str], None]
+# task name, queue, job id, Celery task id, seconds to wait before it runs
+Sender = Callable[[str, str, int, str, float], None]
 
 
-def _celery_send(name: str, queue: str, job_id: int, task_id: str) -> None:
+def _celery_send(name: str, queue: str, job_id: int, task_id: str, delay_s: float) -> None:
     from app.core.celery import celery_app
 
-    celery_app.send_task(name, kwargs={"job_id": job_id}, queue=queue, task_id=task_id)
+    celery_app.send_task(
+        name, kwargs={"job_id": job_id}, queue=queue, task_id=task_id, countdown=delay_s or None
+    )
 
 
 def _celery_revoke(task_ids: list[str]) -> None:
@@ -70,10 +74,10 @@ def now() -> datetime:
 
 @event.listens_for(Session, "after_commit")
 def _send_pending(session: Session) -> None:
-    pending: list[tuple[str, str, int, str]] = session.info.pop(_PENDING, [])
-    for name, queue, job_id, task_id in pending:
+    pending: list[tuple[str, str, int, str, float]] = session.info.pop(_PENDING, [])
+    for name, queue, job_id, task_id, delay_s in pending:
         try:
-            _sender[0](name, queue, job_id, task_id)
+            _sender[0](name, queue, job_id, task_id, delay_s)
         except Exception:
             # The row stays queued with celery_id set; the reaper fails it with a clear message.
             log.exception("could not send job %s to the broker", job_id)
@@ -150,13 +154,21 @@ def create_many(db: Session, rows: list[dict[str, Any]]) -> list[Job]:
     return jobs_repo.insert_many(db, rows)
 
 
-def enqueue(db: Session, job: Job) -> None:
-    """Send the job's task once the transaction commits."""
+def enqueue(db: Session, job: Job, *, delay_s: float = 0.0) -> None:
+    """Send the job's task once the transaction commits, to run after `delay_s`."""
     from app.core.celery import queue_for, task_name
 
     if job.kind in job_params.PARENT_KINDS:
         raise ValueError(f"{job.kind} jobs have no task; enqueue their children")
-    _send_after_commit(db, job, task_name(job.kind), queue_for(job.kind))
+    _send_after_commit(db, job, task_name(job.kind), queue_for(job.kind), delay_s=delay_s)
+
+
+def wait_and_retry(db: Session, job: Job, delay_s: float) -> None:
+    """Put a running job back in its queue, to run again after `delay_s`. For its parent it is a
+    queued step like any other: nothing after it starts, and a cancel ends it."""
+    job.status = JobStatus.queued
+    job.started_at = None
+    enqueue(db, job, delay_s=delay_s)
 
 
 def enqueue_fan_out(db: Session, batch: Job) -> None:
@@ -166,9 +178,13 @@ def enqueue_fan_out(db: Session, batch: Job) -> None:
     _send_after_commit(db, batch, FAN_OUT_TASK, FAN_OUT_QUEUE)
 
 
-def _send_after_commit(db: Session, job: Job, name: str, queue: str) -> None:
-    job.celery_id = str(job.public_id)
-    db.info.setdefault(_PENDING, []).append((name, queue, job.id, job.celery_id))
+def _send_after_commit(
+    db: Session, job: Job, name: str, queue: str, *, delay_s: float = 0.0
+) -> None:
+    # Sent before: a new id. A worker drops a task whose id was revoked, and a message still in the
+    # broker under the old one is another task.
+    job.celery_id = str(job.public_id if job.celery_id is None else uuid4())
+    db.info.setdefault(_PENDING, []).append((name, queue, job.id, job.celery_id, delay_s))
 
 
 def lock_lineage(db: Session, job_id: int, *, skip_locked: bool = False) -> Job | None:

@@ -1,4 +1,5 @@
-"""The Celery app (`celery -A app.core.celery`). Queues `cpu` and `gpu` (plan 3.5) and `query`.
+"""The Celery app (`celery -A app.core.celery`). Queues `cpu` and `gpu` (plan 3.5), `query`,
+and `engine` for the jobs that wait on the audio engine.
 
 The database is the source of truth for job state, so results are ignored by default. Three tasks
 have a result, which the Redis result backend keeps briefly: `openaudio.embed_text` on the `query`
@@ -28,6 +29,8 @@ GPU_KINDS = frozenset(
         JobKind.ask_audio,
     }
 )
+# Jobs that only wait for the audio engine: they need neither this app's GPU nor a processor.
+ENGINE_KINDS = frozenset({JobKind.understand})
 EMBED_TEXT_TASK = "openaudio.embed_text"
 QUERY_QUEUE = "query"
 VERIFY_TASK = "openaudio.verify_original"
@@ -42,6 +45,8 @@ def task_name(kind: JobKind) -> str:
 
 
 def queue_for(kind: JobKind) -> str:
+    if kind in ENGINE_KINDS:
+        return "engine"
     return "gpu" if kind in GPU_KINDS else "cpu"
 
 

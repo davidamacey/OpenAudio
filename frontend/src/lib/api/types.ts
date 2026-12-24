@@ -18,6 +18,7 @@ export type AlignRequest = {
 
 export type AnalysisSettings = {
   auto_analyze?: boolean;
+  engine_steps_off?: Array<'events' | 'emotion' | 'language' | 'noise'>;
   options?: AnalyzeOptions;
   steps?: Array<
     | 'vad'
@@ -32,6 +33,7 @@ export type AnalysisSettings = {
     | 'voice'
     | 'caption'
     | 'fingerprint'
+    | 'noise'
   >;
 };
 
@@ -59,6 +61,7 @@ export type AnalyzeRequest = {
     | 'voice'
     | 'caption'
     | 'fingerprint'
+    | 'noise'
   >;
 };
 
@@ -417,7 +420,8 @@ export type JobKind =
   | 'fingerprint'
   | 'find_clip'
   | 'ask_audio'
-  | 'ask_text';
+  | 'ask_text'
+  | 'understand';
 
 export type JobStatus =
   'queued' | 'running' | 'cancelling' | 'succeeded' | 'failed' | 'cancelled' | 'skipped';

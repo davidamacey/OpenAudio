@@ -75,7 +75,7 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[str, str, int]]
 
     calls: list[tuple[str, str, int]] = []
     previous = flow.set_sender(
-        lambda name, queue, job_id, _tid: calls.append((name, queue, job_id))
+        lambda name, queue, job_id, _tid, _delay: calls.append((name, queue, job_id))
     )
     yield calls
     flow.set_sender(previous)

@@ -12,7 +12,7 @@ from app.core.errors import Conflict
 from app.db.enums import JobKind, RecordingStatus, RequestedVia
 from app.db.models import Recording
 from app.jobs import flow
-from app.jobs.params import IngestParams, StepParams, UrlImportParams
+from app.jobs.params import IngestParams, StepParams, UrlImportParams, engine_only
 from app.ml import catalog
 from app.repositories import collections as coll_repo
 from app.services import analysis_defaults
@@ -85,14 +85,24 @@ def _queue_fingerprint(ctx: JobContext, recording_id: int) -> None:
 
 def _queue_analysis(ctx: JobContext, recording_id: int) -> None:
     """Upload auto-analysis: the same chain `/analyze` builds, from the saved settings (BE M3, L5)."""
+    from app.services import engine_steps
+    from app.services.work import build_analyze_chain
+
+    offered = engine_steps.offered()
     with ctx.session() as db:
         defaults = analysis_defaults.load(db)
-        if not defaults.auto_analyze or not defaults.steps:
+        on_engine = offered - set(defaults.engine_steps_off)
+        # Asked for by nobody just now, so what only an engine does is left out without one.
+        steps = [s for s in defaults.steps if s in on_engine or not engine_only(s)]
+        if not defaults.auto_analyze or not steps:
             return
-        from app.services.work import build_analyze_chain
-
         parent = build_analyze_chain(
-            db, recording_id, defaults.steps, defaults.options, via=RequestedVia.upload
+            db,
+            recording_id,
+            steps,
+            defaults.options,
+            via=RequestedVia.upload,
+            offered=offered,
         )
         flow.start_children(db, parent)
 

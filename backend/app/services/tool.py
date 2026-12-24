@@ -30,6 +30,7 @@ from app.schemas.recordings import (
     AnalysisStep,
     AnalyzeOptions,
     CleanRequest,
+    EngineStep,
     RedactRequest,
     SeparateRequest,
     SplitRequest,
@@ -53,7 +54,7 @@ from app.schemas.tool import (
 )
 from app.schemas.understanding import AskParams, FindClipParams
 from app.services import ask as ask_service
-from app.services import ingest
+from app.services import engine_steps, ingest
 from app.services.polling import poll_until
 from app.services.work import build_analyze_chain
 from app.sound.fetch import FetchError, check_url
@@ -115,18 +116,22 @@ class ToolFind(BaseModel):
     end_s: float | None = Field(default=None, gt=0, description="At most 60 s after start_s")
 
 
+Steps = frozenset[EngineStep]  # what the audio engine does now (`engine_steps.offered`)
+Builder = Callable[[Session, BaseModel, int | None, Job, Steps], Job]
+
+
 @dataclass(frozen=True)
 class OpSpec:
     summary: str
     params: type[BaseModel]
     tasks: tuple[str, ...]  # model tasks that must have a model in the store
-    build: Callable[[Session, BaseModel, int | None, Job], Job]
+    build: Builder
     # Why the operation cannot run with these params now (an engine that is off), or None.
     check: Callable[[Settings, BaseModel], str | None] | None = None
 
 
-def _analyze(steps: list[AnalysisStep]) -> Callable[[Session, BaseModel, int | None, Job], Job]:
-    def build(db: Session, params: BaseModel, rec: int | None, parent: Job) -> Job:
+def _analyze(steps: list[AnalysisStep]) -> Builder:
+    def build(db: Session, params: BaseModel, rec: int | None, parent: Job, offered: Steps) -> Job:
         values = params.model_dump()
         options = AnalyzeOptions(
             num_speakers=values.get("num_speakers"),
@@ -135,13 +140,13 @@ def _analyze(steps: list[AnalysisStep]) -> Callable[[Session, BaseModel, int | N
             language=values.get("language"),
             event_threshold=values.get("threshold", 0.3),
         )
-        return build_analyze_chain(db, rec, steps, options, via=VIA, parent=parent)
+        return build_analyze_chain(db, rec, steps, options, via=VIA, offered=offered, parent=parent)
 
     return build
 
 
-def _single(kind: JobKind) -> Callable[[Session, BaseModel, int | None, Job], Job]:
-    def build(db: Session, params: BaseModel, rec: int | None, parent: Job) -> Job:
+def _single(kind: JobKind) -> Builder:
+    def build(db: Session, params: BaseModel, rec: int | None, parent: Job, offered: Steps) -> Job:
         if isinstance(params, ToolExport):
             params = ExportRequest.model_validate(params.model_dump())
         return flow.create(db, kind, params, via=VIA, recording_id=rec, parent=parent)
@@ -226,7 +231,7 @@ OPERATIONS: dict[str, OpSpec] = {
 }
 
 
-def _ask(db: Session, params: BaseModel, rec: int | None, parent: Job) -> Job:
+def _ask(db: Session, params: BaseModel, rec: int | None, parent: Job, _offered: Steps) -> Job:
     assert isinstance(params, ToolAsk)
     return flow.create(
         db,
@@ -248,7 +253,7 @@ def _listen_ready(settings: Settings, _params: BaseModel) -> str | None:
     return ask_service.listen_off_reason(settings)
 
 
-def _find(db: Session, params: BaseModel, rec: int | None, parent: Job) -> Job:
+def _find(db: Session, params: BaseModel, rec: int | None, parent: Job, _offered: Steps) -> Job:
     assert isinstance(params, ToolFind)
     return flow.create(
         db,
@@ -317,12 +322,14 @@ STATUS_MAP: dict[JobStatus, ToolStatus] = {
 
 
 def _tasks_off_reason(
-    settings: Settings, tasks: tuple[str, ...], gpu: Mapping[str, int]
+    settings: Settings, tasks: tuple[str, ...], gpu: Mapping[str, int], offered: Steps
 ) -> str | None:
-    """Why a task has no model that can run: none in the store, or none that fits the GPU."""
+    """Why a task has no model that can run: none in the store, or none that fits the GPU. One the
+    audio engine does needs no model here."""
     present = {
         task: [s for s in catalog.SPECS if s.task.value == task and s.present(settings)]
         for task in tasks
+        if task not in offered
     }
     missing = [task for task, specs in present.items() if not specs]
     if missing:
@@ -337,8 +344,9 @@ def _tasks_off_reason(
 def operations(settings: Settings) -> Operations:
     ops = []
     gpu = catalog.read_gpu(settings)
+    offered = engine_steps.offered()
     for op_id, spec in OPERATIONS.items():
-        reason = _tasks_off_reason(settings, spec.tasks, gpu)
+        reason = _tasks_off_reason(settings, spec.tasks, gpu, offered)
         if reason is None and spec.check is not None:
             try:
                 reason = spec.check(settings, spec.params.model_validate({}))
@@ -357,7 +365,7 @@ def operations(settings: Settings) -> Operations:
 
 
 def _validate(
-    settings: Settings, operation: str, params: dict[str, Any], wait_s: float
+    settings: Settings, operation: str, params: dict[str, Any], wait_s: float, offered: Steps
 ) -> tuple[OpSpec, BaseModel]:
     spec = OPERATIONS.get(operation)
     if spec is None:
@@ -372,7 +380,7 @@ def _validate(
         raise Invalid(
             f"params.{where}: {err['msg']}" if where else str(err["msg"]), code="bad_params"
         ) from exc
-    reason = _tasks_off_reason(settings, spec.tasks, catalog.read_gpu(settings))
+    reason = _tasks_off_reason(settings, spec.tasks, catalog.read_gpu(settings), offered)
     if reason is None and spec.check is not None:
         reason = spec.check(settings, model)
     if reason is not None:
@@ -395,7 +403,8 @@ def _accepted(job: Job) -> ToolJobAccepted:
 
 
 def submit(db: Session, settings: Settings, body: ToolJobRequest) -> ToolJobAccepted:
-    spec, params = _validate(settings, body.operation, body.params, body.wait_s)
+    offered = engine_steps.offered()
+    spec, params = _validate(settings, body.operation, body.params, body.wait_s, offered)
     if body.recording_id is not None:
         rec = rec_repo.by_public_id(db, body.recording_id)
         if rec is None:
@@ -411,7 +420,7 @@ def submit(db: Session, settings: Settings, body: ToolJobRequest) -> ToolJobAcce
             raise Invalid(str(exc), code="url_refused") from exc
         parent = _pipeline(db, body.operation, params, None)
         flow.create(db, JobKind.url_import, UrlImportParams(url=url), via=VIA, parent=parent)
-    spec.build(db, params, parent.recording_id, parent)
+    spec.build(db, params, parent.recording_id, parent, offered)
     flow.start_children(db, parent)
     db.commit()
     return _accepted(parent)
@@ -427,7 +436,8 @@ def submit_upload(
 ) -> ToolJobAccepted:
     """The upload goes through the library's dedupe rule (`ingest.admit_upload`): a new or failed
     file is ingested as the pipeline's first step; a ready one is used as it is."""
-    spec, params = _validate(settings, body.operation, body.params, body.wait_s)
+    offered = engine_steps.offered()
+    spec, params = _validate(settings, body.operation, body.params, body.wait_s, offered)
     parent = _pipeline(db, body.operation, params, None)
     staged, sha, size = ingest.stage_upload(
         fileobj, settings.scratch_dir, settings.max_upload_bytes
@@ -446,7 +456,7 @@ def submit_upload(
     )
     rec = admitted.require_ready()
     parent.recording_id = rec.id
-    spec.build(db, params, rec.id, parent)
+    spec.build(db, params, rec.id, parent, offered)
     flow.start_children(db, parent)
     db.commit()
     return _accepted(parent)

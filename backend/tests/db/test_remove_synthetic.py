@@ -169,7 +169,7 @@ def test_old_tool_job_and_batch(old: Old, sent: list) -> None:
             again = jobs_service.retry_job(db, old.public_id(batch))
             row = jobs_repo.by_public_id(db, again.id)
             assert row is not None
-            work.expand_batch(db, row.id)
+            work.expand_batch(db, row.id, frozenset())
             db.commit()
             (child,) = jobs_repo.children(db, row.id)
             runs.append(child.params["steps"])
@@ -337,7 +337,7 @@ def test_other_parameters_are_left_alone(old: Old) -> None:
 
 
 # In the database since 0005, in the application with the handler of each (apps-45, apps-49).
-WITHOUT_HANDLER = {"job_kind": ["understand", "find_sound"]}
+WITHOUT_HANDLER = {"job_kind": ["find_sound"]}
 
 
 def test_no_enum_value_left(old: Old) -> None:

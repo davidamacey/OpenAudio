@@ -295,7 +295,7 @@ class FakeDb:
         yield
         self.flush()
 
-    def sent(self) -> list[tuple[str, str, int, str]]:
+    def sent(self) -> list[tuple[str, str, int, str, float]]:
         from app.jobs import flow
 
         return list(self.info.get(flow._PENDING, []))

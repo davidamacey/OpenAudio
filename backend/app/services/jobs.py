@@ -16,7 +16,7 @@ from app.repositories import recordings as rec_repo
 from app.repositories.paging import decode_cursor, encode_cursor, split_page
 from app.schemas.common import Page
 from app.schemas.jobs import Job as JobOut
-from app.services import views
+from app.services import engine_steps, views
 
 RETRYABLE = frozenset({JobStatus.failed, JobStatus.cancelled, JobStatus.skipped})
 
@@ -75,6 +75,7 @@ def cancel_job(db: Session, job_id: UUID) -> JobOut:
 
 def retry_job(db: Session, job_id: UUID) -> JobOut:
     """A new job of the same kind, recording and parameters (BE H4). Ingest retries re-ingest."""
+    offered = engine_steps.offered()
     old = get_row(db, job_id)
     if old.status not in RETRYABLE:
         raise Conflict(
@@ -99,7 +100,12 @@ def retry_job(db: Session, job_id: UUID) -> JobOut:
             raise Conflict("the job's recording is gone")
         chain_params = AnalyzeParams.model_validate(old.params)
         chain = build_analyze_chain(
-            db, old.recording_id, chain_params.steps, chain_params.options, via=RequestedVia.retry
+            db,
+            old.recording_id,
+            chain_params.steps,
+            chain_params.options,
+            via=RequestedVia.retry,
+            offered=offered,
         )
         flow.start_children(db, chain)
         db.commit()
@@ -111,7 +117,8 @@ def retry_job(db: Session, job_id: UUID) -> JobOut:
     job = flow.create(
         db,
         old.kind,
-        old.params,
+        # When the old one first found the engine busy says nothing about this one.
+        {k: v for k, v in old.params.items() if k != "first_try_at"},
         via=RequestedVia.retry,
         recording_id=old.recording_id,
         collection_id=old.collection_id,

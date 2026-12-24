@@ -51,6 +51,7 @@ export const KIND_LABEL: Record<JobKind, string> = {
   find_clip: 'Clip search',
   ask_audio: 'Answer from the audio',
   ask_text: 'Answer from the analysis',
+  understand: 'Sound and voice analysis',
 };
 
 const LABELS: Partial<Record<JobKind, string>> = KIND_LABEL;
