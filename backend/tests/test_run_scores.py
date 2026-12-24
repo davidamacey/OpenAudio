@@ -20,7 +20,7 @@ from app.engine._gen import engine_pb2 as pb
 from app.storage import scores
 from app.storage.base import recording_prefix, remove_files
 from app.storage.local import LocalStorage
-from app.workers.handlers import analysis, editing
+from app.workers.handlers import analysis
 
 CONTRACT = Path(__file__).resolve().parents[2] / "engine-contract" / "engine.proto"
 
@@ -172,7 +172,7 @@ def test_a_file_that_cannot_be_removed_is_named_and_the_rest_go(
     assert gone == keys[1:] and keys[0] in caplog.text
 
 
-# --- every caller of `make_current` removes the retired run's files, after its commit -----------
+# --- `finish_run` removes the retired run's files, after its commit ---------------------------------
 
 OLD_FILE = "recordings/r/scores/old.bin"
 
@@ -180,13 +180,9 @@ OLD_FILE = "recordings/r/scores/old.bin"
 class Ctx:
     """A job context that writes down commits and removed files, in order."""
 
-    def __init__(self, scratch: Path) -> None:
+    def __init__(self) -> None:
         self.calls: list[str] = []
-        self.scratch = scratch
         self.store = self
-        self.params: dict[str, Any] = {}
-        self.summary: str | None = None
-        self.result: dict[str, Any] = {}
 
     @contextmanager
     def session(self) -> Iterator[None]:
@@ -197,50 +193,13 @@ class Ctx:
         self.calls.append(f"remove {key}")
 
     def require_recording(self) -> Any:
-        return SimpleNamespace(id=1, name="r", duration_s=2.0)
-
-    def canonical_path(self) -> Path:
-        return self.scratch / "canonical.flac"
-
-    def progress(self, *_a: Any, **_kw: Any) -> None:
-        return None
-
-    def add_child_recording(self, *_a: Any, **_kw: Any) -> Any:
-        return SimpleNamespace(id=2, public_id=uuid4())
+        return SimpleNamespace(id=1)
 
 
-def _finish(ctx: Ctx) -> None:
-    analysis.finish_run(cast(Any, ctx), 7, lambda _db: ctx.calls.append("write"))
-
-
-def _clean(ctx: Ctx) -> None:
-    ctx.params = {"normalize_lufs": None, "score_quality": False}
-    editing.run_clean(cast(Any, ctx))
-
-
-def _separate(ctx: Ctx) -> None:
-    ctx.params = {"prompt": "dog"}
-    editing.run_separate(cast(Any, ctx))
-
-
-@pytest.mark.parametrize("step", [_finish, _clean, _separate])
 def test_the_file_of_the_retired_run_goes_after_the_commit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: Any
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class Model:
-        sample_rate, chunk_s = 100, 10.0
-
-        def enhance_file(self, *_a: Any, **_kw: Any) -> None:
-            return None
-
-        def separate(self, chunk: np.ndarray, _prompt: str) -> Any:
-            return SimpleNamespace(target=chunk, residual=chunk)
-
-    @contextmanager
-    def model_run(*_a: Any) -> Iterator[tuple[Model, int]]:
-        yield Model(), 7
-
-    ctx = Ctx(tmp_path)
+    ctx = Ctx()
 
     def make_current(_db: Any, run_id: int) -> list[str]:
         ctx.calls.append(f"retire for {run_id}")
@@ -248,12 +207,5 @@ def test_the_file_of_the_retired_run_goes_after_the_commit(
 
     monkeypatch.setattr(analysis.repo, "lock_recording", lambda *_: ctx.calls.append("lock"))
     monkeypatch.setattr(analysis.repo, "make_current", make_current)
-    monkeypatch.setattr(editing, "model_run", model_run)
-    for name in ("Enhancer", "Separator"):
-        monkeypatch.setattr(editing, name, Model)
-    monkeypatch.setattr(editing, "_collections", lambda *_: [])
-    monkeypatch.setattr(editing.media_audio, "read_mono", lambda *_: np.zeros(200, np.float32))
-    monkeypatch.setattr(editing.media_audio, "write_flac", lambda *_: None)
-    step(ctx)
-    locked = ["lock", "write"] if step is _finish else []
-    assert ctx.calls == [*locked, "retire for 7", "commit", f"remove {OLD_FILE}"]
+    analysis.finish_run(cast(Any, ctx), 7, lambda _db: ctx.calls.append("write"))
+    assert ctx.calls == ["lock", "write", "retire for 7", "commit", f"remove {OLD_FILE}"]

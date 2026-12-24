@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from celery.exceptions import Reject
 from sqlalchemy.exc import SQLAlchemyError
@@ -38,6 +38,7 @@ from app.jobs import claims, flow
 from app.jobs.params import ENGINE_KINDS, validate
 from app.ml import catalog
 from app.repositories import jobs as jobs_repo
+from app.repositories import recordings as rec_repo
 from app.sound import audio as media_audio
 from app.sound.peaks import write_peaks
 from app.storage import base as keys
@@ -65,8 +66,9 @@ class JobLost(KeepsRunning):
 
 
 class WorkerStopping(KeepsRunning):
-    """This worker was told to stop while the job waited for the engine. The engine goes on, and the next
-    worker finds the job there by its id."""
+    """This worker was told to stop while the job waited for the engine. The engine goes on with a job of its
+    own (`jobs.params.ENGINE_JOB_KINDS`), and the next worker finds it there by its id; a call ends with
+    this side, and the next worker makes it again."""
 
 
 class JobBusy(Exception):
@@ -110,6 +112,29 @@ class RecordingRef:
             channels=rec.channels,
             status=rec.status,
         )
+
+    def file_key(self) -> str:
+        """The file the engine reads: the original, or the only one of a recording made here."""
+        key = self.original_key or self.canonical_key
+        if key is None:
+            raise JobFailed(f"recording {self.name!r} has no audio file")
+        return key
+
+
+@dataclass(frozen=True)
+class NewChild:
+    """Produced audio that is to be a recording; its files are still in the job's folder."""
+
+    public_id: UUID
+    name: str
+    derivation: Derivation
+    flac: Path
+    peaks: Path
+    sha256: str
+    size_bytes: int
+    sample_rate: int
+    channels: int
+    duration_s: float
 
 
 @dataclass
@@ -190,63 +215,68 @@ class JobContext:
             out.storage_key = key
             return out.public_id
 
-    def add_child_recording(
-        self,
-        flac: Path,
-        *,
-        name: str,
-        derivation: Derivation,
-        derived_by_run_id: int | None = None,
-        parent: RecordingRef | None = None,
-        collection_ids: list[int] | None = None,
-    ) -> RecordingRef:
-        """Register produced audio as a new recording under its parent (BE H1), ready to analyse,
-        and list it as an audio output of this job."""
-        source = parent or self.require_recording()
-        sha = sha256_file(flac)
-        sr, channels, frames = media_audio.info(flac)
-        peaks_tmp = self.scratch / f"peaks-{sha[:12]}.json"
-        write_peaks(flac, peaks_tmp)
-        with self.session() as db:
-            child = Recording(
-                parent_id=source.id,
-                derivation=derivation,
-                derived_by_run_id=derived_by_run_id,
-                name=name,
-                origin=Origin.derived,
-                source_sha256=sha,
-                container="flac",
-                codec="flac",
-                duration_s=frames / sr,
-                sample_rate=sr,
-                channels=channels,
-                status=RecordingStatus.ready,
-            )
-            db.add(child)
-            db.flush()
-            child.canonical_key = keys.canonical_key(child.public_id)
-            child.peaks_key = keys.peaks_key(child.public_id)
-            child.size_bytes = self.store.put(child.canonical_key, flac)
-            self.store.put(child.peaks_key, peaks_tmp)
-            if collection_ids:
-                from app.repositories import recordings as rec_repo
+    def new_child(self, flac: Path, *, name: str, derivation: Derivation) -> NewChild:
+        """Read what is stored of produced audio. Whole files are read: no session is open meanwhile."""
+        public_id = uuid4()
+        peaks = self.scratch / f"peaks-{public_id}.json"
+        write_peaks(flac, peaks)
+        sample_rate, channels, frames = media_audio.info(flac)
+        return NewChild(
+            public_id=public_id,
+            name=name,
+            derivation=derivation,
+            flac=flac,
+            peaks=peaks,
+            sha256=sha256_file(flac),
+            size_bytes=flac.stat().st_size,
+            sample_rate=sample_rate,
+            channels=channels,
+            duration_s=frames / sample_rate,
+        )
 
-                for cid in collection_ids:
-                    rec_repo.link_collection(db, cid, [child.id])
-            db.add(
-                JobOutput(
-                    job_id=self.job_id,
-                    kind=OutputKind.audio,
-                    name=f"{name}.flac",
-                    format="flac",
-                    media_type="audio/flac",
-                    storage_key=child.canonical_key,
-                    size_bytes=child.size_bytes,
-                    recording_id=child.id,
-                )
+    def add_child_recording(
+        self, db: Session, child: NewChild, *, derived_by_run_id: int | None = None
+    ) -> RecordingRef:
+        """Register produced audio as a new recording under the job's own (BE H1), ready to analyse and in
+        its collections, and list it as an audio output of the job. In the caller's transaction, which
+        has locked the job: a recording is deleted after its jobs, so it is still there. The files are in
+        the store already (`storing.store_child`)."""
+        parent = self.require_recording()
+        row = Recording(
+            public_id=child.public_id,
+            parent_id=parent.id,
+            derivation=child.derivation,
+            derived_by_run_id=derived_by_run_id,
+            name=child.name,
+            origin=Origin.derived,
+            source_sha256=child.sha256,
+            canonical_key=keys.canonical_key(child.public_id),
+            peaks_key=keys.peaks_key(child.public_id),
+            container="flac",
+            codec="flac",
+            duration_s=child.duration_s,
+            sample_rate=child.sample_rate,
+            channels=child.channels,
+            size_bytes=child.size_bytes,
+            status=RecordingStatus.ready,
+        )
+        db.add(row)
+        db.flush()
+        rec_repo.copy_collections(db, parent.id, row.id)
+        db.add(
+            JobOutput(
+                job_id=self.job_id,
+                kind=OutputKind.audio,
+                name=f"{child.name}.flac",
+                format="flac",
+                media_type="audio/flac",
+                storage_key=row.canonical_key,
+                size_bytes=row.size_bytes,
+                recording_id=row.id,
             )
-            db.flush()
-            return RecordingRef.of(child)
+        )
+        db.flush()
+        return RecordingRef.of(row)
 
 
 Handler = Callable[[JobContext], None]

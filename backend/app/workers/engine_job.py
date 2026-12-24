@@ -28,8 +28,12 @@ _NOT_UP: Final = frozenset({"NOT_READY", "DRAINING"})
 # The one bound on waiting for an engine that is not there: as long as `openaudio.sh start` gives every
 # service to become healthy, so an engine that is only starting is not given up. The much longer
 # `context.BUSY_FOR` is for an engine that answers and is full of other work, where one job may take
-# `understand.DEADLINE_S`.
+# DEADLINE_S.
 UNREACHABLE_FOR: Final = timedelta(minutes=15)
+# The engine ends its work by the deadline, with what is done; this side waits a little longer for that
+# answer. Both end before the reaper takes the job for lost (`tasks.reap_stale_jobs`).
+DEADLINE_S: Final = 5 * 3600
+ANSWER_S: Final = 300
 
 
 class EngineUnreachable(JobFailed):

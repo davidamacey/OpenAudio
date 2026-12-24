@@ -1,6 +1,7 @@
 <!-- Pull one sound out: say what, say where, listen to the two halves. -->
 <script lang="ts">
   import { separate } from '#lib/api/recordings.js';
+  import type { SeparateRequest } from '#lib/api/models.js';
   import { formatTimestamp } from '#lib/format.js';
   import { isFinished } from '#lib/jobs.js';
   import type { Workbench } from '#lib/workbench/state.svelte.js';
@@ -10,6 +11,8 @@
   import ResultItem from './ResultItem.svelte';
 
   let { workbench }: { workbench: Workbench } = $props();
+
+  type Preset = NonNullable<SeparateRequest['preset']>;
 
   const EXAMPLES = [
     'speech',
@@ -21,7 +24,7 @@
   ];
 
   let prompt = $state('');
-  let size = $state<'small' | 'base'>('small');
+  let preset = $state<Preset>('balanced');
   let residual = $state(true);
   let starting = $state(false);
 
@@ -44,7 +47,7 @@
         prompt: prompt.trim(),
         start_s: range?.start,
         end_s: range?.end,
-        size,
+        preset,
         keep_residual: residual,
       })
     );
@@ -90,14 +93,15 @@
       </label>
     </fieldset>
     <Segmented
-      label="Model"
+      label="Quality"
       showLabel
       options={[
-        { value: 'small', label: 'Small, faster' },
-        { value: 'base', label: 'Base, finer' },
+        { value: 'fast', label: 'Fast' },
+        { value: 'balanced', label: 'Balanced' },
+        { value: 'best', label: 'Best' },
       ]}
-      value={size}
-      onchange={(v) => (size = v as 'small' | 'base')}
+      value={preset}
+      onchange={(v) => (preset = v as Preset)}
     />
     <label class="flex items-center gap-2 text-body">
       <input type="checkbox" bind:checked={residual} />

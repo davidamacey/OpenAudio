@@ -2,7 +2,7 @@
   {
     "title": "Clean",
     "icon": "wand",
-    "desc": "Remove noise and level loudness with DPDFNet on the CPU. The result is a new recording; the original is never changed."
+    "desc": "Remove noise and level loudness. The result is a new recording; the original is never changed."
   },
   {
     "title": "Extract",

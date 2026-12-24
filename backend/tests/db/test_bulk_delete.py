@@ -73,6 +73,7 @@ def _clean_batch(db: Session, n: int) -> tuple[Job, list[Job]]:
     return batch, jobs_repo.children(db, batch.id)
 
 
+@pytest.mark.usefixtures("sound_engine")
 def test_deleting_the_active_recordings_of_a_batch_starts_its_next_wave(
     db: Session, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -88,6 +89,7 @@ def test_deleting_the_active_recordings_of_a_batch_starts_its_next_wave(
     assert batch.status == JobStatus.running
 
 
+@pytest.mark.usefixtures("sound_engine")
 def test_deleting_every_recording_of_a_batch_finishes_it(
     db: Session, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

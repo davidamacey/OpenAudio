@@ -97,25 +97,6 @@ def test_the_status_feed_marks_a_model_that_cannot_fit(
     assert small["available"] is True and small["reason"] is None
 
 
-def test_a_separation_size_that_cannot_fit_is_refused(
-    client: TestClient, _redis_in_memory: FakeRedis
-) -> None:
-    report(_redis_in_memory, 4.0)
-    assert operations(client)["separate"]["ready"] is True
-    resp = client.post(
-        "/v1/jobs",
-        json={
-            "operation": "separate",
-            "recording_id": RECORDING,
-            "params": {"prompt": "a dog", "size": "base"},
-        },
-    )
-    assert resp.status_code == 409 and "needs 5.0 GB" in resp.json()["detail"]
-    report(_redis_in_memory, 3.0)
-    separate = operations(client)["separate"]
-    assert separate["ready"] is False and "3.0 GB budget" in str(separate["reason"])
-
-
 def test_the_gpu_worker_reports_its_budget_when_it_starts(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:

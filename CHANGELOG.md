@@ -54,6 +54,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   names and has `source` (`engine` or `praat`), `rules_version`, `pitch_spread_st` and `loudness_db`
   besides. Figures Praat made stay until the step runs again. Step `voice` now needs the engine:
   without one a request for it is refused. The measures of a selection are still Praat's.
+- Noise removal and extraction by description are done by the audio engine, on the whole file or range instead of
+  25-second pieces, with its own progress and a cancel that stops the work. The run keeps the model, the settings and
+  the seed that were used. A busy engine is asked again; what it refuses is said in a sentence, such as the longest
+  recording its card takes. The new recordings and their run are stored together or not at all.
+- `separate` takes `preset` (`fast`, `balanced`, `best`), `seed` and `sound_spans` (where the sound is). The model
+  `size` of before is still understood: `small` is `fast`, `base` is `balanced`.
+- **Breaking:** cleaning needs the audio engine, so an install without a GPU no longer cleans. Cleaning and extraction
+  are refused there with the reason (`409 not_ready`).
 - The engine finds the number of speakers itself. `num_speakers`, `min_speakers` and `max_speakers` are used only
   without it; the job says so.
 - One language per recording: before, a recording in several languages was transcribed part by part, each with its

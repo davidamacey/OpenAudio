@@ -29,6 +29,7 @@ from app.workers.handlers.speech_write import (
     write_diarization,
     write_transcript,
 )
+from app.workers.storing import Files
 
 _TASKS: Final[dict[EngineStep, ModelTask]] = {
     "diarization": ModelTask.diarization,
@@ -55,11 +56,9 @@ class Outcome:
 
 
 @dataclass
-class Written:
-    """What a transaction has put down so far; decides which files go, whether it fails or not."""
+class Written(Files):
+    """What a transaction has put down so far."""
 
-    new_files: list[str] = field(default_factory=list)
-    unused: list[str] = field(default_factory=list)  # without a row once it is committed
     notices: list[Notice] = field(default_factory=list)
 
 

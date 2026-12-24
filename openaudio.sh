@@ -85,7 +85,7 @@ bring_up() {
     local args=(up -d --wait --wait-timeout 900 "$@") service
     if ! uses_gpu; then
         log_warn "GPU_DEVICE_ID=none: the GPU worker and the audio engine are not started, so diarization,"
-        log_warn "events, emotion, transcription and separation jobs will wait."
+        log_warn "events, emotion and transcription jobs will wait; cleaning and extraction are refused."
         docker compose rm --stop --force ot-engine
         # By name, so compose does not look for the image of an engine that will not run.
         args+=(--scale celery-gpu-worker=0)

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import AnyHttpUrl, BaseModel, Field, model_validator
+from pydantic import AnyHttpUrl, BaseModel, Field, StringConstraints, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from app.db.enums import Derivation, ModelTask, Origin, RecordingStatus
 from app.schemas.common import Wire
@@ -153,12 +154,49 @@ class CleanRequest(Wire):
     )
 
 
+class TimeRange(Wire):
+    start_s: float = Field(ge=0)
+    end_s: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> TimeRange:
+        if self.end_s <= self.start_s:
+            raise ValueError("end_s must be after start_s")
+        return self
+
+
+# The model size a job, a batch or a caller named before the engine did this, as the preset nearest to it.
+_PRESET_OF_SIZE = {"small": "fast", "base": "balanced"}
+
+
 class SeparateRequest(Wire):
-    prompt: str = Field(min_length=1, max_length=200)
+    prompt: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ] = Field(description="The sound to pull out, in English, such as `a dog barking`")
     start_s: float | None = Field(default=None, ge=0)
     end_s: float | None = Field(default=None, gt=0)
-    size: Literal["small", "base"] = "small"
+    sound_spans: list[TimeRange] = Field(
+        default_factory=list, max_length=64, description="Where the sound is, when that is known"
+    )
+    # `on` insists that the engine looks, which none has a model for yet: accepted, and not offered.
+    find_spans: Literal["auto", "off"] | SkipJsonSchema[Literal["on"]] = Field(
+        default="auto",
+        description="auto: the engine looks for the sound itself when it can and no places are given",
+    )
+    preset: Literal["fast", "balanced", "best"] = "balanced"
     keep_residual: bool = True
+    seed: int | None = Field(
+        default=None, ge=0, lt=2**64, description="The same seed gives the same result again"
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _size_before(cls, data: Any) -> Any:
+        size = data.get("size") if isinstance(data, dict) else None
+        if not isinstance(size, str) or size not in _PRESET_OF_SIZE:
+            return data
+        rest = {key: value for key, value in data.items() if key != "size"}
+        return {"preset": _PRESET_OF_SIZE[size], **rest}
 
     @model_validator(mode="after")
     def _range(self) -> SeparateRequest:
@@ -187,17 +225,6 @@ class SplitRequest(Wire):
     def _bounds(self) -> SplitRequest:
         if self.max_clip_s < self.min_clip_s:
             raise ValueError("max_clip_s must be at least min_clip_s")
-        return self
-
-
-class TimeRange(Wire):
-    start_s: float = Field(ge=0)
-    end_s: float = Field(gt=0)
-
-    @model_validator(mode="after")
-    def _ordered(self) -> TimeRange:
-        if self.end_s <= self.start_s:
-            raise ValueError("end_s must be after start_s")
         return self
 
 

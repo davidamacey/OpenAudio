@@ -136,7 +136,7 @@ def _reap(db: FakeDb, idle: set[str]) -> int:
 
 def test_a_step_waiting_behind_a_busy_gpu_queue_is_not_reaped(fake: FakeJobs) -> None:
     db = FakeDb(fake)
-    gpu_job, cpu_job = _waiting(fake, JobKind.diarization), _waiting(fake, JobKind.enhance)
+    gpu_job, cpu_job = _waiting(fake, JobKind.diarization), _waiting(fake, JobKind.trim)
     assert _reap(db, {"cpu"}) == 1
     assert fake.rows[gpu_job].status == JobStatus.queued
     assert fake.rows[cpu_job].status == JobStatus.failed

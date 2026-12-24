@@ -3960,25 +3960,60 @@
             ],
             "title": "End S"
           },
+          "find_spans": {
+            "default": "auto",
+            "description": "auto: the engine looks for the sound itself when it can and no places are given",
+            "enum": [
+              "auto",
+              "off"
+            ],
+            "title": "Find Spans",
+            "type": "string"
+          },
           "keep_residual": {
             "default": true,
             "title": "Keep Residual",
             "type": "boolean"
           },
+          "preset": {
+            "default": "balanced",
+            "enum": [
+              "fast",
+              "balanced",
+              "best"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
           "prompt": {
+            "description": "The sound to pull out, in English, such as `a dog barking`",
             "maxLength": 200,
             "minLength": 1,
             "title": "Prompt",
             "type": "string"
           },
-          "size": {
-            "default": "small",
-            "enum": [
-              "small",
-              "base"
+          "seed": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.8446744073709552e+19,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Size",
-            "type": "string"
+            "description": "The same seed gives the same result again",
+            "title": "Seed"
+          },
+          "sound_spans": {
+            "description": "Where the sound is, when that is known",
+            "items": {
+              "$ref": "#/components/schemas/TimeRange"
+            },
+            "maxItems": 64,
+            "title": "Sound Spans",
+            "type": "array"
           },
           "start_s": {
             "anyOf": [

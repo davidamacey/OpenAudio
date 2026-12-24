@@ -799,9 +799,12 @@ export type SearchResults = {
 
 export type SeparateRequest = {
   end_s?: number | null;
+  find_spans?: 'auto' | 'off';
   keep_residual?: boolean;
+  preset?: 'fast' | 'balanced' | 'best';
   prompt: string;
-  size?: 'small' | 'base';
+  seed?: number | null;
+  sound_spans?: Array<TimeRange>;
   start_s?: number | null;
 };
 

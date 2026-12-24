@@ -71,6 +71,14 @@ class UnderstandParams(EngineParams):
     options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
 
 
+class CleanParams(CleanRequest, EngineParams):
+    """Noise removal, by one call to the engine."""
+
+
+class SeparateParams(SeparateRequest, EngineParams):
+    """A separation, by one call to the engine."""
+
+
 class BatchParams(_Params):
     """A batch names its recordings; a worker creates its children (`work.expand_batch`).
     `recordings`: `listed` runs on `recording_ids`; `ready` and `ready_originals` (backfill) run on
@@ -100,8 +108,8 @@ JOB_PARAMS: dict[JobKind, type[BaseModel]] = {
     JobKind.emotion: StepParams,
     JobKind.transcription: StepParams,
     JobKind.features: StepParams,
-    JobKind.enhance: CleanRequest,
-    JobKind.separation: SeparateRequest,
+    JobKind.enhance: CleanParams,
+    JobKind.separation: SeparateParams,
     JobKind.export: ExportRequest,
     JobKind.cluster: ClusterRequest,
     JobKind.align: AlignRequest,
@@ -127,6 +135,10 @@ PARENT_KINDS = frozenset({JobKind.analyze, JobKind.batch, JobKind.pipeline})
 # Jobs that only wait for the audio engine, on a queue of their own: they need neither this app's GPU nor
 # a processor. Only these can be put back in the queue, which needs `first_try_at`.
 ENGINE_KINDS = frozenset(k for k, model in JOB_PARAMS.items() if issubclass(model, EngineParams))
+# Of these, the ones whose work is a job of the engine's own, by the same id: it goes on there without
+# this side until it is cancelled, and its failure leaves the other steps of an analysis what they need.
+# The others are one call, which ends with whoever made it.
+ENGINE_JOB_KINDS = frozenset({JobKind.understand})
 # Children of these run one after another; a batch runs its children side by side.
 SEQUENTIAL_KINDS = frozenset({JobKind.analyze, JobKind.pipeline})
 # Steps the engine can do, by the name of its slot. All that one recording needs go in one job, which

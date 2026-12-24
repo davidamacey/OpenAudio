@@ -49,7 +49,7 @@ def captured(db: Session) -> Iterator[list[tuple[str, Any]]]:
     conn = db.connection()
 
     def grab(_conn: Any, _cursor: Any, statement: str, params: Any, _ctx: Any, _many: bool) -> None:
-        if statement.lstrip().upper().startswith(("SELECT", "WITH", "UPDATE")):
+        if statement.lstrip().upper().startswith(("SELECT", "WITH", "UPDATE", "INSERT")):
             seen.append((statement, params))
 
     event.listen(conn, "before_cursor_execute", grab)
@@ -147,6 +147,10 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
         lambda db, _s: rec_repo.list_page(
             db, collection_id=None, status=None, derivation=None, q="rec 1", after=None, limit=50
         ),
+    ),
+    "collections of a new version": (
+        "ix_collection_recordings_recording_id",
+        lambda db, s: rec_repo.copy_collections(db, s["recs"][0].id, s["recs"][1].id),
     ),
     "recording families": (
         "ix_recordings_parent_id",

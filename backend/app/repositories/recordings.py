@@ -197,6 +197,18 @@ def link_collection(db: Session, collection_id: int, recording_ids: Sequence[int
     return len(result.all())
 
 
+def copy_collections(db: Session, from_recording: int, to_recording: int) -> None:
+    """Put a recording in every collection of another. ix_collection_recordings_recording_id."""
+    db.execute(
+        insert(CollectionRecording).from_select(
+            ["collection_id", "recording_id"],
+            select(CollectionRecording.collection_id, literal(to_recording)).where(
+                CollectionRecording.recording_id == from_recording
+            ),
+        )
+    )
+
+
 def unlink_collection(db: Session, collection_id: int, recording_ids: Sequence[int]) -> int:
     if not recording_ids:
         return 0

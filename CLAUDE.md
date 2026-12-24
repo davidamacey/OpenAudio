@@ -31,9 +31,11 @@ audio engine runs here), run_openwebui (chat tools call `/v1`).
 - `backend/app`: `api/` (thin routes) → `services/` → `repositories/` (all SQL). Jobs: `workers/`, queues `cpu`,
   `gpu` (one GPU worker, one job at a time), `engine` (waits for the audio engine: `workers/engine_job.py`) and `query` (short requests someone waits for, such as search). Model code only in `app/ml/runners/` behind
   `app/ml/runtime.py`; a different serving engine replaces that layer.
-- Models: DPDFNet (denoise, CPU), Silero VAD, pyannote community-1 (who spoke when), CED-base (sound events),
-  emotion2vec+, Parakeet and Whisper turbo (words), SAM Audio small/base (extract by description), VoxLingua107 (language per turn), CLAP2 (search by description),
+- Models: Silero VAD, pyannote community-1 (who spoke when), CED-base (sound events),
+  emotion2vec+, Parakeet and Whisper turbo (words), VoxLingua107 (language per turn), CLAP2 (search by description),
   Distill-MOS and Audiobox Aesthetics (quality), Voxtral Mini (questions).
+- Noise removal and separation are calls to the engine (`engine/media_calls.py`, `handlers/sound_tools.py`), at
+  `ENGINE_SOUND_URL` when that is set; nothing here does them without one.
 - Clip finding and duplicates use Olaf, built into the backend image; its index is under the media volume and
   `python -m app.cli.fingerprints rebuild` remakes it. `python -m app.cli.backfill --steps ...` fills old recordings.
 - "Read" questions send analysis text to `TEXT_LLM_URL`; "listen" questions send audio to Voxtral.

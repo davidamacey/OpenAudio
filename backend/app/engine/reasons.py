@@ -78,6 +78,15 @@ def notice_in_words(code: str, detail: str = "") -> str:
     return f"Note: {said}{f' ({detail})' if detail else ''}."
 
 
+# What a job of `capability.SOUND` does, by its model task.
+_SOUND_NAMES: Final = {"enhance": "noise removal", "separation": "sound separation"}
+
+
+def off_in_words(task: str, reason: str) -> str:
+    """Why nothing can do this now, for one who asks for it."""
+    return f"no {_SOUND_NAMES.get(task, task)}: {in_words(reason)}"
+
+
 def in_words(reason: str) -> str:
     """The engine's code or ours; a newer engine may have codes this list lacks."""
     return WHY.get(reason, f"the engine says {reason}")
