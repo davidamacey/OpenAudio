@@ -14,12 +14,14 @@ import { listTranscript } from '#lib/api/annotations.js';
 import { SvelteMap } from 'svelte/reactivity';
 import { getRecording, listVersions } from '#lib/api/recordings.js';
 import { listSpeakers, patchSpeaker } from '#lib/api/speakers.js';
+import { formatTimestamp } from '#lib/format.js';
 import { startJob } from '#lib/jobActions.js';
 import { concerns, isFinished } from '#lib/jobs.js';
 import { jobStore } from '#lib/stores/jobs.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { AnnotationEditor } from './editor.svelte';
 import { Player } from './player.svelte';
+import { emptyForm, type SeparationForm } from './separation';
 
 export class Workbench {
   recording = $state.raw<Recording | null>(null);
@@ -32,6 +34,8 @@ export class Workbench {
   #jobs = $state.raw<Job[]>([]);
   /** Goes up when the results were read again, for panels that keep a reading of their own. */
   revision = $state(0);
+  /** The form of the Extract tab: it outlives the tab, and the waveform draws its places. */
+  separation = $state<SeparationForm>(emptyForm());
   readonly player = new Player();
   readonly editor: AnnotationEditor;
 
@@ -39,6 +43,17 @@ export class Workbench {
     this.editor = new AnnotationEditor(id, undefined, (message) =>
       toast.error(`Not saved: ${message}`)
     );
+  }
+
+  /** Extract from the picked range only. */
+  workOnPicked(): void {
+    const range = this.player.region;
+    if (!range) return;
+    this.separation.part = true;
+    this.separation.from = formatTimestamp(range.start);
+    this.separation.to = formatTimestamp(range.end);
+    // Free for the next one, which may say where the sound is.
+    this.player.region = null;
   }
 
   /** Jobs of this recording, newest first, with their live state. */

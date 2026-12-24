@@ -367,6 +367,7 @@
               selected={editor.selected
                 ? { start: editor.selected.start_s, end: editor.selected.end_s }
                 : null}
+              marks={tab === 'extract' ? workbench.separation.spans : []}
               onselectedchange={(bounds) => setBounds(editor.selectedId, bounds)}
             />
           </div>
@@ -374,7 +375,10 @@
           <RangeBar
             {player}
             onlabel={() => addLabel()}
-            onextract={() => show('extract')}
+            onextract={() => {
+              workbench.workOnPicked();
+              show('extract');
+            }}
             onredact={() => show('edit')}
             onexport={() => openExport('audio')}
             onsimilar={findSimilar}

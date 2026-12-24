@@ -20,12 +20,15 @@
     player,
     recordingId,
     selected,
+    marks = [],
     onselectedchange,
   }: {
     player: Player;
     recordingId: string;
     /** The label being edited, drawn with drag handles. */
     selected?: Region | null;
+    /** Places to show and not to drag: where a described sound is. */
+    marks?: Region[];
     onselectedchange: (bounds: Region) => void;
   } = $props();
 
@@ -44,6 +47,7 @@
 
   const RANGE = 'range';
   const SELECTED = 'selected';
+  const MARK = 'mark-';
 
   function mount(node: HTMLElement) {
     const data = peaks;
@@ -107,7 +111,7 @@
       // A drag on the waveform picks the range; the effect below redraws it as our own.
       plugin.enableDragSelection({ color: color('--color-accent-soft') });
       plugin.on('region-created', (region) => {
-        if (region.id === RANGE || region.id === SELECTED) return;
+        if (region.id === RANGE || region.id === SELECTED || region.id.startsWith(MARK)) return;
         player.region = { start: region.start, end: region.end };
         region.remove();
       });
@@ -129,10 +133,22 @@
     const plugin = regions;
     const range = player.region;
     const current = selected;
+    const places = marks;
     if (!plugin) return;
     untrack(() => {
       plugin.clearRegions();
       const css = (name: string) => getComputedStyle(document.body).getPropertyValue(name);
+      places.forEach((place, i) =>
+        plugin.addRegion({
+          id: `${MARK}${i}`,
+          start: place.start,
+          end: place.end,
+          color: css('--color-warn-soft'),
+          content: 'sound',
+          drag: false,
+          resize: false,
+        })
+      );
       if (current) {
         plugin.addRegion({
           id: SELECTED,
