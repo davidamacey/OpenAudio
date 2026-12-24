@@ -120,6 +120,17 @@ def current_run(
     ).one_or_none()
 
 
+def last_reason(db: Session, recording_id: int, kind: ModelTask) -> str | None:
+    """Why the newest run of this kind has no result, or a part of one. ix_analysis_runs_recording_id, then
+    a sort: by id alone, the planner walks the runs of every recording from the newest."""
+    return db.scalar(
+        select(AnalysisRun.slot_reason)
+        .where(AnalysisRun.recording_id == recording_id, AnalysisRun.kind == kind)
+        .order_by(AnalysisRun.started_at.desc(), AnalysisRun.id.desc())
+        .limit(1)
+    )
+
+
 def has_complete_run(db: Session, recording_id: int, kind: ModelTask) -> bool:
     """uq_analysis_runs_current. Whether the current result covers the whole recording: all but an engine
     slot that ended `partial`."""

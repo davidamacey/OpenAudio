@@ -249,6 +249,21 @@ export type ErrorBody = {
   detail: string;
 };
 
+export type EventPreview = {
+  events: Array<FoundEvent>;
+  scores_id: string;
+  threshold: number;
+};
+
+export type EventScores = {
+  incomplete?: string | null;
+  lowest_threshold?: number;
+  scores_id?: string | null;
+  threshold?: number | null;
+  top_k?: number | null;
+  unavailable?: string | null;
+};
+
 export type ExportRequest = {
   collection_id?: string | null;
   end_s?: number | null;
@@ -300,6 +315,13 @@ export type Formants = {
   f1: Array<number | null>;
   f2: Array<number | null>;
   f3: Array<number | null>;
+};
+
+export type FoundEvent = {
+  confidence: number;
+  end_s: number;
+  label: string;
+  start_s: number;
 };
 
 export type Gpu = {
@@ -433,6 +455,11 @@ export type JobStep = {
   progress: number;
   recording_id?: string | null;
   status: JobStatus;
+};
+
+export type KeepThreshold = {
+  scores_id: string;
+  threshold: number;
 };
 
 export type LabelClass = {

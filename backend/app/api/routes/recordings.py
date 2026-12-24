@@ -10,7 +10,8 @@ from fastapi.responses import FileResponse
 
 from app.api.deps import Config, Db, Store
 from app.db.enums import Derivation, RecordingStatus, RequestedVia
-from app.schemas.common import DeleteIds, Limit, Page
+from app.schemas.common import Count, DeleteIds, Limit, Page
+from app.schemas.event_scores import EventPreview, EventScores, KeepThreshold, Threshold
 from app.schemas.recordings import (
     BulkDelete,
     IngestAccepted,
@@ -20,7 +21,7 @@ from app.schemas.recordings import (
     RecordingUpdate,
     UrlImport,
 )
-from app.services import ingest, recordings
+from app.services import event_scores, ingest, recordings
 
 router = APIRouter(prefix="/recordings", tags=["recordings"])
 
@@ -141,3 +142,23 @@ def verify_original(db: Db, recording_id: UUID) -> IntegrityCheck:
 @router.get("/{recording_id}/verify/{check_id}")
 def get_verify(db: Db, recording_id: UUID, check_id: UUID) -> IntegrityCheck:
     return recordings.verify_status(db, recording_id, check_id)
+
+
+@router.get("/{recording_id}/event-scores")
+def get_event_scores(db: Db, store: Store, recording_id: UUID) -> EventScores:
+    """Whether the sound events can be found again at another threshold, and from which one on."""
+    return event_scores.available(db, store, recording_id)
+
+
+@router.get("/{recording_id}/event-scores/events")
+def preview_events(
+    db: Db, store: Store, recording_id: UUID, threshold: Annotated[Threshold, Query()]
+) -> EventPreview:
+    """The sound events at this threshold, from the stored scores: no model runs, nothing changes."""
+    return event_scores.preview(db, store, recording_id, threshold)
+
+
+@router.post("/{recording_id}/event-scores/keep")
+def keep_events(db: Db, store: Store, recording_id: UUID, body: KeepThreshold) -> Count:
+    """Make the events at this threshold the recording's own; the ones a person edited stay."""
+    return event_scores.keep(db, store, recording_id, body)

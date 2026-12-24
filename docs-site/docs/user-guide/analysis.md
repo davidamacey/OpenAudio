@@ -59,6 +59,14 @@ Speaker detection gives "Speaker 1", "Speaker 2" and so on, and marks overlapped
 Sound events use the 527 AudioSet classes. The default threshold is 0.3; raise it on the Settings page for fewer
 marks.
 
+When the audio engine did the analysis, the timeline has a **Sound event sensitivity** slider. Moving it shows the
+events of another threshold in a preview lane at once, from the scores the analysis stored; nothing is analysed
+again. **Keep this** makes them the recording's events; labels you made or edited stay. The preview is approximate:
+it knows one score for each window of the recording, so a new analysis can find other start and end times and other
+names. For recordings of more than about 2 hours only the 20 highest scores of each window are stored, and the
+slider ends at the threshold below which they are not enough. When there are no stored scores the slider is off and
+says why.
+
 ## Emotion
 
 Each speech turn gets one of: angry, disgusted, fearful, happy, neutral, other, sad, surprised or unknown.

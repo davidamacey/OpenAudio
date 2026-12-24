@@ -48,17 +48,20 @@ export function annotationColor(a: Annotation, speakers: Speaker[], classes: Lab
   return labelClass ? paletteColor(labelClass.color_index) : `var(--color-layer-${a.layer})`;
 }
 
-/** Greedy interval packing over items already sorted by start. */
-function pack(items: LaneItem[]): number {
+/** The sub-row of each span, so that overlapping ones stay visible: greedy, over spans sorted by start. */
+export function packRows(spans: { start_s: number; end_s: number }[]): number[] {
   const ends: number[] = [];
-  for (const item of items) {
-    let row = ends.findIndex((end) => end <= item.annotation.start_s);
+  return spans.map((span) => {
+    let row = ends.findIndex((end) => end <= span.start_s);
     if (row < 0) row = ends.length;
-    ends[row] = item.annotation.end_s;
-    item.row = row;
-  }
-  return Math.max(1, ends.length);
+    ends[row] = span.end_s;
+    return row;
+  });
 }
+
+/** How many rows a lane needs; one when it is empty. */
+export const rowCount = (rows: number[]): number =>
+  rows.reduce((most, row) => Math.max(most, row + 1), 1);
 
 /** The `label` lane is always present: it is where hand labelling happens. */
 export function buildLanes(
@@ -69,13 +72,14 @@ export function buildLanes(
   const lanes: Lane[] = [];
   const sorted = [...annotations].sort((a, b) => a.start_s - b.start_s);
   const add = (key: string, title: string, list: Annotation[]) => {
-    const items = list.map((annotation) => ({
+    const rows = packRows(list);
+    const items = list.map((annotation, i) => ({
       annotation,
       text: annotationText(annotation, speakers, classes),
       color: annotationColor(annotation, speakers, classes),
-      row: 0,
+      row: rows[i],
     }));
-    lanes.push({ key, title, items, rows: pack(items) });
+    lanes.push({ key, title, items, rows: rowCount(rows) });
   };
   for (const layer of ORDER) {
     const list = sorted.filter((a) => a.layer === layer);

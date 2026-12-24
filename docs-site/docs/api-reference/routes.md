@@ -23,6 +23,9 @@ authentication, paging, errors and jobs.
 | PATCH | `/api/v1/recordings/{recording_id}` | Update Recording |
 | DELETE | `/api/v1/recordings/{recording_id}` | Delete Recording |
 | GET | `/api/v1/recordings/{recording_id}/audio` | Get Audio |
+| GET | `/api/v1/recordings/{recording_id}/event-scores` | Whether the sound events can be found again at another threshold, and from which one on. |
+| GET | `/api/v1/recordings/{recording_id}/event-scores/events` | The sound events at this threshold, from the stored scores: no model runs, nothing changes. |
+| POST | `/api/v1/recordings/{recording_id}/event-scores/keep` | Make the events at this threshold the recording's own; the ones a person edited stay. |
 | GET | `/api/v1/recordings/{recording_id}/peaks` | Get Peaks |
 | POST | `/api/v1/recordings/{recording_id}/verify` | Queue a hash of the untouched original, compared with the sha256 stored at ingest. |
 | GET | `/api/v1/recordings/{recording_id}/verify/{check_id}` | Get Verify |

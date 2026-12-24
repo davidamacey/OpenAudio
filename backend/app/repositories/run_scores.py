@@ -2,14 +2,28 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
+from typing import Any
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.db.enums import ModelTask
 from app.db.models import AnalysisRun, RunScores
+from app.repositories.analysis import SlotOutcome
 from app.storage.scores import StoredScores
+
+
+@dataclass(frozen=True)
+class CurrentRun:
+    """The current run of a kind, with what a run made from its scores takes over."""
+
+    id: int
+    model_version_id: int | None
+    params: dict[str, Any]
+    outcome: SlotOutcome | None  # None: a Python step made it
+    engine_version: str | None
+    scores: StoredScores | None
 
 
 def add(db: Session, run_id: int, stored: StoredScores) -> None:
@@ -29,20 +43,43 @@ def move(db: Session, from_run: int, to_run: int) -> None:
     ).one()
 
 
-def of_current(db: Session, recording_id: int, kind: ModelTask) -> StoredScores | None:
-    """uq_analysis_runs_current, then pk_run_scores. None: no current run, or one without scores."""
-    row = db.scalars(
-        select(RunScores)
-        .join(AnalysisRun, AnalysisRun.id == RunScores.run_id)
+def current(db: Session, recording_id: int, kind: ModelTask) -> CurrentRun | None:
+    """uq_analysis_runs_current, then pk_run_scores: one query, so both are of the same run, and as the
+    database has them now."""
+    found = db.execute(
+        select(AnalysisRun, RunScores)
+        .outerjoin(RunScores, RunScores.run_id == AnalysisRun.id)
         .where(
             AnalysisRun.recording_id == recording_id,
             AnalysisRun.kind == kind,
             AnalysisRun.search_key == "",
             AnalysisRun.is_current,
         )
+        .execution_options(populate_existing=True)
     ).one_or_none()
-    if row is None:
+    if found is None:
         return None
+    run, row = found
+    outcome = None
+    if run.slot is not None and run.slot_state is not None:
+        outcome = SlotOutcome(run.slot, run.slot_state, run.slot_reason)
+    return CurrentRun(
+        id=run.id,
+        model_version_id=run.model_version_id,
+        params=dict(run.params),
+        outcome=outcome,
+        engine_version=run.engine_version,
+        scores=_stored(row) if row is not None else None,
+    )
+
+
+def of_current(db: Session, recording_id: int, kind: ModelTask) -> StoredScores | None:
+    """None: no current run, or one without scores."""
+    run = current(db, recording_id, kind)
+    return run.scores if run is not None else None
+
+
+def _stored(row: RunScores) -> StoredScores:
     return StoredScores(
         labels=row.labels,
         window_s=row.window_s,

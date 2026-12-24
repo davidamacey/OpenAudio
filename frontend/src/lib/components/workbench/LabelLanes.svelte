@@ -8,6 +8,7 @@
   import type { Lane, LaneItem } from '#lib/workbench/lanes.js';
   import type { Player } from '#lib/workbench/player.svelte.js';
   import { dragBounds, type Region } from '#lib/workbench/region.js';
+  import EventSensitivity from './EventSensitivity.svelte';
 
   let {
     lanes,
@@ -15,12 +16,18 @@
     selectedId,
     onselect,
     onbounds,
+    recordingId,
+    revision,
+    onresults,
   }: {
     lanes: Lane[];
     player: Player;
     selectedId: string;
     onselect: (id: string) => void;
     onbounds: (id: string, bounds: Region) => void;
+    recordingId: string;
+    revision: number;
+    onresults: () => void;
   } = $props();
 
   const span = $derived(Math.max(0.001, player.view.end - player.view.start));
@@ -177,4 +184,5 @@
       </div>
     </div>
   {/each}
+  <EventSensitivity {recordingId} {player} {revision} {onresults} />
 </div>

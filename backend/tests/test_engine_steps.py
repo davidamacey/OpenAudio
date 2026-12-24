@@ -16,12 +16,13 @@ from app.core.errors import Conflict
 from app.db.enums import RequestedVia
 from app.engine.client import EngineClient
 from app.engine.errors import EngineBroken
+from app.engine.reasons import WHY
 from app.jobs.params import ENGINE_STEPS, STEP_ORDER
 from app.schemas.recordings import AnalyzeOptions, EngineStep
 from app.schemas.system import AnalysisSettings
 from app.services import analysis_defaults, engine_steps, tool, work
 from app.workers.context import JobContext
-from app.workers.handlers import ingest, understand
+from app.workers.handlers import ingest
 from tests.engine.fake_engine import SECRET, FakeEngine, serving
 from tests.job_fakes import FakeDb, FakeJobs, scope
 
@@ -266,4 +267,4 @@ def test_every_reason_of_the_contract_has_words_for_the_user() -> None:
     known = "deadline does_not_fit no_room paused live_open not_in_stack not_installed not_offered"
     known += " licence load_failed no_turns needs_original hits_truncated result_too_large"
     known += " malformed_result no_report"
-    assert set(understand._WHY) == set(known.split())
+    assert set(WHY) == set(known.split())

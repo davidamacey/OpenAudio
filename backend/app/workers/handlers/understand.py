@@ -30,6 +30,7 @@ from app.engine.analysis_result import (
     slot_ends,
 )
 from app.engine.client import EngineClient, get_client
+from app.engine.reasons import in_words
 from app.jobs.params import ENGINE_STEPS, NEEDS_SPEECH, UnderstandParams
 from app.ml.runtime import Span
 from app.repositories import analysis as repo
@@ -54,25 +55,6 @@ _TASKS: Final[dict[EngineStep, ModelTask]] = {
     "emotion": ModelTask.emotion,
     "language": ModelTask.language,
     "noise": ModelTask.noise,
-}
-_WHY: Final[dict[str, str]] = {
-    "deadline": "it did not finish in time",
-    "does_not_fit": "its model does not fit on the card",
-    "no_room": "there was no room for its model on the card",
-    "paused": "it is paused on the engine",
-    "live_open": "live sessions had the card",
-    "not_in_stack": "the engine has no model for it",
-    "not_installed": "its model is not installed on the engine",
-    "not_offered": "the engine does not offer it",
-    "licence": "the licence of its model is not accepted on the engine",
-    "load_failed": "its model could not be loaded",
-    "no_turns": "there was no speech to judge",
-    "needs_original": "it needs the original file",
-    "hits_truncated": "more was found than a result holds",
-    "result_too_large": "the recording is too long to keep the score of every window",
-    # Ours.
-    MALFORMED: "the engine's answer for it could not be read",
-    NO_REPORT: "the engine did not say how it ended",
 }
 
 
@@ -382,7 +364,7 @@ def _describe(outcomes: Sequence[_Outcome], notes: Sequence[str]) -> tuple[str, 
 
 
 def _sentence(o: _Outcome) -> str:
-    why = _WHY.get(o.end.reason or "", f"the engine says {o.end.reason}")
+    why = in_words(o.end.reason or "")
     if o.found is None:
         return f"No {o.step} result: {why}."
     if not o.kept:

@@ -20,6 +20,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   missing, the engine's version, what the model's licence allows, and the scores of every window (a file in
   the recording's folder, deleted with it). Label layer `sound_span` and model tasks `sound_spans` and `noise`
   are new in the API; nothing writes `sound_span` yet.
+- A sensitivity slider for sound events on the timeline, for recordings the audio engine analysed: it previews the
+  events of another threshold from the stored scores, without another analysis, and "Keep this" makes them the
+  recording's (`/recordings/{id}/event-scores`). The events are approximate, and the page says so.
 
 ### Removed
 

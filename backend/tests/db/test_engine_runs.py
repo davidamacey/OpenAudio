@@ -441,6 +441,8 @@ def test_the_current_run_and_its_scores_are_found_by_their_index(
     assert [n for n, plan in plans.items() if "uq_analysis_runs_current" not in plan] == []
     assert [n for n, plan in plans.items() if "Seq Scan" in plan] == []
     assert "pk_run_scores" in plans["scores"]
+    reason = plan_of(db, lambda: repo.last_reason(db, recs[7].id, ModelTask.events))
+    assert "ix_analysis_runs_recording_id" in reason
 
 
 # --- a database with rows in it ------------------------------------------------------------------
