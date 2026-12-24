@@ -63,5 +63,5 @@ def measure(
         step_s=voice.STEP_S,
         pitch_hz=result.track.pitch_hz,
         formants_hz=Formants(f1=result.track.f1_hz, f2=result.track.f2_hz, f3=result.track.f3_hz),
-        summary=VoiceSummary(**summary.as_dict()),
+        summary=VoiceSummary.model_validate(summary, from_attributes=True),
     )

@@ -108,7 +108,7 @@
 
   <section class="space-y-2" aria-label="Each speaker">
     <h3 class="text-title font-semibold">Each speaker</h3>
-    {#if job && (running || job.status === 'failed')}
+    {#if job && (running || job.status === 'failed' || job.status === 'skipped')}
       <OperationJob {job} {workbench} next="" />
     {/if}
     {#each tables as speakers, i (i)}

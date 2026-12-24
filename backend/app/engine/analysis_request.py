@@ -1,6 +1,6 @@
 """The engine request of an analysis: speakers and transcript, and which slots over which windows.
 
-Emotion, language and the noise report speak of who talks when. In a job that finds the speakers itself
+Emotion, language, the voice measures and the noise report speak of who talks when. In a job that finds the speakers itself
 they use those turns; otherwise they get the recording's current ones. The other slots cover the whole
 recording in windows of their own.
 """
@@ -25,9 +25,16 @@ MAX_WINDOWS: Final = 20_000
 TURN_MAX_S: Final = 30.0
 # Below this a turn is an edge of speech detection. What is too short to judge is the engine's to say.
 TURN_MIN_S: Final = 0.1
-# Slots whose windows are turns, and what a turn's window names for them: the noise report takes the
-# windows of `affect` as the speech, also when `affect` is not asked for.
-TURN_SLOTS: Final[dict[str, str]] = {"affect": "affect", "language": "language", "noise": "affect"}
+# Slots whose windows are turns, and what a turn's window names for them: the noise report and the
+# voice measures take the windows of `affect` as the speech, also when `affect` is not asked for.
+TURN_SLOTS: Final[dict[str, str]] = {
+    "affect": "affect",
+    "language": "language",
+    "noise": "affect",
+    "delivery": "affect",
+}
+# Slots without a model: they are asked for with yes, not with a name.
+_MEASURES: Final = frozenset({"noise", "delivery"})
 
 # The engine sends no score table above this (its `analysis.max_scores_mb`, which this is the default
 # of), and no contract field tells it or the shape of a table beforehand. So the size is worked out for
@@ -132,10 +139,10 @@ def _analysis(
     options: AnalyzeOptions,
     duration_s: float | None,
 ) -> pb.AnalysisOptions:
-    analysis = pb.AnalysisOptions(noise="noise" in slots)
+    # Pitch alone is in the delivery; jitter, shimmer and formants are in the report.
+    analysis = pb.AnalysisOptions(voice_report="delivery" in slots)
     for slot in slots:
-        if slot != "noise":
-            setattr(analysis, slot, "auto")
+        setattr(analysis, slot, True if slot in _MEASURES else "auto")
     if "events" in slots:
         analysis.event_threshold = options.event_threshold
         if _all_scores_fit(duration_s):

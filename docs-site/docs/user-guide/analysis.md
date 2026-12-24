@@ -21,11 +21,12 @@ workbench, from the bulk bar in the library, or automatically after upload.
 | Search by description | Lets Search find the recording | CLAP2 | yes | yes |
 | Duplicates | Copies and shared stretches | Olaf | no | yes |
 | Language | The language of each part | VoxLingua107 | yes | no |
-| Voice measurements | Pitch, formants and clarity per speaker | Praat | no | no |
+| Voice measurements | Pitch, formants and clarity per speaker | the audio engine | no | no |
 | Captions | A sentence about what is heard | Voxtral Mini | yes | no |
 | Background noise | How far speech is above the background, and loud sounds | the audio engine | no | no |
 
-The last four run only when you ask for them. Background noise needs the audio engine.
+The last four run only when you ask for them. Background noise and voice
+measurements need the audio engine.
 
 The GPU runs one job at a time. A model loads when it is first needed, which can take a minute.
 
@@ -35,8 +36,8 @@ A new run replaces the marks a model made. Marks you edited are kept.
 
 ## With the audio engine
 
-When a server has the audio engine, speakers, transcript, sound events, emotion, language and background noise run
-as one job, "Sound and voice analysis", which reads the recording once. No
+When a server has the audio engine, speakers, transcript, sound events, emotion, language, voice measurements and
+background noise run as one job, "Sound and voice analysis", which reads the recording once. No
 other model does one of these steps instead. One the engine cannot do is skipped, and the job says why: its model
 is not installed, it is paused or switched off, or this server has no engine. The other steps run all the same.
 When one of them has no result, or only a part of one, a complete earlier result stays and the job says why. A

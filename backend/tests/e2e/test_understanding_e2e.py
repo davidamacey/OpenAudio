@@ -81,6 +81,7 @@ def test_both_speakers_get_voice_stats(api: Api) -> None:
     speakers = api.get(f"/api/v1/recordings/{rec['id']}/speakers")
     assert len(speakers) == 2
     assert all(s["voice_stats"] and s["voice_stats"]["f0_median_hz"] for s in speakers)
+    assert {s["voice_stats"]["source"] for s in speakers} == {"engine"}
 
 
 # ---- search -------------------------------------------------------------------------------------

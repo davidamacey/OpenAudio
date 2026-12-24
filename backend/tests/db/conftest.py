@@ -25,6 +25,7 @@ from app.workers import context, engine_job
 from app.workers.handlers import understand
 from tests.engine.fake_engine import SECRET, FakeEngine, serving
 
+type Counted = Callable[[Session], AbstractContextManager[list[str]]]
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
 
@@ -113,12 +114,18 @@ def committed(engine: Engine) -> Iterator[Callable[[], Session]]:
 
 
 @pytest.fixture
-def queries(db: Session) -> Callable[[], AbstractContextManager[list[str]]]:
+def queries(db: Session, counted: Counted) -> Callable[[], AbstractContextManager[list[str]]]:
     """`with queries() as seen:` collects every statement the `db` session sends meanwhile (an
     executemany counts once), for tests that a request's query count does not grow with its input."""
+    return lambda: counted(db)
+
+
+@pytest.fixture
+def counted() -> Counted:
+    """As `queries`, of the session it is given."""
 
     @contextmanager
-    def counting() -> Iterator[list[str]]:
+    def counting(db: Session) -> Iterator[list[str]]:
         seen: list[str] = []
         conn = db.connection()
 

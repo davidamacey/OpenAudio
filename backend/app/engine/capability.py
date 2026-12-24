@@ -19,6 +19,7 @@ _CAPABILITY: Final[Mapping[str, str]] = {
     "affect": "emotion",
     "language": "spoken_language",
     "noise": "noise_level",
+    "delivery": "delivery",
 }
 _ON: Final = "on"
 _ON_AFTER_RESTART: Final = "on after restart"

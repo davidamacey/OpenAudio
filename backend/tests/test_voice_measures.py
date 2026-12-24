@@ -57,5 +57,7 @@ def test_silence_and_slivers_give_empty_values() -> None:
 def test_summary_pools_several_stretches() -> None:
     parts = [measure(harmonic_tone(120.0, 1.0), SR), measure(harmonic_tone(240.0, 1.0), SR)]
     summary = summarize(parts)
+    # Of 100 values at 120 and 100 at 240: the middle, as the median of a list has it.
+    assert summary.f0_median_hz == pytest.approx(180.0, abs=3.0)
     assert summary.f0_min_hz == pytest.approx(120.0, abs=3.0)
     assert summary.f0_max_hz == pytest.approx(240.0, abs=3.0)

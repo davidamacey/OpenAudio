@@ -1,5 +1,5 @@
 """Catalog entries for the two CPU tools that hold no model in memory: Olaf (fingerprints) and Praat
-through Parselmouth (voice measures). Loading is a no-op; the revision names the exact build."""
+through Parselmouth (the voice measures of a selection). Loading is a no-op; the revision names the exact build."""
 
 from __future__ import annotations
 

@@ -22,14 +22,15 @@ from app.jobs.params import ENGINE_STEPS, STEP_ORDER
 from app.schemas.recordings import AnalyzeOptions, EngineStep
 from app.schemas.system import AnalysisSettings
 from app.services import analysis_defaults, engine_steps, jobs, tool, work
-from app.workers.context import JobContext
+from app.workers.context import JobContext, JobFailed
 from app.workers.handlers import ingest
+from app.workers.tasks import load_handler
 from tests.engine.fake_engine import SECRET, FakeEngine, off, serving
 from tests.job_fakes import FakeDb, FakeJobs, scope
 
 ENGINE = "http://ot-engine:8711"
 ALL: frozenset[EngineStep] = frozenset(
-    {"diarization", "transcription", "events", "emotion", "language", "noise"}
+    {"diarization", "transcription", "events", "emotion", "language", "voice", "noise"}
 )
 
 
@@ -78,7 +79,6 @@ def test_one_child_for_all_engine_steps(build: Any) -> None:
     kids = build([s for s in STEP_ORDER if s != "vad"])
     assert kinds(kids) == [
         "understand",
-        "voice",
         "features",
         "quality",
         "embed",
@@ -91,6 +91,7 @@ def test_one_child_for_all_engine_steps(build: Any) -> None:
         "events",
         "emotion",
         "language",
+        "voice",
         "noise",
     ]
     assert kids[0].params["options"]["event_threshold"] == 0.6
@@ -112,9 +113,10 @@ def test_noise_is_measured_beside_speech_that_was_looked_for(build: Any) -> None
     assert kinds(build(["noise"])) == ["vad", "understand"]
 
 
-def test_a_step_only_the_engine_does_is_refused_without_it(build: Any) -> None:
-    with pytest.raises(Conflict, match="only the audio engine does noise") as refused:
-        build(["events", "noise"], "")
+@pytest.mark.parametrize("step", ["noise", "voice"])
+def test_a_step_only_the_engine_does_is_refused_without_it(build: Any, step: str) -> None:
+    with pytest.raises(Conflict, match=f"only the audio engine does {step}") as refused:
+        build(["events", step], "")
     assert refused.value.code == "not_ready"
 
 
@@ -138,11 +140,28 @@ def test_languages_are_told_with_a_transcript_when_the_engine_can(
 
 
 def test_a_step_here_still_needs_stored_speech(build: Any, saved: AnalysisSettings) -> None:
-    """The transcript of the engine stores no speech regions, and `voice` runs in another job."""
+    """The transcript of the engine stores no speech regions, and `quality` runs in another job."""
     saved.engine_steps_off = ["language"]
-    kids = build(["transcription", "voice"])
-    assert kinds(kids) == ["vad", "understand", "voice"]
-    assert kinds(build(["diarization", "voice"])) == ["understand", "voice"]
+    kids = build(["transcription", "quality"])
+    assert kinds(kids) == ["vad", "understand", "quality"]
+    assert kinds(build(["diarization", "quality"])) == ["understand", "quality"]
+
+
+def test_voices_are_measured_in_the_job_that_finds_the_speakers(build: Any) -> None:
+    [kid] = build(["voice", "diarization"])
+    assert kid.params["steps"] == ["diarization", "voice"]
+    assert kinds(build(["voice"])) == ["vad", "understand"]
+
+
+def test_a_tool_request_for_voices_needs_the_engine(
+    monkeypatch: pytest.MonkeyPatch, saved: AnalysisSettings
+) -> None:
+    """Praat is still in the image, for a selection; it does not make this one ready."""
+    monkeypatch.setattr(get_settings(), "engine_url", "")
+    found = tool._engine_tasks(cast(Session, None), engine_steps.why_off())
+    assert found == {"voice": "not_deployed", "noise": "not_deployed"}
+    reason = tool._tasks_off_reason(get_settings(), ("voice",), {}, found)
+    assert reason == "no voice: the audio engine is not deployed on this install"
 
 
 def test_a_tool_request_needs_no_model_here_for_what_the_engine_does() -> None:
@@ -205,12 +224,14 @@ def test_what_is_off_has_the_engines_reason(asked: FakeEngine) -> None:
         off("speakers", "does_not_fit", "diar"),
         pb.CapabilityStatus(name="spoken_language", state="on"),
         pb.CapabilityStatus(name="noise_level", state="on after restart"),
+        off("delivery", "paused"),
     ]
     assert reasons() == {
         "diarization": "does_not_fit",
         "events": "not_installed",
         "emotion": "paused",
         "noise": "after_restart",
+        "voice": "paused",
     }
 
 
@@ -218,7 +239,8 @@ def test_an_engine_that_lists_no_capabilities_does_not_offer_what_it_has_no_feat
     asked: FakeEngine,
 ) -> None:
     asked.features = ["jobs.analysis.affect", "jobs.analysis.noise", "jobs.diarize"]
-    assert reasons() == dict.fromkeys(("transcription", "events", "language"), "not_offered")
+    lacking = ("transcription", "events", "language", "voice")
+    assert reasons() == dict.fromkeys(lacking, "not_offered")
 
 
 @pytest.fixture
@@ -348,6 +370,20 @@ def test_a_retried_step_of_a_model_here_goes_to_the_engine(
     new = jobs.retry_job(cast(Session, FakeDb(fake)), old.public_id)
     assert (new.kind, new.params["steps"]) == (JobKind.understand, ["events"])
     assert new.params["options"]["event_threshold"] == 0.6
+
+
+def test_an_old_voice_job_goes_to_the_engine_or_says_where_it_went(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeJobs().install(monkeypatch)
+    monkeypatch.setattr(jobs.views, "job", lambda _db, job: job)
+    params = {"options": AnalyzeOptions().model_dump()}
+    old = fake.new(JobKind.voice, status=JobStatus.failed, params=params)
+    monkeypatch.setattr(get_settings(), "engine_url", ENGINE)
+    new = jobs.retry_job(cast(Session, FakeDb(fake)), old.public_id)
+    assert (new.kind, new.params["steps"]) == (JobKind.understand, ["voice"])
+    with pytest.raises(JobFailed, match="the audio engine measures voices now"):
+        load_handler(JobKind.voice)(cast(JobContext, None))
 
 
 def test_every_reason_of_the_contract_has_words_for_the_user() -> None:

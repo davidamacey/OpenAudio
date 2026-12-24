@@ -49,6 +49,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - With the audio engine, the transcript, the speakers and their voiceprints come from it, in the same job as the rest
   of the analysis. The speaker of every word is the one the engine names, no longer worked out from times; turns
   made by hand decide for their words.
+- The voice measures of each speaker (pitch, jitter, shimmer, clarity, formants) come from the audio engine, in the
+  same job as the rest, over all of a speaker's turns instead of the first minute of speech. `voice_stats` keeps its
+  names and has `source` (`engine` or `praat`), `rules_version`, `pitch_spread_st` and `loudness_db`
+  besides. Figures Praat made stay until the step runs again. Step `voice` now needs the engine:
+  without one a request for it is refused. The measures of a selection are still Praat's.
 - The engine finds the number of speakers itself. `num_speakers`, `min_speakers` and `max_speakers` are used only
   without it; the job says so.
 - One language per recording: before, a recording in several languages was transcribed part by part, each with its

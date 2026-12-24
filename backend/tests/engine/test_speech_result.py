@@ -214,13 +214,14 @@ def test_what_the_recogniser_did_other_than_asked_is_a_notice(
 
 
 def test_every_notice_of_the_engine_has_words() -> None:
-    """Listed from the engine's `family.rs` and `alone.rs` by hand; the last line is this app's own."""
+    """Listed from the engine's `family.rs` and `alone.rs` by hand; the last two lines are this app's own."""
     known = (
         "auto_task_translate auto_language_not_supported auto_vocabulary lid_unsupported_language"
     )
     known += " lid_low_confidence lid_recheck parakeet_not_served only_family_installed"
     known += " language_not_checked vocabulary_not_applied language_forced"
     known += " speaker_count_not_used one_language_per_file speaker_not_heard speaker_split"
+    known += " voices_without_speakers"
     assert set(reasons.NOTICES) == set(known.split())
     assert "engine says a_new_one (x)" in reasons.notice_in_words("a_new_one", "x")
 

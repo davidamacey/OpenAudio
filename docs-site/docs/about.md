@@ -20,7 +20,7 @@ non-commercial. SAM Audio has its own SAM License, which forbids some uses. See
 ## Other parts
 
 - Olaf audio fingerprinting (AGPL-3.0) is built into the backend image.
-- Praat through Parselmouth (GPL-3.0) makes the voice measurements.
+- Praat through Parselmouth (GPL-3.0) makes the voice measurements of a selection.
 - The interface styling comes from [OpenSpeakers](https://github.com/attevon-llc/OpenSpeakers) and Cropwright
   (AGPL-3.0). Icons by Lucide (ISC). Fonts Inter and JetBrains Mono (OFL-1.1).
 

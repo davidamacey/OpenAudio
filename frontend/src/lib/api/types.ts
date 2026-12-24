@@ -19,7 +19,7 @@ export type AlignRequest = {
 export type AnalysisSettings = {
   auto_analyze?: boolean;
   engine_steps_off?: Array<
-    'diarization' | 'transcription' | 'events' | 'emotion' | 'language' | 'noise'
+    'diarization' | 'transcription' | 'events' | 'emotion' | 'language' | 'voice' | 'noise'
   >;
   options?: AnalyzeOptions;
   steps?: Array<
@@ -823,9 +823,7 @@ export type Speaker = {
   recording_id: string;
   segment_count: number;
   speech_s: number;
-  voice_stats?: {
-    [key: string]: number | null;
-  } | null;
+  voice_stats?: VoiceStats | null;
 };
 
 export type SpeakerMatch = {
@@ -949,6 +947,24 @@ export type UrlImport = {
   analyze?: boolean | null;
   collection_id?: string | null;
   url: string;
+};
+
+export type VoiceStats = {
+  f0_max_hz?: number | null;
+  f0_median_hz?: number | null;
+  f0_min_hz?: number | null;
+  f1_hz?: number | null;
+  f2_hz?: number | null;
+  f3_hz?: number | null;
+  hnr_db?: number | null;
+  jitter_pct?: number | null;
+  loudness_db?: number | null;
+  measured_s?: number | null;
+  pitch_spread_st?: number | null;
+  rules_version?: string | null;
+  shimmer_pct?: number | null;
+  source?: 'engine' | 'praat';
+  voiced_fraction: number;
 };
 
 export type VoiceSummary = {
