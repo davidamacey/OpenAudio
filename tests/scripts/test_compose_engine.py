@@ -166,6 +166,59 @@ def test_a_stopping_engine_worker_has_time_to_give_its_jobs_back(files: str) -> 
     assert lock_s is not None and grace == "1m30s" and int(lock_s[1]) < 90
 
 
+# --- images of a second instance -------------------------------------------------------------------
+
+
+def images(files: str, **changes: str | None) -> dict[str, str]:
+    result = config(files, **changes)
+    assert result.returncode == 0, result.stderr
+    return {name: of["image"] for name, of in json.loads(result.stdout)["services"].items()}
+
+
+LOCAL = [s for s in EVERY_SET if "prod" not in s]
+
+
+@pytest.mark.parametrize("files", LOCAL)
+def test_a_second_instance_builds_under_names_of_its_own(files: str) -> None:
+    """A build that writes the first one's names would replace its images under it."""
+    others = {"redis", "ot-engine", "engine-models"}
+    first, second = images(files), images(files, COMPOSE_PROJECT_NAME="second")
+    assert not set(first.values()) & {v for k, v in second.items() if k not in others}
+    assert {k: v.replace("/second-", "/openaudio-") for k, v in second.items()} == {
+        k: v if "/" in v or k in others else v.replace("openaudio-", "second-")
+        for k, v in first.items()
+    }
+
+
+def test_the_first_instance_keeps_the_names_it_has() -> None:
+    """Else an installation from before would have to build again."""
+    names = ("backend", "celery-gpu-worker", "model-downloader", "frontend", "postgres")
+    dev, base = images(DEV), images(BASE)
+    assert [dev[n] for n in names] == [
+        "openaudio-backend:dev",
+        "openaudio-gpu:dev",
+        "openaudio-gpu:dev",
+        "openaudio-frontend:dev",
+        "davidamacey/openaudio-postgres:latest",
+    ]
+    assert [base[n] for n in names] == [
+        f"davidamacey/openaudio-{n}:latest"
+        for n in ("backend", "gpu", "gpu", "frontend", "postgres")
+    ]
+
+
+@pytest.mark.parametrize("files", [s for s in EVERY_SET if "prod" in s])
+def test_published_images_have_one_name_and_are_never_built(files: str) -> None:
+    changes = {"IMAGE_TAG": "9.9.9"}
+    first = images(files, **changes)
+    assert first == images(files, **changes, COMPOSE_PROJECT_NAME="second")
+    own = {v for k, v in first.items() if k not in ("redis", "ot-engine", "engine-models")}
+    assert own == {
+        f"davidamacey/openaudio-{n}:9.9.9" for n in ("backend", "gpu", "frontend", "postgres")
+    }
+    assert [n for n, of in rendered(files)["services"].items() if "build" in of] == []
+
+
 def test_no_file_chooses_a_card_itself() -> None:
     """Card 0 of a shared machine may be anybody's."""
     patterns = ["docker-compose*.yml", "*.sh", ".env.example", "scripts/**/*.sh"]

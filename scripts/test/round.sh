@@ -8,9 +8,10 @@
 #   --expect-head SHA  pin the commit: fail unless HEAD is SHA and the tree is clean
 #   --out DIR          results: status.tsv (one row per tier) and verdict.txt (names the commit)
 #
-# The stack tiers (stack, e2e, browser) replace the running instance's containers with the images the
-# images tier built. The gpu, stack and fresh tiers use GPU_DEVICE_ID, from the
-# environment or .env; check that the GPU is free first.
+# The stack tiers (stack, e2e, browser) replace the containers of the instance that COMPOSE_PROJECT_NAME names
+# with the images the images tier built; beside another installation give the round a name and ports of its own.
+# It is refused while a stack of that name runs from another folder. The gpu, stack and fresh tiers use
+# GPU_DEVICE_ID, from the environment or .env; check that the GPU is free first.
 # The images tier tags each image with the commit. A tier that starts the stack (stack, e2e, browser,
 # gpu, fresh) is `blocked`, not run, unless every image was built from this commit; a red image scan
 # alone does not block it. A red tier is never retried into green. Exit 0 only when every tier asked
@@ -18,6 +19,8 @@
 set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 2
+# shellcheck source=scripts/common.sh
+source scripts/common.sh
 
 DEV="COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml docker compose run --rm --no-deps -T"
 UNIT=".venv/bin/pytest -m 'not (db or gpu or e2e)' backend/tests tests/scripts integrations/openwebui/tests"
@@ -30,14 +33,16 @@ declare -A TIER_CMD=(
     [frontend]="cd frontend && npm ci && npm run check && npm run lint && npm test && npm run build"
     [images]="build_images"
     [db]="$DEV backend pytest -m db -p no:cacheprovider --timeout=300"
-    [stack]="./openaudio.sh start && ./openaudio.sh health"
+    [stack]="export IMAGE_TAG=\$ROUND_TAG; ./openaudio.sh start && ./openaudio.sh health"
     [e2e]="$DEV -e OPENAUDIO_E2E_URL=http://backend:8080 backend pytest -m e2e -p no:cacheprovider --timeout=900"
     [browser]="cd frontend && BASE_URL=\${BASE_URL:-http://localhost:5473} npm run test:e2e"
     [gpu]="$DEV celery-gpu-worker pytest -m gpu -p no:cacheprovider --timeout=900"
-    [fresh]="scripts/test/fresh_install.sh"
+    [fresh]="IMAGE_TAG=\$ROUND_TAG scripts/test/fresh_install.sh"
 )
 ORDER=(precommit unit shell frontend images db stack e2e browser gpu fresh)
 NEEDS_IMAGES=(stack e2e browser gpu fresh)
+# These start, replace or write to the instance that COMPOSE_PROJECT_NAME names.
+ON_THE_INSTANCE=(db stack e2e browser gpu)
 REQUIRED_TOOLS=(git bash docker npm trivy curl)
 MIN_FREE_GB=60
 TIER_TIMEOUT="${TIER_TIMEOUT:-5400}"
@@ -80,34 +85,33 @@ export ROUND_TAG
 
 # One image at a time, so a failed build or scan leaves the others built. build-push.sh tags a build
 # with --version before it scans it, so an image carrying ROUND_TAG was built from this commit
-# whether or not its scan passed.
+# whether or not its scan passed. No other tag is written: another instance on this machine may run the
+# release's version or `latest`.
 build_images() {
-    local name image rc=0
+    local name rc=0
     for name in $IMAGES; do
-        image="$REPOSITORY/openaudio-$name"
         scripts/build-push.sh --no-push --only "$name" --version="$ROUND_TAG" || rc=1
-        if docker image inspect "$image:$ROUND_TAG" > /dev/null 2>&1; then
-            # The tags the stack and the fresh install run.
-            docker tag "$image:$ROUND_TAG" "$image:$(< VERSION)" || rc=1
-            docker tag "$image:$ROUND_TAG" "$image:latest" || rc=1
-        fi
     done
     return "$rc"
 }
 export -f build_images
 
-image_id() { docker image inspect --format '{{.Id}}' "$1" 2> /dev/null; }
-
-# The images the stack would run that were not built from this commit; nothing when all were.
+# The images that were not built from this commit; nothing when all were.
 stale_images() {
-    local name image built stale=()
+    local name stale=()
     for name in $IMAGES; do
-        image="$REPOSITORY/openaudio-$name"
-        built="$(image_id "$image:$ROUND_TAG")"
-        [[ -n "$built" && "$(image_id "$image:latest")" == "$built"
-            && "$(image_id "$image:$(< VERSION)")" == "$built" ]] || stale+=("openaudio-$name")
+        docker image inspect "$REPOSITORY/openaudio-$name:$ROUND_TAG" > /dev/null 2>&1 || stale+=("openaudio-$name")
     done
     echo "${stale[*]}"
+}
+
+# The folder of another installation whose stack runs under this round's instance name; nothing when none does.
+foreign_stack() {
+    local folder
+    while read -r folder; do
+        [[ -z "$folder" || "$folder" == "$PWD" ]] || echo "$folder"
+    done < <(docker ps --filter "label=com.docker.compose.project=$(project_name)" \
+        --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u)
 }
 
 check_preflight() {
@@ -160,6 +164,15 @@ for tier in "${wanted[@]}"; do
         echo "unknown tier: $tier (one of ${ORDER[*]})" >&2
         exit 2
     }
+done
+for tier in "${ON_THE_INSTANCE[@]}"; do
+    [[ " ${wanted[*]} " =~ \ ${tier}\  ]] || continue
+    foreign="$(foreign_stack)"
+    [[ -z "$foreign" ]] || {
+        echo "refused: an instance named $(project_name) runs from $foreign; set COMPOSE_PROJECT_NAME and ports" >&2
+        exit 2
+    }
+    break
 done
 record() { # tier status seconds
     printf '%s\t%s\t%d\t%s\n' "$1" "$2" "$3" "$out/$1.log" >> "$out/status.tsv"

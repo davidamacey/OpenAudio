@@ -5,7 +5,7 @@
 #   Open WebUI:   append :docker-compose.openwebui.yml to any of them
 #
 # COMPOSE_PROJECT_NAME (default openaudio) names an instance: it overrides `name:` and prefixes every
-# container and volume, so a second instance needs only another name and other ports.
+# container, volume and image built here, so a second instance needs only another name and other ports.
 # https://docs.docker.com/compose/how-tos/project-name/
 #
 # Model weights come from MODEL_STORE_DIR, mounted read-only; scripts/download-models.sh fills it.
@@ -94,7 +94,7 @@ x-engine-image: &engine-image ${ENGINE_IMAGE:?name the audio engine image, see .
 # The API migrates the database when it starts, so everything that uses the schema waits for it.
 x-app: &app
   <<: *service
-  image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
+  image: davidamacey/${COMPOSE_PROJECT_NAME:-openaudio}-backend:${IMAGE_TAG:-latest}
   environment: *env
   depends_on:
     backend:
@@ -106,7 +106,7 @@ services:
   postgres:
     <<: *service
     container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-postgres
-    image: davidamacey/openaudio-postgres:${IMAGE_TAG:-latest}
+    image: davidamacey/${COMPOSE_PROJECT_NAME:-openaudio}-postgres:${IMAGE_TAG:-latest}
     # Here and below: a build from the checkout, never a registry image (the prod overlay pulls).
     pull_policy: never
     build:
@@ -281,7 +281,7 @@ services:
   celery-gpu-worker:
     <<: [*app, *gpu]
     container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-celery-gpu-worker
-    image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
+    image: davidamacey/${COMPOSE_PROJECT_NAME:-openaudio}-gpu:${IMAGE_TAG:-latest}
     pull_policy: never
     build:
       context: ./backend
@@ -313,7 +313,7 @@ services:
   celery-query-worker:
     <<: *app
     container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-celery-query-worker
-    image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
+    image: davidamacey/${COMPOSE_PROJECT_NAME:-openaudio}-gpu:${IMAGE_TAG:-latest}
     pull_policy: never
     command: >
       celery -A app.core.celery worker --loglevel=info -Q query
@@ -380,7 +380,7 @@ services:
   frontend:
     <<: *service
     container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-frontend
-    image: davidamacey/openaudio-frontend:${IMAGE_TAG:-latest}
+    image: davidamacey/${COMPOSE_PROJECT_NAME:-openaudio}-frontend:${IMAGE_TAG:-latest}
     pull_policy: never
     build:
       context: ./frontend
@@ -403,7 +403,7 @@ services:
   # its Python packages but gets no GPU. HF_TOKEN is passed here and nowhere else.
   model-downloader:
     <<: *service
-    image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
+    image: davidamacey/${COMPOSE_PROJECT_NAME:-openaudio}-gpu:${IMAGE_TAG:-latest}
     pull_policy: never
     profiles: [tools]
     restart: "no"

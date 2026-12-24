@@ -28,6 +28,7 @@ case "$1 ${2:-}" in
         ;;
     "image inspect") id_of "${!#}" ;;
     "tag "*) id="$(id_of "$2")" && echo "$3 $id" >> "$IMAGE_DB" ;;
+    "ps "*) printf '%s\n' "${RUNNING_FROM:-}" ;;
 esac
 FAKE
 cat > "$tmp/bin/trivy" << 'FAKE'
@@ -44,8 +45,9 @@ PATH="$tmp/bin:$PATH"
 cp "$ROOT/scripts/test/round.sh" "$project/scripts/test/"
 cp "$ROOT/scripts/build-push.sh" "$ROOT/scripts/common.sh" "$project/scripts/"
 cp "$ROOT/scripts/release/trivy_gate.sh" "$project/scripts/release/"
+export TAG_LOG="$tmp/tags"
 for script in openaudio.sh scripts/test/fresh_install.sh .venv/bin/pytest; do
-    printf '#!/bin/sh\nexit 0\n' > "$project/$script"
+    printf '#!/bin/sh\necho "$0 $IMAGE_TAG" >> "$TAG_LOG"\n' > "$project/$script"
     chmod +x "$project/$script"
 done
 echo 9.9.0 > "$project/VERSION"
@@ -64,6 +66,7 @@ ALL_TIERS="images,stack,e2e,browser,gpu,fresh"
 round() {
     status=0
     rm -rf "$tmp/out"
+    : > "$TAG_LOG"
     "$project/scripts/test/round.sh" --out "$tmp/out" --only "$1" > "$tmp/log" 2>&1 || status=$?
 }
 tier() { awk -F '\t' -v tier="$1" '$1 == tier { print $2 }' "$tmp/out/status.tsv"; }
@@ -73,8 +76,14 @@ stack_tiers() {
     echo "${out[*]}"
 }
 
+unset IMAGE_TAG COMPOSE_PROJECT_NAME COMPOSE_FILE
 round "$ALL_TIERS"
 check "a clean round passes" 0 "$status"
+tag="9.9.0-g$(git -C "$project" rev-parse --short=12 HEAD)"
+check "the stack and the fresh install run the round's images" "$tag" \
+    "$(awk '/openaudio.sh|fresh_install.sh/ { print $2 }' "$TAG_LOG" | sort -u)"
+check "no image of another instance is replaced: every tag written is the round's" "$tag" \
+    "$(awk '{ sub(/.*:/, "", $1); print $1 }' "$IMAGE_DB" | sort -u)"
 check "and runs every stack tier" "pass pass pass pass pass" "$(stack_tiers)"
 
 commit second
@@ -101,10 +110,16 @@ round images
 round stack
 check "and runs once the images are this commit's" pass "$(tier stack)"
 
-docker tag "davidamacey/openaudio-postgres:9.9.0-g$(git -C "$project" rev-parse --short=12 HEAD)" other
-echo "davidamacey/openaudio-postgres:latest id-elsewhere" >> "$IMAGE_DB"
+export RUNNING_FROM="$tmp/elsewhere"
 round stack
-check "a latest tag moved since the build blocks the tier" blocked "$(tier stack)"
+check "a stack of the same name from another folder is not replaced" 2 "$status"
+check_contains "the reason names it" "openaudio runs from $tmp/elsewhere" "$(cat "$tmp/log")"
+check "nothing ran" "" "$(cat "$TAG_LOG")"
+round images
+check "images alone touch no stack" 0 "$status"
+RUNNING_FROM="$(cd "$project" && pwd -P)" round stack
+check "the round's own stack is replaced" pass "$(tier stack)"
+unset RUNNING_FROM
 
 touch "$project/uncommitted"
 round stack

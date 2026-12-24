@@ -36,6 +36,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `./setup-openaudio.sh` once: it shows the cards with their free memory and never takes one in use by itself.
 - Stopping the engine's worker gives its jobs back to the queue at once, without counting a try. The engine goes on
   with them, and the next worker takes them over. A worker that lost a job no longer cancels it in the engine.
+- Images built from a checkout carry the instance's name (`COMPOSE_PROJECT_NAME`), so a second instance does not
+  replace those of the first; the names of the default instance are unchanged. The release round tags its images
+  with the commit only, and `scripts/build-push.sh` moves `latest` only when it pushes.
 - A job that is not running any more stops at its next progress and writes nothing, also when it waits for
   another try.
 
