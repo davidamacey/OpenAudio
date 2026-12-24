@@ -9,16 +9,22 @@ from typing import Any, cast
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
 from sqlalchemy.orm import Session
 
+from app.api.app import create_app
 from app.core.config import Settings, get_settings
 from app.core.errors import Conflict
-from app.db.enums import JobKind, JobStatus, RequestedVia
+from app.db.enums import JobKind, JobStatus, ModelTask, RequestedVia
+from app.db.session import get_db
+from app.engine._gen import engine_pb2 as pb
 from app.engine.client import EngineClient
 from app.jobs import flow
 from app.jobs.params import validate
-from app.schemas.recordings import BatchRequest, CleanRequest, SeparateRequest
-from app.services import analysis_defaults, engine_steps, jobs, tool, work
+from app.repositories.recordings import MakingRun
+from app.schemas.recordings import BatchRequest, CleanRequest, SeparateRequest, SoundTool
+from app.services import analysis_defaults, engine_steps, jobs, sound_tools, tool, work
 from tests.engine.fake_engine import SECRET, FakeEngine, off, serving
 from tests.job_fakes import FakeDb, FakeJobs
 
@@ -261,3 +267,125 @@ def test_an_engine_at_an_address_of_its_own_needs_no_card_here() -> None:
     assert not settings.model_copy(update=here).has_sound_engine
     assert settings.model_copy(update={**here, "engine_sound_url": ENGINE}).has_sound_engine
     assert settings.model_copy(update={"engine_url": ENGINE, "gpu_choice": "1"}).has_sound_engine
+
+
+# --- what the page asks before it offers them ---------------------------------------------------------
+
+
+def on(name: str) -> pb.CapabilityStatus:
+    return pb.CapabilityStatus(name=name, state="on")
+
+
+@pytest.mark.parametrize(
+    ("features", "spans", "offered"),
+    [
+        ([], None, ["auto", "off"]),
+        ([], off("sound_spans", "not_offered"), ["auto", "off"]),
+        (["jobs.analysis.sound_spans"], off("sound_spans", "paused"), ["auto", "off"]),
+        (["jobs.analysis.sound_spans"], on("sound_spans"), ["auto", "off", "on"]),
+    ],
+)
+def test_looking_for_the_places_is_offered_by_the_engine_alone(
+    engine: FakeEngine,
+    features: list[str],
+    spans: pb.CapabilityStatus | None,
+    offered: list[str],
+) -> None:
+    engine.features = ["media.separate", "media.denoise", *features]
+    engine.capabilities = [spans] if spans else []
+    found = sound_tools.tools()
+    assert found.separation.ready and found.enhance.ready
+    assert found.separation.find_spans == offered
+
+
+def test_the_page_is_told_what_a_request_would_be_told(engine: FakeEngine) -> None:
+    engine.features = ["media.denoise"]
+    engine.capabilities = [off("separation", "licence", "sam")]
+    found = sound_tools.tools()
+    assert found.enhance == SoundTool(ready=True)
+    with pytest.raises(Conflict) as refused:
+        work.separate(NO_DB, uuid4(), SeparateRequest(prompt="a"), via=RequestedVia.ui)
+    assert (found.separation.ready, found.separation.reason) == (False, str(refused.value))
+
+
+def test_an_engine_that_does_not_answer_is_no_reason_to_offer_less(engine: FakeEngine) -> None:
+    """The job waits for it, so only what is not known to be there is left out."""
+    engine.major = 2
+    found = sound_tools.tools()
+    assert found.separation.ready and found.separation.find_spans == ["auto", "off"]
+
+
+def _get(path: str, token: str, headers: dict[str, str]) -> Response:
+    values = {"postgres_password": "p1", "redis_password": "r1", "api_token": token}
+    settings = Settings.model_validate(values)
+    app = create_app(settings)
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[get_db] = lambda: None
+    with TestClient(app, raise_server_exceptions=False) as client:
+        return client.get(path, headers=headers)
+
+
+def test_the_route_answers_who_its_neighbours_answer() -> None:
+    """There are no accounts: a page of this app may ask, a page of another site may not, and the token
+    is for `/v1` alone."""
+    own = _get("/api/v1/sound-tools", "s3cret-token", {})
+    assert own.status_code == 200
+    not_deployed = "the audio engine is not deployed on this install"
+    assert own.json() == {
+        "enhance": {"ready": False, "reason": f"no noise removal: {not_deployed}"},
+        "separation": {
+            "ready": False,
+            "reason": f"no sound separation: {not_deployed}",
+            "find_spans": ["auto", "off"],
+        },
+    }
+    rebound = {"Host": "rebind.evil.example:5473", "Sec-Fetch-Site": "same-origin"}
+    here, neighbour = (
+        _get(path, "", rebound) for path in ("/api/v1/sound-tools", "/api/v1/recordings")
+    )
+    assert here.status_code == neighbour.status_code == 400
+    assert here.json() == neighbour.json()
+
+
+# --- how a result was made ------------------------------------------------------------------------------
+
+
+def _run(params: dict[str, Any], kind: ModelTask = ModelTask.separation) -> MakingRun:
+    return MakingRun(kind, params, None, "sam-audio-small", "r7", "SAM-License", "custom-terms")
+
+
+def test_a_result_says_what_ran_and_the_seed_exactly() -> None:
+    span = {"start_s": 6.0, "end_s": 7.0}
+    ran = {
+        "prompt": "a dog",
+        "start_s": 5.0,
+        "end_s": None,
+        "sound_spans": [span],
+        "find_spans": "auto",
+        "keep_residual": True,
+        "preset": "fast",
+        "seed": 2**63 + 5,
+        "watermark": "a1b2",
+        "device": "cuda",
+        "precision": "bf16",
+    }
+    made = sound_tools.made_by(_run(ran))
+    assert (made.model, made.licence, made.licence_use) == (
+        "sam-audio-small",
+        "SAM-License",
+        "custom-terms",
+    )
+    assert made.separated is not None
+    said = made.separated.model_dump()
+    assert said == {**{k: ran[k] for k in said}, "seed": "9223372036854775813"}
+    # What it says can be asked for again, digit for digit.
+    again = {k: v for k, v in said.items() if k != "watermark"}
+    assert SeparateRequest.model_validate(again).seed == 2**63 + 5
+
+
+def test_a_result_of_before_names_no_preset_and_unreadable_ones_only_the_model() -> None:
+    old = sound_tools.made_by(_run({**OLD_SEPARATION, "chunk_s": 30})).separated
+    assert old is not None and old.prompt == "a dog"
+    assert (old.preset, old.seed, old.watermark) == (None, None, None)
+    assert sound_tools.made_by(_run({"text": "a dog"})).separated is None
+    assert sound_tools.made_by(_run(OLD_CLEAN, ModelTask.enhance)).separated is None

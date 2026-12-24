@@ -15,6 +15,7 @@ from app.repositories import quality as quality_repo
 from app.repositories import recordings as rec_repo
 from app.schemas import jobs as wire_jobs
 from app.schemas import recordings as wire_rec
+from app.services.sound_tools import made_by
 
 
 def recordings(db: Session, rows: Sequence[Recording]) -> list[wire_rec.Recording]:
@@ -24,6 +25,7 @@ def recordings(db: Session, rows: Sequence[Recording]) -> list[wire_rec.Recordin
     parents = rec_repo.parent_public_ids(db, [r.parent_id for r in rows if r.parent_id])
     duplicates = matches_repo.duplicate_counts(db, ids)
     mos = quality_repo.speech_mos(db, ids)
+    runs = rec_repo.making_runs(db, [r.derived_by_run_id for r in rows if r.derived_by_run_id])
     return [
         wire_rec.Recording(
             id=r.public_id,
@@ -44,6 +46,7 @@ def recordings(db: Session, rows: Sequence[Recording]) -> list[wire_rec.Recordin
             analyses=analyses.get(r.id, []),
             duplicate_count=duplicates.get(r.id, 0),
             speech_mos=round(m, 2) if (m := mos.get(r.id)) is not None else None,
+            made_by=made_by(run) if (run := runs.get(r.derived_by_run_id or 0)) else None,
             created_at=r.created_at,
             updated_at=r.updated_at,
         )

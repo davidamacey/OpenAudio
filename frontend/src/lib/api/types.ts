@@ -516,6 +516,15 @@ export type Limits = {
   max_search_limit: number;
 };
 
+export type MadeBy = {
+  job_id?: string | null;
+  licence?: string | null;
+  licence_use?: string | null;
+  model: string;
+  revision: string;
+  separated?: Separated | null;
+};
+
 export type MatchKind = 'duplicate' | 'contains' | 'contained_in' | 'overlap';
 
 export type Matches = {
@@ -719,6 +728,7 @@ export type Recording = {
   duration_s?: number | null;
   error?: string | null;
   id: string;
+  made_by?: MadeBy | null;
   name: string;
   origin: Origin;
   original_filename?: string | null;
@@ -803,9 +813,27 @@ export type SeparateRequest = {
   keep_residual?: boolean;
   preset?: 'fast' | 'balanced' | 'best';
   prompt: string;
-  seed?: number | null;
+  seed?: number | string | null;
   sound_spans?: Array<TimeRange>;
   start_s?: number | null;
+};
+
+export type Separated = {
+  end_s?: number | null;
+  find_spans: 'auto' | 'off' | 'on';
+  keep_residual: boolean;
+  preset?: 'fast' | 'balanced' | 'best' | null;
+  prompt: string;
+  seed?: string | null;
+  sound_spans: Array<TimeRange>;
+  start_s?: number | null;
+  watermark?: string | null;
+};
+
+export type SeparationTool = {
+  find_spans: Array<'auto' | 'off' | 'on'>;
+  ready: boolean;
+  reason?: string | null;
 };
 
 export type SimilarRequest = {
@@ -813,6 +841,16 @@ export type SimilarRequest = {
   limit?: number;
   recording_id: string;
   start_s: number;
+};
+
+export type SoundTool = {
+  ready: boolean;
+  reason?: string | null;
+};
+
+export type SoundTools = {
+  enhance: SoundTool;
+  separation: SeparationTool;
 };
 
 export type Source = 'model' | 'model_edited' | 'human';

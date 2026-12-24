@@ -31,6 +31,7 @@ from app.engine._gen import engine_pb2 as pb
 from app.jobs import flow
 from app.repositories import analysis as repo
 from app.repositories import recordings as rec_repo
+from app.services import views
 from app.sound import audio as media_audio
 from app.sound.ffmpeg import Loudness
 from app.storage.local import LocalStorage
@@ -149,6 +150,25 @@ def test_run_records_the_used_seed_and_model(db: Session, media: Path) -> None:
         "custom-terms",
     )
     assert {c.derived_by_run_id for c in children(db, rec)} == {run.id}
+
+
+def test_the_page_of_results_says_how_each_was_made(db: Session, media: Path) -> None:
+    rec = original(db, media)
+    row = separate(db, rec, seed=7)
+    run_it(db, job(db, rec, JobKind.enhance, score_quality=False))
+    alone, stem, rest, clean = views.recordings(db, [rec, *children(db, rec)])
+    assert alone.made_by is None
+    assert stem.made_by is not None and stem.made_by == rest.made_by
+    assert (stem.made_by.job_id, stem.made_by.model) == (row.public_id, "sam-audio-small")
+    assert (stem.made_by.licence, stem.made_by.licence_use) == ("SAM-License", "custom-terms")
+    assert stem.made_by.separated is not None
+    assert (stem.made_by.separated.prompt, stem.made_by.separated.watermark) == ("a dog", "a1b2")
+    assert stem.made_by.separated.seed == str(2**63 + 5), "the one that ran"
+    assert clean.made_by is not None and clean.made_by.separated is None
+    db.delete(row)
+    db.commit()
+    made = views.recording(db, children(db, rec)[0]).made_by
+    assert made is not None and made.job_id is None and made.model == "sam-audio-small"
 
 
 def test_children_are_in_the_collections_of_their_parent(db: Session, media: Path) -> None:

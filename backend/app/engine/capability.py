@@ -26,6 +26,10 @@ SOUND: Final[Mapping[str, tuple[str, str]]] = {
     "enhance": ("noise_removal", "media.denoise"),
     "separation": ("separation", "media.separate"),
 }
+# The model that finds where a described sound is, which separation uses when it looks for the places itself.
+SPAN_FINDER: Final[Mapping[str, tuple[str, str]]] = {
+    "sound_spans": ("sound_spans", "jobs.analysis.sound_spans")
+}
 _ON: Final = "on"
 _ON_AFTER_RESTART: Final = "on after restart"
 NOT_INSTALLED: Final = "not_installed"
@@ -56,6 +60,11 @@ def slots_off(capacity: pb.CapacityResponse) -> dict[str, SlotOff]:
 def sound_off(capacity: pb.CapacityResponse) -> dict[str, SlotOff]:
     """As `slots_off`, for the jobs of `SOUND`."""
     return _off(capacity, SOUND)
+
+
+def finder_off(capacity: pb.CapacityResponse) -> dict[str, SlotOff]:
+    """As `slots_off`, for `SPAN_FINDER`: empty when the engine finds the places of a sound itself."""
+    return _off(capacity, SPAN_FINDER)
 
 
 def _off(

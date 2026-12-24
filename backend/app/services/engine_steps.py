@@ -22,7 +22,7 @@ from typing import Final
 from app.core.config import get_settings
 from app.core.errors import Conflict
 from app.db.enums import JobKind
-from app.engine.capability import SOUND, SlotOff, slots_off, sound_off
+from app.engine.capability import SOUND, SlotOff, finder_off, slots_off, sound_off
 from app.engine.client import get_client, get_sound_client
 from app.engine.errors import EngineError
 from app.engine.reasons import NOT_DEPLOYED, off_in_words
@@ -80,6 +80,7 @@ def _steps_off() -> Mapping[EngineStep, SlotOff]:
 
 _steps = _Asked(_steps_off)
 _sound = _Asked(lambda: sound_off(get_sound_client().capacity()))
+_finder = _Asked(lambda: finder_off(get_sound_client().capacity()))
 
 
 def on_engine() -> frozenset[EngineStep]:
@@ -106,6 +107,15 @@ def why_sound_off() -> Mapping[str, SlotOff]:
     return _sound.answer().off
 
 
+def finds_sound_spans() -> bool:
+    """Whether separation can look for the places of a sound itself, as the engine advertises it. No while
+    that is not known."""
+    if not get_settings().has_sound_engine:
+        return False
+    answer = _finder.answer()
+    return answer.problem is None and not answer.off
+
+
 def require_sound(kind: JobKind) -> None:
     """Refuse a job that nothing can do now, with the reason."""
     if kind in SOUND and (off := why_sound_off().get(kind)):
@@ -119,4 +129,4 @@ def problem() -> str | None:
 
 
 def forget() -> None:
-    _steps.last = _sound.last = None
+    _steps.last = _sound.last = _finder.last = None
