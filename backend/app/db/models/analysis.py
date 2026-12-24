@@ -143,7 +143,10 @@ class RunScores(Base):
         primary_key=True,
         autoincrement=False,
     )
-    labels: Mapped[list[str]] = mapped_column(JSONB)  # the model's, in its order
+    labels: Mapped[list[str]] = mapped_column(JSONB)  # in the table's order
+    # What the engine says of these names and of the rule its events follow (app/analysis/event_rule.py).
+    # Null: nothing, so no events may be made from the table.
+    declared: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     window_s: Mapped[float] = mapped_column(Double)
     rows: Mapped[int] = mapped_column(Integer)
     # Null: every label of a window. Else the file has only this many, the highest.
@@ -156,6 +159,7 @@ class RunScores(Base):
     __table_args__ = (
         CheckConstraint("encoding IN ('f16le', 'f32le')", name="encoding"),
         CheckConstraint("top_k BETWEEN 1 AND jsonb_array_length(labels)", name="top_k"),
+        CheckConstraint("jsonb_typeof(declared) = 'object'", name="declared"),
         # The file's layout: app/storage/scores.py.
         CheckConstraint(
             "rows >= 0 AND size_bytes = rows::bigint * (CASE WHEN top_k IS NULL "

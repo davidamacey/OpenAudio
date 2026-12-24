@@ -17,6 +17,8 @@ export interface Lane {
   title: string;
   items: LaneItem[];
   rows: number;
+  /** A model's marks that were kept from stored scores, not found by its own analysis. */
+  approximate: boolean;
 }
 
 const ORDER: Layer[] = [
@@ -63,6 +65,9 @@ export function packRows(spans: { start_s: number; end_s: number }[]): number[] 
 export const rowCount = (rows: number[]): number =>
   rows.reduce((most, row) => Math.max(most, row + 1), 1);
 
+export const isApproximate = (a: Annotation): boolean =>
+  a.source === 'model' && a.approximate === true;
+
 /** The `label` lane is always present: it is where hand labelling happens. */
 export function buildLanes(
   annotations: Annotation[],
@@ -79,7 +84,8 @@ export function buildLanes(
       color: annotationColor(annotation, speakers, classes),
       row: rows[i],
     }));
-    lanes.push({ key, title, items, rows: rowCount(rows) });
+    const approximate = list.some(isApproximate);
+    lanes.push({ key, title, items, rows: rowCount(rows), approximate });
   };
   for (const layer of ORDER) {
     const list = sorted.filter((a) => a.layer === layer);

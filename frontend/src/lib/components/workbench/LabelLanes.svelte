@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import { formatTimestamp } from '#lib/format.js';
-  import type { Lane, LaneItem } from '#lib/workbench/lanes.js';
+  import { isApproximate, type Lane, type LaneItem } from '#lib/workbench/lanes.js';
   import type { Player } from '#lib/workbench/player.svelte.js';
   import { dragBounds, type Region } from '#lib/workbench/region.js';
   import EventSensitivity from './EventSensitivity.svelte';
@@ -122,11 +122,9 @@
 <div class="space-y-1" role="group" aria-label="Timeline lanes">
   {#each lanes as lane (lane.key)}
     <div class="md:flex md:items-start" data-testid="lane" data-lane={lane.key}>
-      <p
-        class="truncate pr-2 text-caption leading-6 text-fg-3 md:w-28 md:shrink-0"
-        title={lane.title}
-      >
-        {lane.title}
+      <p class="pr-2 text-caption text-fg-3 md:w-28 md:shrink-0">
+        <span class="block truncate leading-6" title={lane.title}>{lane.title}</span>
+        {#if lane.approximate}<span class="block pb-1">approximate</span>{/if}
       </p>
       <!-- Dragging empty track is a shortcut for `[` and `]`. -->
       <div
@@ -154,9 +152,9 @@
             style="left: {percent(bounds.start)}%; width: max(0.375rem, {percent(bounds.end) -
               percent(bounds.start)}%); top: {item.row * 1.5 +
               0.0625}rem; border-color: {item.color}; background-color: color-mix(in srgb, {item.color} 25%, var(--color-surface-1))"
-            aria-label="{lane.title}: {item.text}, {formatTimestamp(
-              bounds.start
-            )} to {formatTimestamp(bounds.end)}"
+            aria-label="{lane.title}{isApproximate(item.annotation)
+              ? ' (approximate)'
+              : ''}: {item.text}, {formatTimestamp(bounds.start)} to {formatTimestamp(bounds.end)}"
             aria-pressed={active}
             title={item.text}
             onpointerdown={(e) => dragItem(e, item, 'move')}

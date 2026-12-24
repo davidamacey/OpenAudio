@@ -61,11 +61,20 @@ marks.
 
 When the audio engine did the analysis, the timeline has a **Sound event sensitivity** slider. Moving it shows the
 events of another threshold in a preview lane at once, from the scores the analysis stored; nothing is analysed
-again. **Keep this** makes them the recording's events; labels you made or edited stay. The preview is approximate:
-it knows one score for each window of the recording, so a new analysis can find other start and end times and other
-names. For recordings of more than about 2 hours only the 20 highest scores of each window are stored, and the
-slider ends at the threshold below which they are not enough. When there are no stored scores the slider is off and
-says why.
+again. The preview is approximate: it knows one score for each window of the recording, so a new analysis can find
+other start and end times.
+
+**Keep this** makes the previewed events the recording's events:
+
+- They replace the events the audio engine found. Only a new analysis brings those back.
+- Labels you made or edited stay. Events you deleted come back when they are among the previewed ones.
+- They stay marked as approximate: on the timeline, in the label list and beside the slider.
+
+For recordings of more than about 2 hours only the 20 highest scores of each window are stored, and the slider ends
+at the threshold below which they are not enough.
+
+The slider needs an audio engine that says how its stored scores may be used. With an engine that does not say it,
+the slider is off, and so it is when there are no stored scores. The text beside it gives the reason.
 
 ## Emotion
 

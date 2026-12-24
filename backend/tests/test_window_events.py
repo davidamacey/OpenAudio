@@ -1,17 +1,25 @@
-"""Sound events from stored window scores, against tables and answers written by hand, the cases of the
-engine's own join tests, and the rule written out slowly."""
+"""Sound events from stored window scores, against tables and answers written by hand, cases copied from
+the engine's join tests, and the rule written out slowly. The engine's own answers: `test_event_rule.py`."""
 
 from __future__ import annotations
 
 import tracemalloc
+from collections.abc import Callable
 from pathlib import Path
+from typing import Final
 from uuid import uuid4
 
 import numpy as np
 import pytest
 
 from app.analysis import window_events
-from app.analysis.window_events import TooManyEvents, find_events, lowest_threshold
+from app.analysis.window_events import (
+    MAX_EVENTS,
+    TooManyEvents,
+    covers,
+    find_events,
+    lowest_threshold,
+)
 from app.storage.local import LocalStorage
 from app.storage.scores import WindowScores, read_scores, write_scores
 
@@ -88,7 +96,7 @@ def test_the_scores_at_the_edge_count_in_both_encodings() -> None:
         ([(0, 4, 0.625), (4, 8, 0.75), (8, 9, 0.625)], 0.75, [(0, 9, 0.75)]),
     ],
 )
-def test_rethreshold_equals_the_engine(
+def test_the_cases_of_the_engines_join_with_a_window_as_a_step(
     hits: list[tuple[int, int, float]], on: float, want: list[tuple[int, int, float]]
 ) -> None:
     scores = np.zeros((1000, 1), "<f4")
@@ -140,11 +148,13 @@ def slowly(full: np.ndarray, threshold: float) -> set[Event]:
     return out
 
 
-def test_both_forms_equal_the_rule_written_out(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The highest 5 of 9 give the same events as all 9, down to the lowest threshold they allow."""
-    monkeypatch.setattr(
-        window_events, "_LABELS_AT_ONCE", 4
-    )  # 9 labels: three pieces, the last of one
+@pytest.mark.parametrize("at_once", [1, 27, 32 * 1024])  # a window, three, all of them
+def test_both_forms_equal_the_rule_written_out(
+    monkeypatch: pytest.MonkeyPatch, at_once: int
+) -> None:
+    """The highest 5 of 9 give the same events as all 9, down to the lowest threshold they allow, and a
+    sound that goes on over the pieces the table is read in stays one."""
+    monkeypatch.setattr(window_events, "_SCORES_AT_ONCE", at_once)
     numbers = np.random.default_rng(46).random((200, 9)) ** 8
     full = table(numbers.round(3).tolist())
     few = top(full, 5)
@@ -172,6 +182,23 @@ def test_the_highest_scores_answer_down_to_a_threshold_and_not_below() -> None:
     assert lowest_threshold(nothing) == 0.0 and found(nothing, 0.0) == []
 
 
+def test_a_tie_at_the_limit_of_the_highest_scores_is_refused() -> None:
+    """The lowest listed score of a window over 0.8 can round to a threshold of which 0.8 is below that
+    score again. A label that is not listed and scored the same would then count in the whole table only."""
+    rounded = 0
+    for score in (np.arange(1, 800) / 1000).astype("<f4"):
+        full = table([[0.9, float(score), float(score)]])
+        few, naive = top(full, 2), float(score) / 0.8
+        rounded += not covers(few, naive)
+        for threshold in (naive, lowest_threshold(few)):
+            if covers(few, threshold):
+                assert found(few, threshold) == found(full, threshold), (score, threshold)
+        lowest = np.float32(lowest_threshold(few))
+        assert covers(few, float(lowest))
+        assert not covers(few, float(np.nextafter(lowest, np.float32(0))))
+    assert rounded > 10, "no score of this test is at a rounding edge"
+
+
 def test_no_windows_are_no_events() -> None:
     assert found(WindowScores(np.empty(0), np.empty((0, 3), "<f4"), None), 0.0) == []
 
@@ -184,28 +211,52 @@ def test_more_events_than_can_be_shown_are_refused(monkeypatch: pytest.MonkeyPat
         found(column([*on_and_off, 0.9]), 0.5)
 
 
-def test_the_largest_table_is_read_in_pieces(tmp_path: Path) -> None:
-    """16 MiB, the most the engine sends: 527 labels as FP32."""
-    rows = 16 * 1024 * 1024 // (527 * 4)
-    scores = np.zeros((rows, 527), "<f4")
-    scores[100:200, 5] = 0.9
-    store = LocalStorage(tmp_path / "media")
-    names = [f"label {i}" for i in range(527)]
-    stored = write_scores(
+MIB: Final = 1024 * 1024
+
+
+def largest(store: LocalStorage, tmp: Path, top_k: int | None, loud: Callable[[int], np.ndarray]):
+    """16 MiB, the most the engine sends, with every score above the threshold where `loud` says so."""
+    width = top_k or 527
+    rows = 16 * MIB // (width * (4 if top_k is None else 6))
+    scores = np.where(loud(rows)[:, None], 0.9, 0.0).astype("<f4").repeat(width, axis=1)
+    index = np.tile(np.arange(width, dtype="<u2"), (rows, 1)).tobytes() if top_k else b""
+    return write_scores(
         store,
         uuid4(),
-        tmp_path,
-        labels=names,
+        tmp,
+        labels=[f"label {i}" for i in range(527)],
         start_s=np.arange(float(rows)).tolist(),
         window_s=1.0,
         encoding="f32le",
         values=scores.tobytes(),
+        label_index=index,
     )
+
+
+@pytest.mark.parametrize("top_k", [None, 20])
+@pytest.mark.parametrize("loud", ["always", "every other window"])
+def test_memory_does_not_grow_with_a_table_full_of_scores(
+    tmp_path: Path, top_k: int | None, loud: str
+) -> None:
+    """The bound is the one `window_events` states: 128 bytes for each score of a piece and for each
+    label's open sound, the starts, and the events (three numbers of 24 bytes, the object, its place in
+    the list)."""
+    store = LocalStorage(tmp_path / "media")
+    every = 1 if loud == "always" else 2
+    stored = largest(store, tmp_path, top_k, lambda rows: np.arange(rows) % every == 0)
+    bound = 128 * (window_events._SCORES_AT_ONCE + 527) + 8 * stored.rows + 256 * MAX_EVENTS
+    assert bound < 7 * MIB < stored.size_bytes / 2
+    table = read_scores(store, stored)
     tracemalloc.start()
     try:
-        events = find_events(read_scores(store, stored), names, 1.0, 0.3, None)
+        if loud == "always":
+            events = find_events(table, stored.labels, 1.0, 0.01, None)
+            assert len(events) == (top_k or 527)
+            assert {(e.start_s, e.end_s) for e in events} == {(0.0, float(stored.rows))}
+        else:
+            with pytest.raises(TooManyEvents):
+                find_events(table, stored.labels, 1.0, 0.01, None)
         _, most = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    assert [(e.start_s, e.end_s, e.label) for e in events] == [(100.0, 200.0, "label 5")]
-    assert most < stored.size_bytes / 4
+    assert most < bound, f"{most / MIB:.1f} MiB"

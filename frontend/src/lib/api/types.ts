@@ -66,6 +66,7 @@ export type AnalyzeRequest = {
 };
 
 export type Annotation = {
+  approximate?: boolean;
   attrs: {
     [key: string]: unknown;
   };
@@ -256,6 +257,7 @@ export type EventPreview = {
 };
 
 export type EventScores = {
+  approximate?: boolean;
   incomplete?: string | null;
   lowest_threshold?: number;
   scores_id?: string | null;

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -12,6 +12,9 @@ from app.db.enums import ModelTask
 from app.db.models import AnalysisRun, RunScores
 from app.repositories.analysis import SlotOutcome
 from app.storage.scores import StoredScores
+
+# In the params of a run whose events were found again from stored scores: they are approximate.
+RETHRESHOLD: Final = "rethreshold"
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,10 @@ class CurrentRun:
     outcome: SlotOutcome | None  # None: a Python step made it
     engine_version: str | None
     scores: StoredScores | None
+
+    @property
+    def approximate(self) -> bool:
+        return self.params.get(RETHRESHOLD) is True
 
 
 def add(db: Session, run_id: int, stored: StoredScores) -> None:
@@ -89,4 +96,5 @@ def _stored(row: RunScores) -> StoredScores:
         sha256=row.sha256,
         size_bytes=row.size_bytes,
         top_k=row.top_k,
+        declared=row.declared,
     )

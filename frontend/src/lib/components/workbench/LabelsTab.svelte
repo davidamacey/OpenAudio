@@ -6,7 +6,7 @@
   import { LAYER_LABEL, LAYERS } from '#lib/exports.js';
   import { formatTimestamp } from '#lib/format.js';
   import { labelClassStore } from '#lib/stores/labelClasses.svelte.js';
-  import { annotationColor, annotationText } from '#lib/workbench/lanes.js';
+  import { annotationColor, annotationText, isApproximate } from '#lib/workbench/lanes.js';
   import type { Workbench } from '#lib/workbench/state.svelte.js';
   import ErrorState from '../ui/ErrorState.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -213,8 +213,15 @@
               <span class="min-w-0 flex-1 truncate text-body">{text}</span>
               <span class="sr-only">{LAYER_LABEL[a.layer]}</span>
               {#if a.source === 'model'}
-                <span class="chip" title="Made by a model">
-                  Model{a.confidence == null ? '' : ` ${Math.round(a.confidence * 100)}%`}
+                <span
+                  class="chip"
+                  title={isApproximate(a)
+                    ? 'Kept from the scores of a model at another sensitivity'
+                    : 'Made by a model'}
+                >
+                  {isApproximate(a) ? 'Approximate' : 'Model'}{a.confidence == null
+                    ? ''
+                    : ` ${Math.round(a.confidence * 100)}%`}
                 </span>
               {:else if a.source === 'model_edited'}
                 <span class="chip chip-accent">Edited</span>

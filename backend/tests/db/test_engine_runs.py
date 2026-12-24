@@ -44,7 +44,9 @@ def store(tmp_path: Path) -> LocalStorage:
     return LocalStorage(tmp_path / "media")
 
 
-def _scores(store: LocalStorage, rec: Recording, tmp: Path, windows: int = 3) -> StoredScores:
+def _scores(
+    store: LocalStorage, rec: Recording, tmp: Path, windows: int = 3, declared: Any = None
+) -> StoredScores:
     numbers = [n / 100 for n in range(windows * 2)]
     return write_scores(
         store,
@@ -55,6 +57,7 @@ def _scores(store: LocalStorage, rec: Recording, tmp: Path, windows: int = 3) ->
         window_s=1.0,
         encoding="f32le",
         values=struct.pack(f"<{windows * 2}f", *numbers),
+        declared=declared,
     )
 
 
@@ -360,6 +363,7 @@ def test_a_search_leaves_what_another_search_found(db: Session) -> None:
         ({"top_k": 2}, "size"),
         ({"top_k": 0, "size_bytes": 24}, "top_k"),
         ({"top_k": 3, "size_bytes": 78}, "top_k"),
+        ({"declared": ["shown_names"]}, "declared"),
     ],
 )
 def test_a_row_that_does_not_fit_its_file_is_refused(
@@ -407,6 +411,20 @@ def test_a_table_of_the_highest_scores_fits(
     assert found == stored
     index = read_scores(store, found).label_index
     assert index is not None and index.tolist() == [[7, 526], [0, 1], [2, 3]]
+
+
+@pytest.mark.parametrize("declared", [None, {"shown_names": True, "rule": {"gap_steps": 0}}])
+def test_what_the_engine_declares_comes_back(
+    db: Session, store: LocalStorage, tmp_path: Path, declared: Any
+) -> None:
+    """Nothing declared is NULL, not the JSON null that the check refuses."""
+    rec = factories.recording(db)
+    run = _run(db, rec, DONE)
+    run_scores.add(db, run.id, _scores(store, rec, tmp_path, declared=declared))
+    repo.make_current(db, run.id)
+    db.expire_all()
+    found = run_scores.of_current(db, rec.id, ModelTask.events)
+    assert found is not None and found.declared == declared
 
 
 def test_the_current_run_and_its_scores_are_found_by_their_index(
@@ -486,6 +504,24 @@ def test_the_upgrade_keeps_old_runs_and_says_nothing_about_them(old: Old) -> Non
         "|| search_key FROM analysis_runs"
     ) == ["0"]
     assert old.all("SELECT DISTINCT licence_use FROM model_versions") == [None]
+
+
+def test_scores_stored_before_a_declaration_have_none(old: Old, database_url: str) -> None:
+    """Up, down and up again: the table stays, and nobody vouches for its names."""
+    run = old.run(old.recording(), "events")
+    old.upgrade(HERE)
+    old.one(
+        "INSERT INTO run_scores (run_id, labels, window_s, rows, encoding, storage_key, sha256, "
+        "size_bytes) VALUES (:run, CAST('[\"Dog\"]' AS jsonb), 1, 1, 'f32le', 'k', "
+        "repeat('0', 64), 12) RETURNING run_id",
+        run=run,
+    )
+    old.upgrade()
+    assert old.all("SELECT run_id FROM run_scores WHERE declared IS NULL") == [run]
+    command.downgrade(alembic_config(database_url), HERE)
+    assert old.all("SELECT to_jsonb(r) ? 'declared' FROM run_scores r") == [False]
+    old.upgrade()
+    assert old.all("SELECT run_id FROM run_scores WHERE declared IS NULL") == [run]
 
 
 def _slot_run(
@@ -582,4 +618,4 @@ def test_the_models_state_the_checks_of_the_migration(db: Session) -> None:
                 ),
                 {"t": f"copy_{source.name}", "c": str(check.name)},
             ).scalar_one()
-    assert len(in_models) == 12 and in_models == in_database
+    assert len(in_models) == 13 and in_models == in_database

@@ -109,6 +109,12 @@ def slot_ends(analysis: pb.Analysis) -> dict[str, SlotEnd]:
     return {report.slot: slot_end(report) for report in analysis.slots}
 
 
+def score_declaration(_table: pb.ScoreTable) -> dict[str, Any] | None:
+    """What the engine says of a table's names and of its rule, in the form of `analysis.event_rule`; the
+    one place that reads it. Contract 1.12 has no field for either, so nothing is declared."""
+    return None
+
+
 def _share(value: float) -> float:
     return min(1.0, max(0.0, value))
 

@@ -40,6 +40,8 @@ class StoredScores:
     sha256: str
     size_bytes: int
     top_k: int | None = None  # scores per window; None: one for every label
+    # What the engine says of the names and of its rule (`analysis.event_rule`); None: nothing.
+    declared: dict[str, Any] | None = None
 
 
 class WindowScores(NamedTuple):
@@ -62,6 +64,7 @@ def write_scores(
     encoding: str,
     values: bytes,
     label_index: bytes = b"",
+    declared: dict[str, Any] | None = None,
 ) -> StoredScores:
     """Store a table: every label of every window or, with `label_index`, the highest of each. The
     caller removes the file (`storage.base.remove_files`) when the transaction with its row fails.
@@ -95,6 +98,7 @@ def write_scores(
         sha256=digest,
         size_bytes=store.put(key, path),
         top_k=top_k,
+        declared=declared,
     )
 
 

@@ -25,6 +25,8 @@ class Annotation(BaseModel):
     confidence: float | None = None
     attrs: dict[str, Any]
     model_key: str | None = None
+    # Kept from stored scores at another threshold, not found by the model's own analysis.
+    approximate: bool = False
     edited_at: datetime | None = None
     edited_by: str | None = None
     created_at: datetime

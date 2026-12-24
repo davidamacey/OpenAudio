@@ -13,13 +13,15 @@ Threshold = Annotated[float, Field(ge=0, le=1)]
 
 class EventScores(BaseModel):
     """What the sensitivity control works with. Without `scores_id` it cannot: `unavailable` says why, and
-    is null too when the audio engine never looked for events in this recording."""
+    is null too when the audio engine never looked for events in this recording. `approximate`: the events
+    the recording has now were kept from stored scores; only a new analysis brings the engine's own back."""
 
     scores_id: str | None = None
     unavailable: str | None = None
     threshold: float | None = None  # of the events the recording has now
     lowest_threshold: float = 0.0  # below it the stored scores cannot answer
     top_k: int | None = None  # only this many labels of each window are stored; null: all
+    approximate: bool = False
     incomplete: str | None = None  # why the scores do not cover the whole recording
 
 

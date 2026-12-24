@@ -12,6 +12,7 @@
   import { toast } from '#lib/stores/toast.svelte.js';
   import { packRows, rowCount } from '#lib/workbench/lanes.js';
   import type { Player } from '#lib/workbench/player.svelte.js';
+  import ConfirmDialog from '../ConfirmDialog.svelte';
 
   let {
     recordingId,
@@ -38,6 +39,7 @@
   let problem = $state('');
   let busy = $state(false);
   let keeping = $state(false);
+  let confirming = $state(false);
 
   let rest: ReturnType<typeof setTimeout> | undefined;
   let request: AbortController | undefined;
@@ -59,6 +61,25 @@
       .filter(({ event }) => event.end_s >= player.view.start && event.start_s <= player.view.end)
   );
 
+  /** The event the keyboard is at. Thousands of events are one tab stop: a toolbar with a roving tabindex,
+   *  https://www.w3.org/WAI/ARIA/apg/patterns/toolbar/ */
+  let at = $state(0);
+  const tabStop = $derived(visible.some(({ key }) => key === at) ? at : visible[0]?.key);
+
+  function walk(e: KeyboardEvent) {
+    const events = [...(e.currentTarget as HTMLElement).querySelectorAll('button')];
+    const here = events.indexOf(e.target as HTMLButtonElement);
+    const next = {
+      ArrowRight: Math.min(here + 1, events.length - 1),
+      ArrowLeft: Math.max(here - 1, 0),
+      Home: 0,
+      End: events.length - 1,
+    }[e.key];
+    if (next === undefined || here < 0) return;
+    e.preventDefault();
+    events[next].focus();
+  }
+
   function stop() {
     clearTimeout(rest);
     request?.abort();
@@ -70,6 +91,7 @@
     stop();
     preview = null;
     problem = '';
+    confirming = false;
     sensitivity = own ?? Math.min(most, 70);
   }
 
@@ -104,10 +126,10 @@
     rest = setTimeout(() => void look(threshold), REST_MS);
   }
 
-  async function look(at: number) {
+  async function look(asked: number) {
     const mine = (request = new AbortController());
     try {
-      const found = await previewEvents(recordingId, at, mine.signal);
+      const found = await previewEvents(recordingId, asked, mine.signal);
       if (mine.signal.aborted) return;
       preview = found;
       problem = '';
@@ -140,6 +162,15 @@
   }
 </script>
 
+{#snippet kept()}
+  {#if scores?.approximate}
+    <p class="text-fg-2">
+      The sound events of this recording are approximate: they were kept from the stored scores.
+      Only a new analysis brings back the ones the audio engine found.
+    </p>
+  {/if}
+{/snippet}
+
 {#if off}
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-meta text-fg-3 md:pl-28">
     <label class="flex items-center gap-2">
@@ -147,35 +178,9 @@
       <input type="range" class="range w-40" disabled aria-describedby="sensitivity-off" />
     </label>
     <p id="sensitivity-off">{off}</p>
+    {@render kept()}
   </div>
 {:else if scores?.scores_id}
-  {#if preview}
-    <div class="md:flex md:items-start" data-testid="event-preview">
-      <p class="truncate pr-2 text-caption leading-6 text-fg-3 md:w-28 md:shrink-0">Preview</p>
-      <div
-        class="relative min-w-0 flex-1 overflow-hidden rounded-chip bg-surface-2"
-        style="height: {rowCount(rows) * 1.5}rem"
-      >
-        {#each visible as { event, row, key } (key)}
-          <button
-            type="button"
-            class="absolute flex h-5.5 items-center overflow-hidden rounded-chip border border-dashed px-1.5 text-left text-caption whitespace-nowrap"
-            style="left: {((event.start_s - player.view.start) / span) *
-              100}%; width: max(0.375rem, {((event.end_s - event.start_s) / span) *
-              100}%); top: {row * 1.5 +
-              0.0625}rem; border-color: var(--color-layer-event); background-color: color-mix(in srgb, var(--color-layer-event) 25%, var(--color-surface-1))"
-            aria-label="Preview: {event.label}, {formatTimestamp(
-              event.start_s
-            )} to {formatTimestamp(event.end_s)}"
-            title="{event.label}, {Math.round(event.confidence * 100)}%"
-            onclick={() => player.seek(event.start_s)}
-          >
-            <span class="truncate">{event.label}</span>
-          </button>
-        {/each}
-      </div>
-    </div>
-  {/if}
   <div class="space-y-1 pt-2 text-meta text-fg-2 md:pl-28" aria-busy={busy}>
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       <label class="flex items-center gap-2">
@@ -199,7 +204,7 @@
           type="button"
           class="btn-sm btn-primary"
           disabled={!preview || busy || keeping}
-          onclick={keep}
+          onclick={() => (confirming = true)}
         >
           Keep this
         </button>
@@ -216,6 +221,7 @@
         {/if}
       </span>
     </div>
+    {@render kept()}
     {#if problem}<p class="text-danger-text" role="alert">{problem}</p>{/if}
     {#if preview}
       <p class="text-fg-3">
@@ -233,4 +239,50 @@
       <p class="text-fg-3">Part of the recording was not analysed: {scores.incomplete}.</p>
     {/if}
   </div>
+  {#if preview}
+    <div class="md:flex md:items-start" data-testid="event-preview">
+      <p class="truncate pr-2 text-caption leading-6 text-fg-3 md:w-28 md:shrink-0">Preview</p>
+      <div
+        class="relative min-w-0 flex-1 overflow-hidden rounded-chip bg-surface-2"
+        style="height: {rowCount(rows) * 1.5}rem"
+        role="toolbar"
+        aria-label="Preview of the sound events"
+        tabindex="-1"
+        onkeydown={walk}
+      >
+        {#each visible as { event, row, key } (key)}
+          <button
+            type="button"
+            tabindex={key === tabStop ? 0 : -1}
+            class="absolute flex h-5.5 items-center overflow-hidden rounded-chip border border-dashed px-1.5 text-left text-caption whitespace-nowrap"
+            style="left: {((event.start_s - player.view.start) / span) *
+              100}%; width: max(0.375rem, {((event.end_s - event.start_s) / span) *
+              100}%); top: {row * 1.5 +
+              0.0625}rem; border-color: var(--color-layer-event); background-color: color-mix(in srgb, var(--color-layer-event) 25%, var(--color-surface-1))"
+            aria-label="Preview: {event.label}, {formatTimestamp(
+              event.start_s
+            )} to {formatTimestamp(event.end_s)}"
+            title="{event.label}, {Math.round(event.confidence * 100)}%"
+            onfocus={() => (at = key)}
+            onclick={() => player.seek(event.start_s)}
+          >
+            <span class="truncate">{event.label}</span>
+          </button>
+        {/each}
+      </div>
+    </div>
+  {/if}
+{/if}
+
+{#if confirming}
+  <ConfirmDialog
+    title="Keep these sound events?"
+    message="They are approximate, and they replace the events the audio engine found: only a new analysis brings those back. Labels you made or edited stay. Events you deleted come back when they are among these."
+    confirmLabel="Keep this"
+    onconfirm={() => {
+      confirming = false;
+      void keep();
+    }}
+    oncancel={() => (confirming = false)}
+  />
 {/if}

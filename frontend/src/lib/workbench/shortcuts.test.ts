@@ -26,12 +26,15 @@ describe('shortcutFor', () => {
 describe('ignoresShortcut', () => {
   it('yields to fields, and to buttons and tabs for their own keys', () => {
     document.body.innerHTML =
-      '<input id="i"/><button id="b">x</button><div role="tablist"><span id="t"></span></div>';
+      '<input id="i"/><button id="b">x</button><div role="tablist"><span id="t"></span></div>' +
+      '<div role="toolbar"><button id="p">x</button></div>';
     const el = (id: string) => document.getElementById(id);
     expect(ignoresShortcut(el('i'), 'l')).toBe(true);
     expect(ignoresShortcut(el('b'), ' ')).toBe(true);
     expect(ignoresShortcut(el('b'), 'l')).toBe(false);
     expect(ignoresShortcut(el('t'), 'ArrowRight')).toBe(true);
+    expect(ignoresShortcut(el('p'), 'ArrowRight')).toBe(true);
+    expect(ignoresShortcut(el('b'), 'ArrowRight')).toBe(false);
     expect(ignoresShortcut(document.body, ' ')).toBe(false);
   });
 });

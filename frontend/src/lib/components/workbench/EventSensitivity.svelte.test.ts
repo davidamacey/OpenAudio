@@ -14,6 +14,7 @@ const SCORES: EventScores = {
   threshold: 0.4,
   lowest_threshold: 0,
   top_k: null,
+  approximate: false,
   incomplete: null,
 };
 const event = (label: string, start_s: number, end_s: number) => ({
@@ -41,6 +42,13 @@ const settle = async () => {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // jsdom has no modal dialogs.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
   asked = [];
   info = SCORES;
   vi.spyOn(http, 'get').mockImplementation((async (url: string, config: never) => {
@@ -99,6 +107,15 @@ async function control(over: Partial<EventScores> | Error = {}) {
     refresh: async () => {
       props.revision += 1;
       flushSync();
+      await settle();
+    },
+    /** "Keep this", and again in the question it asks. */
+    keep: async () => {
+      [...el.querySelectorAll('button')]
+        .find((b) => b.textContent?.trim() === 'Keep this')!
+        .click();
+      flushSync();
+      el.querySelector<HTMLButtonElement>('dialog .btn-danger')!.click();
       await settle();
     },
     button: (name: string) =>
@@ -195,8 +212,7 @@ describe('EventSensitivity', () => {
     ui.drag(70);
     await ui.rest();
     await asked[0].answer();
-    ui.button('Keep this')!.click();
-    await settle();
+    await ui.keep();
     expect(post.mock.calls).toEqual([
       ['/recordings/r1/event-scores/keep', { threshold: 0.3, scores_id: SCORES.scores_id }],
     ]);
@@ -207,6 +223,72 @@ describe('EventSensitivity', () => {
     expect(ui.slider().value).toBe('70');
   });
 
+  it('says what is lost before it keeps anything', async () => {
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { count: 2 } });
+    const ui = await control();
+    ui.drag(70);
+    await ui.rest();
+    await asked[0].answer();
+    ui.button('Keep this')!.click();
+    flushSync();
+    const said = ui.el.querySelector('dialog')!.textContent;
+    expect(said).toContain('They are approximate');
+    expect(said).toContain('only a new analysis brings those back');
+    expect(said).toContain('Events you deleted come back');
+    const cancel = [...ui.el.querySelectorAll('dialog button')].find(
+      (b) => b.textContent === 'Cancel'
+    ) as HTMLButtonElement;
+    cancel.click();
+    await settle();
+    expect(ui.el.querySelector('dialog')).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+    expect(ui.marks()).toEqual(['Dog', 'Car']);
+  });
+
+  it.each([{}, { scores_id: null, unavailable: 'The analysis has no scores.' }])(
+    'says beside the slider that the events there are were kept: %o',
+    async (over) => {
+      const said = 'Only a new analysis brings back the ones the audio engine found.';
+      const text = (el: HTMLElement) => el.textContent!.replace(/\s+/g, ' ');
+      expect(text((await control({ ...over, approximate: true })).el)).toContain(said);
+      expect(text((await control(over)).el)).not.toContain(said);
+    }
+  );
+
+  it('is one tab stop after the slider however many events there are, and arrows move in it', async () => {
+    const ui = await control();
+    ui.drag(70);
+    await ui.rest();
+    const many = Array.from({ length: 300 }, (_, i) => event(`Dog ${i}`, i / 40, i / 40 + 0.02));
+    await asked[0].answer([...many, event('Late', 20, 21)]);
+    const all = [...ui.el.querySelectorAll<HTMLElement>('input, button')];
+    const stops = all.filter((el) => el.tabIndex === 0);
+    expect(stops[0]).toBe(ui.slider());
+    const inside = [...ui.el.querySelectorAll<HTMLElement>('[role="toolbar"] button')];
+    expect(inside).toHaveLength(300);
+    const tab = () => inside.filter((el) => el.tabIndex === 0).map((el) => el.textContent!.trim());
+    expect(tab()).toEqual(['Dog 0']);
+    inside[0].focus();
+    const press = (key: string) => {
+      const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      document.activeElement!.dispatchEvent(e);
+      flushSync();
+      return [document.activeElement!.textContent!.trim(), e.defaultPrevented];
+    };
+    expect(press('ArrowRight')).toEqual(['Dog 1', true]);
+    expect(tab()).toEqual(['Dog 1']);
+    expect(press('End')).toEqual(['Dog 299', true]);
+    expect(press('ArrowRight')).toEqual(['Dog 299', true]);
+    expect(press('ArrowLeft')).toEqual(['Dog 298', true]);
+    expect(press('Home')).toEqual(['Dog 0', true]);
+    expect(press('l')).toEqual(['Dog 0', false]);
+    // The view moved away from the event the keyboard was at.
+    ui.player.view = { start: 5, end: 10 };
+    flushSync();
+    const now = [...ui.el.querySelectorAll<HTMLElement>('[role="toolbar"] button')];
+    expect(now.filter((el) => el.tabIndex === 0)).toEqual([now[0]]);
+  });
+
   it('starts again when a new analysis replaced the scores', async () => {
     const said = vi.spyOn(toast, 'error').mockReturnValue();
     vi.spyOn(http, 'post').mockRejectedValue(new ApiError('replaced', 409, 'scores_replaced'));
@@ -214,8 +296,7 @@ describe('EventSensitivity', () => {
     ui.drag(70);
     await ui.rest();
     await asked[0].answer();
-    ui.button('Keep this')!.click();
-    await settle();
+    await ui.keep();
     expect(said).toHaveBeenCalledWith('replaced');
     expect(ui.onresults).toHaveBeenCalledOnce();
     expect(ui.marks()).toEqual([]);

@@ -41,7 +41,8 @@ def to_wire(db: Session, rows: Sequence[Annotation]) -> list[wire.Annotation]:
     recs = speakers_repo.recording_refs(db, [r.recording_id for r in rows])
     speakers = repo.speaker_public_ids(db, [r.speaker_id for r in rows if r.speaker_id])
     classes = repo.class_public_ids(db, [r.label_class_id for r in rows if r.label_class_id])
-    models = repo.model_keys(db, [r.run_id for r in rows if r.run_id])
+    sources = repo.run_sources(db, [r.run_id for r in rows if r.run_id])
+    of = {r.id: sources.get(r.run_id) if r.run_id else None for r in rows}
     return [
         wire.Annotation(
             id=r.public_id,
@@ -55,7 +56,8 @@ def to_wire(db: Session, rows: Sequence[Annotation]) -> list[wire.Annotation]:
             speaker_id=speakers.get(r.speaker_id) if r.speaker_id else None,
             confidence=r.confidence,
             attrs=r.attrs,
-            model_key=models.get(r.run_id) if r.run_id else None,
+            model_key=source.model_key if (source := of[r.id]) else None,
+            approximate=source.approximate if source else False,
             edited_at=r.edited_at,
             edited_by=r.edited_by,
             created_at=r.created_at,
