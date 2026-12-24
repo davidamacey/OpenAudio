@@ -155,6 +155,17 @@ def test_the_card_is_the_operators_choice(files: str) -> None:
         )
 
 
+@pytest.mark.parametrize("files", EVERY_SET)
+def test_a_stopping_engine_worker_has_time_to_give_its_jobs_back(files: str) -> None:
+    grace = service(files, "celery-engine-worker")["stop_grace_period"]
+    # Longer than the longest wait for a row while it saves a result.
+    lock_s = re.search(
+        r"db_worker_lock_timeout_s: int = Field\(default=(\d+)",
+        (ROOT / "backend/app/core/config.py").read_text(encoding="utf-8"),
+    )
+    assert lock_s is not None and grace == "1m30s" and int(lock_s[1]) < 90
+
+
 def test_no_file_chooses_a_card_itself() -> None:
     """Card 0 of a shared machine may be anybody's."""
     patterns = ["docker-compose*.yml", "*.sh", ".env.example", "scripts/**/*.sh"]

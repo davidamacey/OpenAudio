@@ -10,7 +10,10 @@ https://docs.celeryq.dev/en/v5.7.0/userguide/tasks.html#ignore-results-you-don-t
 
 from __future__ import annotations
 
+from threading import Event
+
 from celery import Celery
+from celery.signals import worker_shutting_down
 
 from app.core.config import get_settings
 from app.db.enums import JobKind
@@ -89,6 +92,25 @@ def worker_queues(timeout: float) -> dict[str, list[str]]:
     return {name: sorted(q["name"] for q in queues) for name, queues in replies.items()}
 
 
+# Set when this process is a worker that was told to stop. Celery then waits for the running tasks (warm
+# shutdown), and Docker kills it after `stop_grace_period`: a job that only waits for the engine gives its
+# message back instead (`context.WorkerStopping`). Prefork children do not get the signal; the engine's
+# worker has a threads pool.
+# https://docs.celeryq.dev/en/v5.7.0/userguide/signals.html#worker-shutting-down
+_stopping = Event()
+
+
+def _note_shutdown(**_: object) -> None:
+    _stopping.set()
+
+
+worker_shutting_down.connect(_note_shutdown)
+
+
+def worker_stopping() -> bool:
+    return _stopping.is_set()
+
+
 def _make_app() -> Celery:
     settings = get_settings()
     app = Celery(
@@ -110,7 +132,8 @@ def _make_app() -> Celery:
         task_time_limit=TASK_TIME_LIMIT_S,
         task_soft_time_limit=TASK_TIME_LIMIT_S - 600,
         # With acks_late, Redis redelivers a task not acked within the visibility timeout; it must
-        # outlast the longest task or a running job is delivered twice.
+        # outlast the longest task or a running job is delivered twice. Only a worker that was killed
+        # leaves its message to this: one that is stopped gives it back (`worker_stopping`).
         broker_transport_options={"visibility_timeout": TASK_TIME_LIMIT_S + 600},
         broker_connection_retry_on_startup=True,
         task_default_queue="cpu",

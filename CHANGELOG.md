@@ -34,6 +34,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `GPU_DEVICE_ID` has no default and `ENGINE_IMAGE` is new; nothing starts without them. Run
   `./setup-openaudio.sh` once: it shows the cards with their free memory and never takes one in use by itself.
+- Stopping the engine's worker gives its jobs back to the queue at once, without counting a try. The engine goes on
+  with them, and the next worker takes them over. A worker that lost a job no longer cancels it in the engine.
 - A job that is not running any more stops at its next progress and writes nothing, also when it waits for
   another try.
 

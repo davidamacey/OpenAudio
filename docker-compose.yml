@@ -220,6 +220,9 @@ services:
     command: >
       celery -A app.core.celery worker --loglevel=info -Q engine
       --pool=threads --concurrency=4 --hostname engine@%h
+    # On SIGTERM it gives its jobs back to the queue within a second, and the engine goes on with them. One
+    # that is saving its results finishes that first, which may wait 60 s for a row (DB_WORKER_LOCK_TIMEOUT_S).
+    stop_grace_period: 90s
     volumes: *volumes
     secrets: [ot_engine_client_openaudio]
     healthcheck:
