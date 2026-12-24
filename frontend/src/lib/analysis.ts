@@ -19,6 +19,11 @@ const BY_STEP = {
   quality: { label: 'Quality score', hint: 'How clear the speech and sound are' },
   embed: { label: 'Search by description', hint: 'Lets Search find this recording' },
   fingerprint: { label: 'Duplicates', hint: 'Copies and shared stretches' },
+  noise: {
+    label: 'Background noise',
+    hint: 'How far speech is above it, and loud sounds',
+    optional: true,
+  },
   language: { label: 'Language', hint: 'Which language each part is in', optional: true },
   voice: {
     label: 'Voice measurements',

@@ -46,6 +46,7 @@ def test_queues_and_routes() -> None:
     assert queue_for(JobKind.vad) == "cpu"
     assert queue_for(JobKind.enhance) == "cpu"
     assert JobKind.separation in GPU_KINDS
+    assert queue_for(JobKind.understand) == "engine", "a job that waits holds no GPU worker"
     assert "openaudio.reap_stale_jobs" in celery_app.tasks
 
 

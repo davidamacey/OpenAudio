@@ -23,14 +23,24 @@ workbench, from the bulk bar in the library, or automatically after upload.
 | Language | The language of each part | VoxLingua107 | yes | no |
 | Voice measurements | Pitch, formants and clarity per speaker | Praat | no | no |
 | Captions | A sentence about what is heard | Voxtral Mini | yes | no |
+| Background noise | How far speech is above the background, and loud sounds | the audio engine | no | no |
 
-The last three run only when you ask for them.
+The last four run only when you ask for them. Background noise needs the audio engine.
 
 The GPU runs one job at a time. A model loads when it is first needed, which can take a minute.
 
 ## Running again
 
 A new run replaces the marks a model made. Marks you edited are kept.
+
+## With the audio engine
+
+When a server has the audio engine, sound events, emotion, language and background noise run as one job,
+"Sound and voice analysis", which reads the recording once. Steps the engine does not offer run as before.
+When one of them has no result, the earlier result stays and the job says why. For a recording of more than about
+two hours the sound events are kept, but not the score of every second.
+
+While the engine is busy the job waits and tries again, for up to 6 hours.
 
 ## Speakers
 

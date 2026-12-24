@@ -68,7 +68,7 @@ def _types_made(statements: list[str]) -> dict[str, list[str]]:
 
 ENGINE_RUNS = "0004_remove_synthetic:0005_engine_runs"
 # In the database since 0005, in the application with the handler of each (apps-45, apps-49).
-WITHOUT_HANDLER = ["understand", "find_sound"]
+WITHOUT_HANDLER = ["find_sound"]
 
 
 def _values_added(statements: list[str]) -> dict[str, list[str]]:

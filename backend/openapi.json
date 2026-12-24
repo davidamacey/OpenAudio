@@ -90,6 +90,19 @@
             "title": "Auto Analyze",
             "type": "boolean"
           },
+          "engine_steps_off": {
+            "items": {
+              "enum": [
+                "events",
+                "emotion",
+                "language",
+                "noise"
+              ],
+              "type": "string"
+            },
+            "title": "Engine Steps Off",
+            "type": "array"
+          },
           "options": {
             "$ref": "#/components/schemas/AnalyzeOptions"
           },
@@ -107,7 +120,8 @@
                 "embed",
                 "voice",
                 "caption",
-                "fingerprint"
+                "fingerprint",
+                "noise"
               ],
               "type": "string"
             },
@@ -211,7 +225,8 @@
                 "embed",
                 "voice",
                 "caption",
-                "fingerprint"
+                "fingerprint",
+                "noise"
               ],
               "type": "string"
             },
@@ -2079,7 +2094,8 @@
           "fingerprint",
           "find_clip",
           "ask_audio",
-          "ask_text"
+          "ask_text",
+          "understand"
         ],
         "title": "JobKind",
         "type": "string"

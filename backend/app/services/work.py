@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -14,7 +14,16 @@ from app.core.errors import Conflict, Invalid, NotFound
 from app.db.enums import JobKind, JobStatus, RecordingStatus, RequestedVia
 from app.db.models import Job, Recording
 from app.jobs import flow
-from app.jobs.params import STEP_KINDS, AnalyzeParams, BatchParams, StepParams, ordered_steps
+from app.jobs.params import (
+    ENGINE_STEPS,
+    STEP_KINDS,
+    AnalyzeParams,
+    BatchParams,
+    StepParams,
+    UnderstandParams,
+    engine_only,
+    ordered_steps,
+)
 from app.ml import catalog
 from app.repositories import recordings as rec_repo
 from app.schemas.jobs import Job as JobOut
@@ -24,12 +33,13 @@ from app.schemas.recordings import (
     AnalyzeRequest,
     BatchRequest,
     CleanRequest,
+    EngineStep,
     RedactRequest,
     SeparateRequest,
     SplitRequest,
     TrimRequest,
 )
-from app.services import views
+from app.services import analysis_defaults, engine_steps, views
 from app.services.recordings import get_row, require_ready
 
 READY_PAGE = 500
@@ -49,10 +59,13 @@ def build_analyze_chain(
     options: AnalyzeOptions,
     *,
     via: RequestedVia,
+    offered: Collection[EngineStep],
     parent: Job | None = None,
 ) -> Job:
     """One analyze chain (see `build_analyze_chains`)."""
-    return build_analyze_chains(db, [recording_id], steps, options, via=via, parent=parent)[0]
+    return build_analyze_chains(
+        db, [recording_id], steps, options, via=via, offered=offered, parent=parent
+    )[0]
 
 
 def build_analyze_chains(
@@ -62,16 +75,29 @@ def build_analyze_chains(
     options: AnalyzeOptions,
     *,
     via: RequestedVia,
+    offered: Collection[EngineStep],
     parent: Job | None = None,
 ) -> list[Job]:
-    """Per recording, a parent `analyze` job and one child per step, in dependency order
-    (diarization before the steps that read its turns): one bulk insert for the chains and one for
-    their steps. Nothing is sent until `flow.start_children` and a commit. Transcription with no
-    language given is preceded by language identification when its model is in the store, so each
-    stretch goes to the transcriber that knows its language."""
-    ordered = ordered_steps(steps, detect_language=options.language is None and _can_detect())
+    """Per recording, a parent `analyze` job and its children, in dependency order (diarization
+    before the steps that read its turns): one bulk insert for the chains and one for their steps.
+    The steps the audio engine does (`offered`, from `engine_steps.offered()` before the session's
+    first query) are one child together, which reads the recording once; every other step is a
+    child of its own. Nothing is sent until `flow.start_children` and a commit. Transcription with
+    no language given is preceded by language identification when something here can tell it, so
+    each stretch goes to the transcriber that knows its language."""
+    on_engine = set(offered)
+    if on_engine:
+        on_engine -= set(analysis_defaults.load(db).engine_steps_off)
+    detect = options.language is None and _can_detect(on_engine)
+    ordered = ordered_steps(steps, detect_language=detect)
+    alone = [s for s in ordered if engine_only(s) and s not in on_engine]
+    if alone:
+        raise Conflict(
+            f"only the audio engine does {', '.join(alone)}, and it is not set up for it",
+            code="not_ready",
+        )
     chain_params = AnalyzeParams(steps=ordered, options=options)
-    step_params = StepParams(options=options)
+    children = _children(ordered, options, on_engine)
     parent_id = parent.id if parent is not None else None
     chains = flow.create_many(
         db,
@@ -86,31 +112,53 @@ def build_analyze_chains(
         db,
         [
             flow.new_row(
-                STEP_KINDS[step],
-                step_params,
+                kind,
+                params,
                 via=via,
                 recording_id=chain.recording_id,
                 parent_id=chain.id,
             )
             for chain in chains
-            for step in ordered
+            for kind, params in children
         ],
     )
     return chains
 
 
-def _can_detect() -> bool:
+def _children(
+    ordered: Sequence[AnalysisStep], options: AnalyzeOptions, on_engine: Collection[EngineStep]
+) -> list[tuple[JobKind, BaseModel]]:
+    """Kind and params of each child. The engine's comes right after the steps that find the
+    speech, whose turns it reads, and before all that read what it writes."""
+    alone = StepParams(options=options)
+    first = [s for s in ordered if s in ("vad", "diarization")]
+    together = [s for s in ENGINE_STEPS if s in ordered and s in on_engine]
+    rest = [s for s in ordered if s not in first and s not in together]
+    engine: list[tuple[JobKind, BaseModel]] = []
+    if together:
+        engine = [(JobKind.understand, UnderstandParams(steps=together, options=options))]
+    return [
+        *((STEP_KINDS[s], alone) for s in first),
+        *engine,
+        *((STEP_KINDS[s], alone) for s in rest),
+    ]
+
+
+def _can_detect(on_engine: Collection[EngineStep]) -> bool:
     settings = get_settings()
-    return settings.transcription_provider == "local" and catalog.BY_KEY[
-        catalog.LANGUAGE_KEY
-    ].present(settings)
+    return settings.transcription_provider == "local" and (
+        "language" in on_engine or catalog.BY_KEY[catalog.LANGUAGE_KEY].present(settings)
+    )
 
 
 def queue_steps(
     db: Session, recording_id: int, steps: Sequence[AnalysisStep], *, via: RequestedVia
 ) -> Job:
-    """Queue analysis steps with default options (follow-ups such as fingerprint and quality)."""
-    chain = build_analyze_chain(db, recording_id, steps, AnalyzeOptions(), via=via)
+    """Queue analysis steps with default options, all of them here: the follow-ups (quality after
+    an edit) are none of the engine's, and the caller's session is open."""
+    chain = build_analyze_chain(
+        db, recording_id, steps, AnalyzeOptions(), via=via, offered=engine_steps.NONE
+    )
     flow.start_children(db, chain)
     return chain
 
@@ -129,8 +177,9 @@ def _ready(db: Session, recording_id: UUID) -> Recording:
 
 
 def analyze(db: Session, recording_id: UUID, body: AnalyzeRequest, *, via: RequestedVia) -> JobOut:
+    offered = engine_steps.offered()
     rec = _ready(db, recording_id)
-    chain = build_analyze_chain(db, rec.id, body.steps, body.options, via=via)
+    chain = build_analyze_chain(db, rec.id, body.steps, body.options, via=via, offered=offered)
     flow.start_children(db, chain)
     db.commit()
     return views.job(db, chain)
@@ -232,7 +281,7 @@ def batch_recordings(db: Session, params: BatchParams) -> list[int]:
     return ids
 
 
-def expand_batch(db: Session, job_id: int) -> None:
+def expand_batch(db: Session, job_id: int, offered: Collection[EngineStep]) -> None:
     """The fan-out task: create a queued batch's children in bulk and start the first wave
     (BATCH_WAVE_SIZE); each finished child starts the next. A redelivery after it ran does nothing."""
     parent = flow.lock_lineage(db, job_id)
@@ -247,7 +296,13 @@ def expand_batch(db: Session, job_id: int) -> None:
     via = parent.requested_via
     if isinstance(op_params, AnalyzeRequest):
         build_analyze_chains(
-            db, rec_ids, op_params.steps, op_params.options, via=via, parent=parent
+            db,
+            rec_ids,
+            op_params.steps,
+            op_params.options,
+            via=via,
+            offered=offered,
+            parent=parent,
         )
     else:
         kind = BATCH_KINDS[params.operation][0]

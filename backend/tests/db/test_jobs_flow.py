@@ -94,7 +94,7 @@ def test_batch_runs_children_side_by_side_and_counts(db: Session, sent: list) ->
     assert kinds(sent) == ["fan_out_batch"] and job.steps == []
     parent = jobs_repo.by_public_id(db, job.id)
     assert parent is not None
-    work.expand_batch(db, parent.id)
+    work.expand_batch(db, parent.id, frozenset())
     db.commit()
     assert kinds(sent) == ["fan_out_batch"] + ["enhance"] * 3
     kids = jobs_repo.children(db, parent.id)
@@ -243,7 +243,7 @@ def _analyze_batch(db: Session, n: int, steps: list[str]) -> Job:
     )
     parent = jobs_repo.by_public_id(db, out.id)
     assert parent is not None
-    work.expand_batch(db, parent.id)
+    work.expand_batch(db, parent.id, frozenset())
     db.commit()
     return parent
 

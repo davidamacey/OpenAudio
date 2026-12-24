@@ -261,3 +261,8 @@ def layer_rows(
         (layer, float(a), float(b), label, conf, spk, dict(attrs or {}))
         for layer, a, b, label, conf, spk, attrs in rows
     ]
+
+
+def run_exists(db: Session, run_id: int) -> bool:
+    """pk_analysis_runs."""
+    return db.scalar(select(AnalysisRun.id).where(AnalysisRun.id == run_id)) is not None

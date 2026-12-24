@@ -49,6 +49,7 @@ HANDLERS: dict[JobKind, str] = {
     JobKind.caption: "asking:run_caption",
     JobKind.ask_audio: "asking:run_ask",
     JobKind.ask_text: "asking:run_ask",
+    JobKind.understand: "understand:run_understand",
 }
 RUNNABLE = frozenset(JobKind) - PARENT_KINDS
 assert set(HANDLERS) == RUNNABLE, "every runnable job kind needs a handler"
@@ -107,12 +108,14 @@ def preload_query_model(**_: object) -> None:
 def fan_out_batch(job_id: int) -> None:
     """Create a batch's children and start its first wave (`work.expand_batch`). A failure ends
     the batch with its message instead of leaving it queued for the reaper."""
+    from app.services import engine_steps
     from app.services.work import expand_batch
 
     claims.record(flow.FAN_OUT_QUEUE)
     try:
+        offered = engine_steps.offered()
         with session_scope() as db:
-            expand_batch(db, job_id)
+            expand_batch(db, job_id, offered)
     except Exception as exc:  # any failure must end the batch, with its message
         log.exception("batch job %s could not start", job_id)
         with session_scope() as db:

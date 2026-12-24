@@ -7,6 +7,7 @@ exactly the parameters of the original (BE H4).
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from app.schemas.recordings import (
     AnalyzeOptions,
     BatchOperation,
     CleanRequest,
+    EngineStep,
     RedactRequest,
     SeparateRequest,
     SplitRequest,
@@ -48,6 +50,20 @@ class AnalyzeParams(_Params):
 
 
 class StepParams(_Params):
+    options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
+
+
+class EngineParams(_Params):
+    """Of a kind that asks the audio engine. `first_try_at`: when it first found the engine busy
+    (`context.JobBusy`); a retry starts without it."""
+
+    first_try_at: datetime | None = None
+
+
+class UnderstandParams(EngineParams):
+    """The analysis steps one engine job does together."""
+
+    steps: list[EngineStep] = Field(min_length=1)
     options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
 
 
@@ -98,12 +114,21 @@ JOB_PARAMS: dict[JobKind, type[BaseModel]] = {
     JobKind.find_clip: FindClipParams,
     JobKind.ask_audio: AskParams,
     JobKind.ask_text: AskParams,
+    JobKind.understand: UnderstandParams,
 }
 
 # Parents only coordinate their children; they have no Celery task.
 PARENT_KINDS = frozenset({JobKind.analyze, JobKind.batch, JobKind.pipeline})
 # Children of these run one after another; a batch runs its children side by side.
 SEQUENTIAL_KINDS = frozenset({JobKind.analyze, JobKind.pipeline})
+# Steps the engine can do, by the name of its slot. All that one recording needs go in one job, which
+# reads the file once.
+ENGINE_STEPS: dict[EngineStep, str] = {
+    "events": "events",
+    "emotion": "affect",
+    "language": "language",
+    "noise": "noise",
+}
 STEP_KINDS: dict[str, JobKind] = {
     "vad": JobKind.vad,
     "diarization": JobKind.diarization,
@@ -117,6 +142,7 @@ STEP_KINDS: dict[str, JobKind] = {
     "voice": JobKind.voice,
     "caption": JobKind.caption,
     "fingerprint": JobKind.fingerprint,
+    "noise": JobKind.understand,  # only the engine measures it
 }
 # Steps run in this order whatever order the request lists them in: emotion, voice and
 # transcription read diarization's speaker turns (BE M3); transcription reads the languages; the
@@ -129,14 +155,18 @@ STEP_ORDER: tuple[AnalysisStep, ...] = (
     "emotion",
     "voice",
     "events",
+    "noise",
     "features",
     "quality",
     "embed",
     "fingerprint",
     "caption",
 )
-# Steps scored per stretch of speech, which only diarization or speech detection provides.
-NEEDS_SPEECH: frozenset[AnalysisStep] = frozenset({"emotion", "language", "voice", "quality"})
+# Steps that must know where speech is, which only diarization or speech detection finds: scored per
+# stretch of it, or (noise) measured outside it.
+NEEDS_SPEECH: frozenset[AnalysisStep] = frozenset(
+    {"emotion", "language", "voice", "quality", "noise"}
+)
 
 
 def ordered_steps(
@@ -150,6 +180,10 @@ def ordered_steps(
     if wanted & NEEDS_SPEECH and not wanted & {"vad", "diarization"}:
         wanted.add("vad")
     return [s for s in STEP_ORDER if s in wanted]
+
+
+def engine_only(step: AnalysisStep) -> bool:
+    return STEP_KINDS[step] == JobKind.understand
 
 
 def validate(kind: JobKind, params: BaseModel | dict[str, Any]) -> dict[str, Any]:

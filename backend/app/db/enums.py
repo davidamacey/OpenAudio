@@ -104,6 +104,7 @@ class JobKind(StrEnum):
     find_clip = "find_clip"
     ask_audio = "ask_audio"
     ask_text = "ask_text"
+    understand = "understand"
 
 
 class JobStatus(StrEnum):

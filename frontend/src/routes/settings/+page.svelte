@@ -54,7 +54,7 @@
     try {
       show(
         await putSettings({
-          auto_analyze: settings.auto_analyze,
+          ...settings,
           steps,
           options: {
             ...settings.options,

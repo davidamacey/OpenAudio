@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -30,6 +31,7 @@ from app.db.enums import (
 from app.db.models import Job, JobOutput, Recording
 from app.db.session import session_scope
 from app.jobs import claims, flow
+from app.jobs.params import validate
 from app.ml import catalog
 from app.repositories import jobs as jobs_repo
 from app.sound import audio as media_audio
@@ -39,6 +41,9 @@ from app.storage.local import LocalStorage, get_storage
 
 log = logging.getLogger(__name__)
 PROGRESS_EVERY_S = 1.0
+# How long a job waits for a busy engine in all, and the longest it waits between two tries.
+BUSY_FOR = timedelta(hours=6)
+BUSY_WAIT_MAX_S = 300.0
 
 
 class JobCancelled(Exception):
@@ -47,6 +52,17 @@ class JobCancelled(Exception):
 
 class JobFailed(Exception):
     """A handled failure whose message is shown to the user as the job error."""
+
+
+class JobBusy(Exception):
+    """The audio engine cannot take the job now: it goes back to its queue and runs again after
+    `retry_after_s`, for at most BUSY_FOR. Only for kinds whose params are `EngineParams`.
+    `counted`: this try was one of JOB_MAX_DELIVERIES; the engine broke, which this job may cause."""
+
+    def __init__(self, message: str, retry_after_s: float, *, counted: bool = False) -> None:
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
+        self.counted = counted
 
 
 @dataclass(frozen=True)
@@ -93,6 +109,7 @@ class JobContext:
     store: LocalStorage
     summary: str | None = None
     result: dict[str, Any] = field(default_factory=dict)
+    last_try: bool = False  # JOB_MAX_DELIVERIES allows no other
     _last_progress: float = 0.0
 
     @contextmanager
@@ -261,6 +278,28 @@ def _end(job_id: int, status: JobStatus, **fields: Any) -> None:
         flow.finish(db, job, status, **fields)
 
 
+def _wait_or_end(job_id: int, busy: JobBusy) -> None:
+    """Queue the job again, unless it was cancelled meanwhile or has waited long enough."""
+    with session_scope() as db:
+        job = flow.lock_lineage(db, job_id)
+        if job is None or job.status in TERMINAL_STATUSES:
+            return
+        if job.status == JobStatus.cancelling:
+            flow.finish(db, job, JobStatus.cancelled)
+            return
+        first = job.params.get("first_try_at")
+        since = datetime.fromisoformat(first) if first else flow.now()
+        if flow.now() - since >= BUSY_FOR:
+            hours = BUSY_FOR.total_seconds() / 3600
+            flow.finish(db, job, JobStatus.failed, error=f"gave up after {hours:.0f} hours: {busy}")
+            return
+        job.params = validate(job.kind, {**job.params, "first_try_at": since.isoformat()})
+        if not busy.counted:
+            job.deliveries -= 1
+        delay_s = min(BUSY_WAIT_MAX_S, max(1.0, busy.retry_after_s))
+        flow.wait_and_retry(db, job, delay_s)
+
+
 def run_freeing_memory(handler: Callable[[Any], None], ctx: Any, free: Callable[[], None]) -> None:
     """Run the step; on a memory shortage (another app shares the card, or idle models are still
     loaded) unload them and run it once more."""
@@ -294,11 +333,15 @@ def execute(job_id: int, handler: Handler) -> None:
             scratch=Path(tmp),
             settings=settings,
             store=get_storage(),
+            last_try=job.deliveries >= settings.job_max_deliveries,
         )
         try:
             run_freeing_memory(handler, ctx, catalog.registry().unload_all)
         except JobCancelled:
             _end(job_id, JobStatus.cancelled, summary=ctx.summary)
+        except JobBusy as exc:
+            log.info("job %s waits for the engine: %s", job.public_id, exc)
+            _wait_or_end(job_id, exc)
         except JobFailed as exc:
             _end(job_id, JobStatus.failed, error=str(exc), summary=ctx.summary)
         except Exception as exc:  # any failure must end the job, with its message
