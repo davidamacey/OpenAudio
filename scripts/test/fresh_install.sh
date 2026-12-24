@@ -125,11 +125,16 @@ run_mode() {
     step "$mode: first start and health"
     PATH="$path" ./openaudio.sh start
     PATH="$path" ./openaudio.sh health
-    [[ "$(curl -sf "$API/health/ready" | json 'd["status"]')" == ok ]] || fail "/health/ready is not ok"
+    # Without a card the server works and says so: analysis steps of the engine are skipped.
+    local want=ok
+    [[ "$mode" != nogpu ]] || want=degraded
+    [[ "$(curl -sf "$API/health/ready" | json 'd["status"]')" == "$want" ]] || fail "/health/ready is not $want"
     [[ "$(curl -sf "http://localhost:$WEB_PORT/")" == *OpenAudio* ]] || fail "the web page does not load"
     if [[ "$mode" == nogpu ]]; then
         [[ -z "$(docker compose ps -q celery-gpu-worker)" ]] || fail "a GPU worker started without a GPU"
         [[ -z "$(docker compose ps -q ot-engine)" ]] || fail "the audio engine started without a GPU"
+        [[ "$(curl -sf "$API/health/ready" | json 'd["checks"]["engine"]["detail"]')" == "not deployed on this install"* ]] \
+            || fail "the health page does not say the audio engine is not deployed"
     else
         docker compose exec -T ot-engine ot-engine healthcheck --ready || fail "the audio engine is not ready"
         [[ "$(curl -sf "$API/health/ready" | json 'd["checks"]["engine"]["detail"]')" == None ]] \
