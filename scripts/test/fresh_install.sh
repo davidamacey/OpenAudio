@@ -1,8 +1,8 @@
 #!/bin/bash
 # A fresh install as a new user makes it, from this checkout, beside any running instance: the one-line
 # installer (setup-openaudio.sh fed on stdin, files from file://), first start, health, the web page, an
-# upload, a clean, the README's backup and restore, and purge. Once with the GPU, once without (a failing
-# nvidia-smi first on PATH). It uses the images already on this machine (scripts/build-push.sh --no-push
+# upload, a clean, an analysis on the audio engine (with the GPU), the README's backup and restore, and purge.
+# Once with the GPU, once without (GPU_DEVICE_ID=none, and a failing nvidia-smi first on PATH). It uses the images already on this machine (scripts/build-push.sh --no-push
 # builds them), the audio engine's ENGINE_IMAGE, and existing stores of both kinds of models, which it never
 # writes to.
 #
@@ -65,10 +65,11 @@ wait_job() {
     fail "job $id did not finish in 10 minutes"
 }
 
+# sample_wav FILE SEED: another seed is another recording; the app refuses the same one twice.
 sample_wav() {
-    python3 - "$1" << 'EOF'
+    python3 - "$1" "$2" << 'EOF'
 import math, random, struct, sys, wave
-random.seed(7)
+random.seed(int(sys.argv[2]))
 rate = 16000
 with wave.open(sys.argv[1], "wb") as w:
     w.setnchannels(1)
@@ -80,6 +81,25 @@ with wave.open(sys.argv[1], "wb") as w:
     )
     w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, x)) * 32767)) for x in frames))
 EOF
+}
+
+# An upload that is analysed, by a step only the engine does and for which it needs no model: the job goes
+# through the queue, the worker, the secret, the shared volume and back into the database.
+analyse_on_the_engine() {
+    local wav="$1/analysed.wav" body rec job
+    sample_wav "$wav" 8
+    curl -sf -X PUT -H 'Content-Type: application/json' -d '{"steps": ["vad", "noise"]}' \
+        "$API/api/v1/settings" > /dev/null || fail "the analysis steps cannot be set"
+    body="$(curl -sf -F "file=@$wav" -F analyze=true "$API/api/v1/recordings")"
+    rec="$(json 'd["recording"]["id"]' <<< "$body")"
+    wait_job "$(json 'd["job"]["id"]' <<< "$body")"
+    # The ingest has queued the analysis when it ends.
+    job="$(curl -sf "$API/api/v1/jobs?recording=$rec&kind=understand" \
+        | json 'd["items"][0]["id"] if d["items"] else ""')"
+    [[ -n "$job" ]] || fail "the analysis has no job for the audio engine"
+    wait_job "$job"
+    [[ "$(curl -sf "$API/api/v1/jobs/$job" | json 'd["result"]["steps"]["noise"]["state"]')" == "done" ]] \
+        || fail "the audio engine's job has no result"
 }
 
 run_mode() {
@@ -117,7 +137,7 @@ run_mode() {
     fi
 
     step "$mode: upload and clean"
-    sample_wav "$dir/sample.wav"
+    sample_wav "$dir/sample.wav" 7
     local body rec job child
     body="$(curl -sf -F "file=@$dir/sample.wav" -F analyze=false "$API/api/v1/recordings")"
     rec="$(json 'd["recording"]["id"]' <<< "$body")"
@@ -128,6 +148,11 @@ run_mode() {
     child="$(curl -sf "$API/api/v1/jobs/$job" | json 'd["outputs"][0]["recording_id"]')"
     [[ "$(curl -sf "$API/api/v1/recordings/$child" | json 'd["derivation"]')" == cleaned ]] \
         || fail "the cleaned recording is not marked cleaned"
+
+    if [[ "$mode" == gpu ]]; then
+        step "$mode: upload with analysis, on the audio engine"
+        analyse_on_the_engine "$dir"
+    fi
 
     step "$mode: backup, delete, restore (README commands)"
     ./openaudio.sh db backup
