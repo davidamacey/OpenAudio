@@ -15,7 +15,7 @@ The **Settings** page holds the analysis defaults. They are stored in the databa
 | Thresholds | How sure the sound-event and speech models must be. |
 
 `engine_steps_off` in `PUT /api/v1/settings` lists steps that the audio engine must not run (`events`, `emotion`,
-`language`, `noise`). It has no control on the page.
+`language`, `noise`). It has no control on the page. Jobs from a chat tool follow it too.
 
 The duplicate check runs on every upload.
 

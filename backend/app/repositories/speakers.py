@@ -20,6 +20,11 @@ from app.db.models import (
 from app.repositories.paging import cursor_row, escape_like
 
 
+def recording_of(db: Session, public_id: UUID) -> int | None:
+    """uq_speakers_public_id. The key alone, so a later lock of the speaker reads it fresh."""
+    return db.scalar(select(Speaker.recording_id).where(Speaker.public_id == public_id))
+
+
 def by_public_id(db: Session, public_id: UUID, *, for_update: bool = False) -> Speaker | None:
     """uq_speakers_public_id."""
     stmt = select(Speaker).where(Speaker.public_id == public_id)

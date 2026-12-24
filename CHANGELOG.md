@@ -10,9 +10,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   noise removal, loudness, search text, and the engine's features and models.
 - With that engine set up (`ENGINE_URL`), an analysis asks it for sound events, emotion and language in one job
   that reads the recording once (job kind `understand`, queue `engine`). What the engine does not offer still
-  runs here. The results of all steps are saved together; a step without one keeps the earlier result, and the
-  job says why. A busy engine is asked again for up to 6 hours. Setting `engine_steps_off` (API only) keeps
-  steps away from the engine.
+  runs here. The results of all steps are saved together; a step without one, or with a part of one, keeps a
+  complete earlier result, and the job says why. An engine that is busy or cannot be reached is asked again for
+  up to 6 hours, and no other model takes over meanwhile. Setting `engine_steps_off` (API only) keeps steps away
+  from the engine. `/health/ready` and the Models page say when the engine cannot be reached and why, and the
+  server is not ready without a worker for the queue `engine`.
 - Analysis step `noise`, which only the engine does: how far speech is above the background, and loud sounds.
 - Database tables for runs made by that engine: which analysis it was, how it ended and why something is
   missing, the engine's version, what the model's licence allows, and the scores of every window (a file in

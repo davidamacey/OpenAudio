@@ -14,6 +14,7 @@ from celery import Celery
 
 from app.core.config import get_settings
 from app.db.enums import JobKind
+from app.jobs.params import ENGINE_KINDS
 
 GPU_KINDS = frozenset(
     {
@@ -29,12 +30,14 @@ GPU_KINDS = frozenset(
         JobKind.ask_audio,
     }
 )
-# Jobs that only wait for the audio engine: they need neither this app's GPU nor a processor.
-ENGINE_KINDS = frozenset({JobKind.understand})
+ENGINE_QUEUE = "engine"
+assert not ENGINE_KINDS & GPU_KINDS, "a job that waits for the engine must not hold the GPU worker"
 EMBED_TEXT_TASK = "openaudio.embed_text"
 QUERY_QUEUE = "query"
 VERIFY_TASK = "openaudio.verify_original"
 DELETE_TASK = "openaudio.delete_recordings"
+# Not on the engine's queue, whose workers may all be waiting for the card this frees.
+CANCEL_ENGINE_TASK = "openaudio.cancel_engine_jobs"
 RESULT_TTL_S = 300
 # Longest single job: a 4 h recording through transcription or separation on a small GPU.
 TASK_TIME_LIMIT_S = 6 * 3600
@@ -46,7 +49,7 @@ def task_name(kind: JobKind) -> str:
 
 def queue_for(kind: JobKind) -> str:
     if kind in ENGINE_KINDS:
-        return "engine"
+        return ENGINE_QUEUE
     return "gpu" if kind in GPU_KINDS else "cpu"
 
 
@@ -88,6 +91,7 @@ def _make_app() -> Celery:
             EMBED_TEXT_TASK: {"queue": QUERY_QUEUE},
             VERIFY_TASK: {"queue": "cpu"},
             DELETE_TASK: {"queue": "cpu"},
+            CANCEL_ENGINE_TASK: {"queue": "cpu"},
         },
         beat_schedule={
             "reap-stale-jobs": {"task": "openaudio.reap_stale_jobs", "schedule": 300.0},

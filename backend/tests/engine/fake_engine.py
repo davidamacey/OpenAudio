@@ -3,6 +3,13 @@ loopback port, so the client under test is the real one, over a real channel.
 
 A test gives each call its answer as a function `(request, context) -> message(s)`. Like the real one, the
 fake refuses a caller without the secret and one whose request needs a feature it does not offer.
+
+Jobs are kept by id, as the contract says of `JobsService` (and the engine does, `ot-engine-core`'s
+registry): the script of `Submit` gives the events of a new job. One that ends the call before its first
+event is a refusal and leaves no job. Else the job is there: `accepted` goes before the script's events, and
+when the stream ends without a terminal event the job is still at work (`finish` ends it). The same id again
+finds that job, whatever the new request says: still at work, it is `accepted` as `reattached`; ended, its
+last event comes alone, except a retryable error, after which the job runs anew.
 """
 
 from __future__ import annotations
@@ -11,6 +18,8 @@ import threading
 from collections.abc import Callable, Iterator
 from concurrent import futures
 from contextlib import contextmanager
+from dataclasses import dataclass
+from itertools import chain
 from typing import Any
 
 import grpc
@@ -59,6 +68,33 @@ def refuse(
     context.abort_with_status(rpc_status.to_status(status))
 
 
+TERMINAL = ("result", "error", "cancelled")
+
+
+@dataclass
+class FakeJob:
+    """A job the engine knows; `end` is its terminal event once it has one."""
+
+    request: pb.SubmitRequest
+    end: pb.JobEvent | None = None
+
+    @property
+    def runs_again(self) -> bool:
+        return self.end is not None and self.end.HasField("error") and self.end.error.retryable
+
+
+def chunks(end: pb.JobEvent, size: int) -> list[pb.JobEvent]:
+    """A result larger than `size` as its parts (`ResultChunk`); any other event as it is."""
+    data = end.result.SerializeToString()
+    if not end.HasField("result") or len(data) <= size:
+        return [end]
+    parts = [data[i : i + size] for i in range(0, len(data), size)]
+    return [
+        pb.JobEvent(result_chunk=pb.ResultChunk(seq=i, data=part, last=i == len(parts) - 1))
+        for i, part in enumerate(parts)
+    ]
+
+
 class FakeEngine(
     rpc.AdminServiceServicer,
     rpc.JobsServiceServicer,
@@ -72,6 +108,8 @@ class FakeEngine(
         self.requests: list[Any] = []
         self.metadata: list[dict[str, str | bytes]] = []
         self.cancelled_jobs: list[str] = []
+        self.jobs: dict[str, FakeJob] = {}
+        self.chunk_bytes = 4 * 1024 * 1024  # `server.result_chunk_bytes`
         # Set when a streamed call has ended for the engine, whoever ended it.
         self.stream_ended = threading.Event()
         self.model_sets: list[pb.ModelSetStatus] = []
@@ -80,12 +118,18 @@ class FakeEngine(
     def on(self, method: str, answer: Callable[[Any, grpc.ServicerContext], Any]) -> None:
         self.answers[method] = answer
 
+    def finish(self, job_id: str, end: pb.JobEvent) -> None:
+        """End a job that is at work without a stream."""
+        self.jobs[job_id].end = end
+
     def _enter(self, request: Any, context: grpc.ServicerContext) -> None:
         metadata = dict(context.invocation_metadata())
         self.metadata.append(metadata)
         self.requests.append(request)
         if metadata.get("authorization") != f"Bearer {SECRET}":
             context.abort(grpc.StatusCode.UNAUTHENTICATED, "missing or wrong internal secret")
+        if getattr(request, "job_id", None) in self.jobs:
+            return  # what it needs was checked when the job came
         unknown = set(getattr(request, "required_features", ())) - set(self.features)
         if unknown:
             refuse(context, grpc.StatusCode.FAILED_PRECONDITION, "UNKNOWN_FEATURE")
@@ -111,13 +155,40 @@ class FakeEngine(
         return pb.ListModelSetsResponse(sets=self.model_sets)
 
     def Submit(self, request, context):
-        for event in self._stream("Submit", request, context):
+        context.add_callback(self.stream_ended.set)
+        self._enter(request, context)
+        for event in self._events(request, context):
             yield pb.SubmitResponse(event=event)
+
+    def _events(
+        self, request: pb.SubmitRequest, context: grpc.ServicerContext
+    ) -> Iterator[pb.JobEvent]:
+        job = self.jobs.get(request.job_id)
+        if job is not None and not job.runs_again:
+            if job.end is None:
+                yield pb.JobEvent(accepted=pb.Accepted(reattached=True))
+            else:
+                yield from chunks(job.end, self.chunk_bytes)
+            return
+        script = iter(self.answers["Submit"](request, context))
+        first = next(script, None)  # may refuse
+        job = self.jobs[request.job_id] = FakeJob(request)
+        yield pb.JobEvent(accepted=pb.Accepted())
+        for event in chain([first] if first is not None else [], script):
+            if job.end is not None:  # cancelled meanwhile
+                yield job.end
+                return
+            if event.WhichOneof("kind") in TERMINAL:
+                job.end = event
+            yield from chunks(event, self.chunk_bytes)
 
     def Cancel(self, request, context):
         self._enter(request, context)
         self.cancelled_jobs.append(request.job_id)
-        return pb.CancelResponse(found=True)
+        job = self.jobs.get(request.job_id)
+        if job is not None and job.end is None:
+            job.end = pb.JobEvent(cancelled=pb.Cancelled())
+        return pb.CancelResponse(found=job is not None)
 
     def Separate(self, request, context):
         yield from self._stream("Separate", request, context)

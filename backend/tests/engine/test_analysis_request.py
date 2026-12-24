@@ -18,12 +18,14 @@ RECORDING = UUID("22222222-2222-4222-8222-222222222222")
 TURNS = [(0.0, 4.0, 71), (4.0, 9.0, None), (9.0, 12.0, 72)]
 
 
-def ask(slots: list[str], turns: Any = TURNS, **options: Any) -> pb.SubmitRequest:
+def ask(
+    slots: list[str], turns: Any = TURNS, duration_s: float | None = 12.0, **options: Any
+) -> pb.SubmitRequest:
     return build_request(
         job_id=JOB,
         recording_id=RECORDING,
         key="recordings/r/original.mp3",
-        duration_s=12.0,
+        duration_s=duration_s,
         slots=slots,
         windows=turn_windows(turns),
         options=AnalyzeOptions(**options),
@@ -89,3 +91,21 @@ def test_of_too_many_turns_the_longest_are_asked_in_time_order(
     monkeypatch.setattr(analysis_request, "MAX_WINDOWS", 2)
     windows = turn_windows([(0.0, 5.0, 1), (6.0, 7.0, 1), (8.0, 15.0, 1)])
     assert [(w.id, w.start_s) for w in windows] == [("t0", 0.0), ("t1", 8.0)]
+
+
+@pytest.mark.parametrize(
+    ("duration_s", "scores", "top_k"),
+    [
+        # `analysis.max_scores_mb` is 16: 16 * 2**20 bytes / (527 labels * 4 bytes) = 7958.8 windows of
+        # a second each.
+        (7958.0, pb.ANALYSIS_SCORES_ALL, 0),
+        (7958.1, pb.ANALYSIS_SCORES_TOP, 20),
+        (4 * 3600.0, pb.ANALYSIS_SCORES_TOP, 20),
+        (None, pb.ANALYSIS_SCORES_TOP, 20),
+    ],
+)
+def test_of_a_long_recording_the_highest_scores_are_asked_for(
+    duration_s: float | None, scores: int, top_k: int
+) -> None:
+    analysis = ask(["events"], duration_s=duration_s).analysis
+    assert (analysis.scores, analysis.top_k) == (scores, top_k)

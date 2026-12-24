@@ -31,7 +31,7 @@ from app.db.enums import (
 from app.db.models import Job, JobOutput, Recording
 from app.db.session import session_scope
 from app.jobs import claims, flow
-from app.jobs.params import validate
+from app.jobs.params import ENGINE_KINDS, validate
 from app.ml import catalog
 from app.repositories import jobs as jobs_repo
 from app.sound import audio as media_audio
@@ -54,10 +54,16 @@ class JobFailed(Exception):
     """A handled failure whose message is shown to the user as the job error."""
 
 
+class JobLost(Exception):
+    """The job is no longer this worker's: it was deleted, it ended, or another try has it. Nothing more
+    is written, not even its end."""
+
+
 class JobBusy(Exception):
     """The audio engine cannot take the job now: it goes back to its queue and runs again after
-    `retry_after_s`, for at most BUSY_FOR. Only for kinds whose params are `EngineParams`.
-    `counted`: this try was one of JOB_MAX_DELIVERIES; the engine broke, which this job may cause."""
+    `retry_after_s`, for at most BUSY_FOR. Only for ENGINE_KINDS; `engine_job.engine_client` raises it.
+    `counted`: this try was one of JOB_MAX_DELIVERIES, after which the job fails with this message; the
+    engine broke at its work, which this job may cause."""
 
     def __init__(self, message: str, retry_after_s: float, *, counted: bool = False) -> None:
         super().__init__(message)
@@ -109,7 +115,6 @@ class JobContext:
     store: LocalStorage
     summary: str | None = None
     result: dict[str, Any] = field(default_factory=dict)
-    last_try: bool = False  # JOB_MAX_DELIVERIES allows no other
     _last_progress: float = 0.0
 
     @contextmanager
@@ -136,11 +141,22 @@ class JobContext:
         self._last_progress = now
         with self.session() as db:
             job = jobs_repo.lock(db, self.job_id)
-            if job is None:
-                raise JobCancelled("the job was deleted")
+            if job is None or job.status in TERMINAL_STATUSES:
+                raise JobLost("the job was deleted or has ended")
             if job.status == JobStatus.cancelling:
                 raise JobCancelled("cancelled")
             job.progress = max(0.0, min(0.99, fraction))
+
+    def lock_running(self, db: Session) -> Job:
+        """The job's row, locked: first in the transaction that writes its results, so nothing is written
+        for a job that was cancelled, reaped or deleted meanwhile, and two tries write one after the
+        other. Raises when it is not running."""
+        job = jobs_repo.lock(db, self.job_id)
+        if job is not None and job.status == JobStatus.cancelling:
+            raise JobCancelled("cancelled")
+        if job is None or job.status != JobStatus.running:
+            raise JobLost("the job was deleted, has ended or waits for another try")
+        return job
 
     def add_output(
         self,
@@ -225,21 +241,27 @@ class JobContext:
 Handler = Callable[[JobContext], None]
 
 
-def _claim(job_id: int, settings: Settings) -> tuple[Job, RecordingRef | None] | None:
+def _claim(
+    job_id: int, settings: Settings, task_id: str | None = None
+) -> tuple[Job, RecordingRef | None] | None:
     """Take the job (`_take`), then note that its queue is being worked (`claims`), after the
     transaction so no row lock is held while Redis answers."""
-    kind, claimed = _take(job_id, settings)
+    kind, claimed = _take(job_id, settings, task_id)
     if kind is not None:
         claims.record(flow.queue_of(kind))
     return claimed
 
 
 def _take(
-    job_id: int, settings: Settings
+    job_id: int, settings: Settings, task_id: str | None
 ) -> tuple[JobKind | None, tuple[Job, RecordingRef | None] | None]:
     """Mark the job running, counting deliveries (poison files fail after JOB_MAX_DELIVERIES).
     Its parents are locked first: ending the job here also updates them. Answers the job's kind
-    (None when the row is gone) and the job to run, if any."""
+    (None when the row is gone) and the job to run, if any.
+
+    A job that is running is taken again only by the message it runs under: the broker delivers that one
+    a second time when its worker died. Another message for it (a wait that was sent, and the one before
+    it delivered again) finds a worker at work and is dropped."""
     with session_scope() as db:
         job = flow.lock_lineage(db, job_id)
         if job is None:
@@ -247,6 +269,12 @@ def _take(
         kind = job.kind
         if job.status in TERMINAL_STATUSES:
             return kind, None
+        if task_id is not None:
+            held = job.status in (JobStatus.running, JobStatus.cancelling)
+            if held and job.celery_id not in (None, task_id):
+                log.warning("job %s runs under another task; this one is dropped", job.public_id)
+                return kind, None
+            job.celery_id = task_id
         if job.status == JobStatus.cancelling:
             flow.finish(db, job, JobStatus.cancelled)
             return kind, None
@@ -279,7 +307,8 @@ def _end(job_id: int, status: JobStatus, **fields: Any) -> None:
 
 
 def _wait_or_end(job_id: int, busy: JobBusy) -> None:
-    """Queue the job again, unless it was cancelled meanwhile or has waited long enough."""
+    """Queue the job again, unless it was cancelled meanwhile, has waited long enough or broke the
+    engine too often."""
     with session_scope() as db:
         job = flow.lock_lineage(db, job_id)
         if job is None or job.status in TERMINAL_STATUSES:
@@ -287,8 +316,16 @@ def _wait_or_end(job_id: int, busy: JobBusy) -> None:
         if job.status == JobStatus.cancelling:
             flow.finish(db, job, JobStatus.cancelled)
             return
+        if job.kind not in ENGINE_KINDS:
+            # Its params have no `first_try_at`: it would wait for ever, or stay `running`.
+            flow.finish(db, job, JobStatus.failed, error=f"{busy}; try again later")
+            return
+        if busy.counted and job.deliveries >= get_settings().job_max_deliveries:
+            flow.finish(db, job, JobStatus.failed, error=str(busy))
+            return
         first = job.params.get("first_try_at")
-        since = datetime.fromisoformat(first) if first else flow.now()
+        # An engine that had taken the job ended the wait before it.
+        since = datetime.fromisoformat(first) if first and not busy.counted else flow.now()
         if flow.now() - since >= BUSY_FOR:
             hours = BUSY_FOR.total_seconds() / 3600
             flow.finish(db, job, JobStatus.failed, error=f"gave up after {hours:.0f} hours: {busy}")
@@ -313,9 +350,10 @@ def run_freeing_memory(handler: Callable[[Any], None], ctx: Any, free: Callable[
         handler(ctx)
 
 
-def execute(job_id: int, handler: Handler) -> None:
+def execute(job_id: int, handler: Handler, task_id: str | None = None) -> None:
+    """Run a job to its end. `task_id`: the message that asks for it (`_take`)."""
     settings = get_settings()
-    claimed = _claim(job_id, settings)
+    claimed = _claim(job_id, settings, task_id)
     if claimed is None:
         return
     job, recording = claimed
@@ -333,12 +371,13 @@ def execute(job_id: int, handler: Handler) -> None:
             scratch=Path(tmp),
             settings=settings,
             store=get_storage(),
-            last_try=job.deliveries >= settings.job_max_deliveries,
         )
         try:
             run_freeing_memory(handler, ctx, catalog.registry().unload_all)
         except JobCancelled:
             _end(job_id, JobStatus.cancelled, summary=ctx.summary)
+        except JobLost as exc:
+            log.info("job %s: %s", job.public_id, exc)
         except JobBusy as exc:
             log.info("job %s waits for the engine: %s", job.public_id, exc)
             _wait_or_end(job_id, exc)

@@ -110,13 +110,25 @@ def test_a_job_error_maps_like_a_status() -> None:
             code=pb.ERROR_CODE_RESOURCE_EXHAUSTED,
             reason=pb.ERROR_REASON_AUDIO_BUDGET,
             retry_after_ms=2500,
+            retryable=True,
         ),
         "JobsService.Submit",
     )
     assert type(busy) is EngineBusy
     assert busy.retry_after_s == 2.5
-    late = from_job_error(pb.JobError(code=pb.ERROR_CODE_DEADLINE_EXCEEDED), "JobsService.Submit")
+    late = from_job_error(
+        pb.JobError(code=pb.ERROR_CODE_DEADLINE_EXCEEDED, retryable=True), "JobsService.Submit"
+    )
     assert (type(late), late.reason) == (EngineBroken, "")
+
+
+@pytest.mark.parametrize("code", ["INTERNAL", "UNAVAILABLE", "INVALID_ARGUMENT"])
+def test_a_job_error_that_is_not_retryable_is_an_answer(code: str) -> None:
+    """The engine replays it to the same id for as long as it keeps the job."""
+    error = from_job_error(
+        pb.JobError(code=pb.ErrorCode.Value(f"ERROR_CODE_{code}")), "JobsService.Submit"
+    )
+    assert type(error) is EngineRefused and error.status == code
 
 
 def test_every_reason_of_the_contract_has_a_group() -> None:

@@ -13,7 +13,13 @@ from typing import Any
 
 from celery.signals import worker_ready
 
-from app.core.celery import EMBED_TEXT_TASK, TASK_TIME_LIMIT_S, celery_app, task_name
+from app.core.celery import (
+    CANCEL_ENGINE_TASK,
+    EMBED_TEXT_TASK,
+    TASK_TIME_LIMIT_S,
+    celery_app,
+    task_name,
+)
 from app.core.config import get_settings
 from app.db.enums import TERMINAL_STATUSES, JobKind, JobStatus
 from app.db.session import session_scope
@@ -68,11 +74,13 @@ def load_handler(kind: JobKind) -> Handler:
 
 
 def _make_task(kind: JobKind) -> Any:
-    def run(job_id: int) -> None:
-        execute(job_id, load_handler(kind))
+    def run(self: Any, job_id: int) -> None:
+        execute(job_id, load_handler(kind), self.request.id)
 
     run.__name__ = f"run_{kind.value}"
-    return celery_app.task(name=task_name(kind), acks_late=True, reject_on_worker_lost=True)(run)
+    return celery_app.task(
+        name=task_name(kind), bind=True, acks_late=True, reject_on_worker_lost=True
+    )(run)
 
 
 TASKS: dict[JobKind, Any] = {kind: _make_task(kind) for kind in sorted(RUNNABLE)}
@@ -84,6 +92,16 @@ def embed_text(text: str) -> list[float]:
     from app.workers.handlers.search import embed_text as embed
 
     return embed(text)
+
+
+@celery_app.task(name=CANCEL_ENGINE_TASK, bind=True, max_retries=5, default_retry_delay=60)
+def cancel_engine_jobs(self: Any, job_ids: list[str]) -> None:
+    """Stop jobs in the engine that nobody waits for any more (`flow` sends it when they end)."""
+    from app.workers.engine_job import cancel_jobs
+
+    left = cancel_jobs(job_ids)
+    if left:
+        raise self.retry(kwargs={"job_ids": left})
 
 
 @worker_ready.connect

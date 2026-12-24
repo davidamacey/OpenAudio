@@ -16,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core import redis_client
+from app.core.celery import ENGINE_QUEUE
 from app.core.config import Settings
 from app.core.version import app_version
 from app.db.session import get_engine
@@ -31,7 +32,7 @@ from app.schemas.system import (
     SystemInfo,
     Worker,
 )
-from app.services import analysis_defaults
+from app.services import analysis_defaults, engine_steps
 from app.storage.base import Storage
 
 log = logging.getLogger(__name__)
@@ -93,19 +94,29 @@ def workers() -> list[Worker]:
         return _workers_seen[1]
 
 
-def _check_workers() -> Check:
+def _check_workers(settings: Settings) -> Check:
     try:
         found = workers()
     except BROKER_ERRORS as exc:
         return Check(status="fail", detail=f"workers: {type(exc).__name__}")
     queues = {q for w in found for q in w.queues}
-    missing = REQUIRED_QUEUES - queues
+    # Without a worker there, an analysis would wait for ever, and the steps after it.
+    required = REQUIRED_QUEUES | ({ENGINE_QUEUE} if settings.engine_url else set())
+    missing = required - queues
     if missing:
         return Check(status="fail", detail=f"no worker for queue {', '.join(sorted(missing))}")
     if "gpu" not in queues:
         # A machine without a GPU is ready; what needs one stays unavailable.
         return Check(status="ok", detail="degraded: no worker for queue gpu")
     return Check(status="ok")
+
+
+def _check_engine() -> Check:
+    """This app is ready without the engine: what needs it waits."""
+    problem = engine_steps.problem()
+    if problem is None:
+        return Check(status="ok")
+    return Check(status="ok", detail=f"degraded: engine not reachable: {problem}")
 
 
 def _check_storage(settings: Settings, store: Storage) -> Check:
@@ -122,9 +133,11 @@ def readiness(settings: Settings, store: Storage) -> Readiness:
     checks = {
         "database": _check_db(),
         "redis": _check_redis(settings),
-        "workers": _check_workers(),
+        "workers": _check_workers(settings),
         "storage": _check_storage(settings, store),
     }
+    if settings.engine_url:
+        checks["engine"] = _check_engine()
     ok = all(c.status == "ok" for c in checks.values())
     return Readiness(status="ok" if ok else "fail", checks=checks)
 

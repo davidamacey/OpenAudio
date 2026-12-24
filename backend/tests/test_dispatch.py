@@ -13,7 +13,14 @@ from app.core.celery import GPU_KINDS, celery_app, queue_for, task_name
 from app.db.enums import JobKind
 from app.db.models import Job
 from app.jobs import flow
-from app.jobs.params import JOB_PARAMS, PARENT_KINDS, STEP_KINDS, STEP_ORDER, validate
+from app.jobs.params import (
+    ENGINE_KINDS,
+    JOB_PARAMS,
+    PARENT_KINDS,
+    STEP_KINDS,
+    STEP_ORDER,
+    validate,
+)
 from app.workers import tasks
 
 RUNNABLE = sorted(set(JobKind) - PARENT_KINDS)
@@ -68,3 +75,10 @@ def test_enqueue_refuses_parent_kinds() -> None:
     job = Job(kind=JobKind.analyze)
     with pytest.raises(ValueError, match="no task"):
         flow.enqueue(cast(Session, None), job)
+
+
+def test_a_kind_on_the_engines_queue_can_wait_and_no_other_is_there() -> None:
+    """A job put back in the queue stores `first_try_at`; one whose params refuse it stays `running`."""
+    on_queue = {kind for kind in RUNNABLE if queue_for(kind) == "engine"}
+    can_wait = {k for k, model in JOB_PARAMS.items() if "first_try_at" in model.model_fields}
+    assert on_queue == can_wait == ENGINE_KINDS and JobKind.understand in on_queue

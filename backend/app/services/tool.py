@@ -53,8 +53,8 @@ from app.schemas.tool import (
     ToolUpload,
 )
 from app.schemas.understanding import AskParams, FindClipParams
+from app.services import analysis_defaults, engine_steps, ingest
 from app.services import ask as ask_service
-from app.services import engine_steps, ingest
 from app.services.polling import poll_until
 from app.services.work import build_analyze_chain
 from app.sound.fetch import FetchError, check_url
@@ -341,10 +341,10 @@ def _tasks_off_reason(
     return None
 
 
-def operations(settings: Settings) -> Operations:
+def operations(db: Session, settings: Settings) -> Operations:
     ops = []
     gpu = catalog.read_gpu(settings)
-    offered = engine_steps.offered()
+    offered = analysis_defaults.on_engine(db, engine_steps.offered())
     for op_id, spec in OPERATIONS.items():
         reason = _tasks_off_reason(settings, spec.tasks, gpu, offered)
         if reason is None and spec.check is not None:
@@ -365,7 +365,12 @@ def operations(settings: Settings) -> Operations:
 
 
 def _validate(
-    settings: Settings, operation: str, params: dict[str, Any], wait_s: float, offered: Steps
+    db: Session,
+    settings: Settings,
+    operation: str,
+    params: dict[str, Any],
+    wait_s: float,
+    offered: Steps,
 ) -> tuple[OpSpec, BaseModel]:
     spec = OPERATIONS.get(operation)
     if spec is None:
@@ -380,7 +385,8 @@ def _validate(
         raise Invalid(
             f"params.{where}: {err['msg']}" if where else str(err["msg"]), code="bad_params"
         ) from exc
-    reason = _tasks_off_reason(settings, spec.tasks, catalog.read_gpu(settings), offered)
+    on_engine = analysis_defaults.on_engine(db, offered)
+    reason = _tasks_off_reason(settings, spec.tasks, catalog.read_gpu(settings), on_engine)
     if reason is None and spec.check is not None:
         reason = spec.check(settings, model)
     if reason is not None:
@@ -404,7 +410,7 @@ def _accepted(job: Job) -> ToolJobAccepted:
 
 def submit(db: Session, settings: Settings, body: ToolJobRequest) -> ToolJobAccepted:
     offered = engine_steps.offered()
-    spec, params = _validate(settings, body.operation, body.params, body.wait_s, offered)
+    spec, params = _validate(db, settings, body.operation, body.params, body.wait_s, offered)
     if body.recording_id is not None:
         rec = rec_repo.by_public_id(db, body.recording_id)
         if rec is None:
@@ -437,7 +443,7 @@ def submit_upload(
     """The upload goes through the library's dedupe rule (`ingest.admit_upload`): a new or failed
     file is ingested as the pipeline's first step; a ready one is used as it is."""
     offered = engine_steps.offered()
-    spec, params = _validate(settings, body.operation, body.params, body.wait_s, offered)
+    spec, params = _validate(db, settings, body.operation, body.params, body.wait_s, offered)
     parent = _pipeline(db, body.operation, params, None)
     staged, sha, size = ingest.stage_upload(
         fileobj, settings.scratch_dir, settings.max_upload_bytes

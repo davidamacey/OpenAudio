@@ -6,6 +6,9 @@ uses, and why; a test compares both with the contract, so a new field needs a de
 
 from __future__ import annotations
 
+import json
+import math
+import re
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -23,8 +26,8 @@ NOT_KEPT: Final[dict[str, str]] = {
     "Analysis.quality": _NO_STEP,
     "Analysis.embeddings": _NO_STEP,
     "Analysis.sound_spans": _NO_STEP,
-    "TurnVoice.end_s": "the window we asked for has it",
-    "TurnVoice.speaker": "the name we sent; the window's id finds the speaker",
+    "TurnVoice.id": "a joined job answers for the turns of its first request; the time finds the speaker",
+    "TurnVoice.speaker": "the name we sent; the time finds the speaker",
     "TurnVoice.delivery": _NO_STEP,
     "TurnVoice.voice": _NO_STEP,
     "TurnVoice.speech_over_noise_db": "the report has the median; no layer shows one per turn",
@@ -37,7 +40,6 @@ NOT_KEPT: Final[dict[str, str]] = {
     "AnalysisSlotReport.failed_windows": "the count is kept",
     "AnalysisModel.repository": "the model set's name and revision identify it",
     "ScoreTable.slot": "only events have a table",
-    "ScoreTable.label_index": "only in a table of the best labels; we ask for all",
 }
 
 # What the emotion model says besides emotions: a scale each, not a label to choose from.
@@ -45,10 +47,23 @@ _DIMENSIONS: Final = frozenset({"arousal", "valence", "dominance"})
 # The label of a loud sound that is none of the named events.
 _LOUD: Final = "loud_sound"
 
+# Reasons of this app beside the contract's own: the slot's answer breaks the contract, or its report
+# is not there at all.
+MALFORMED: Final = "malformed_result"
+NO_REPORT: Final = "no_report"
+_STATES: Final = {
+    pb.ANALYSIS_SLOT_STATE_DONE: "done",
+    pb.ANALYSIS_SLOT_STATE_PARTIAL: "partial",
+    pb.ANALYSIS_SLOT_STATE_SKIPPED: "skipped",
+    pb.ANALYSIS_SLOT_STATE_FAILED: "failed",
+}
+# The form of a reason the database takes (`analysis_runs.slot_reason`).
+_CODE: Final = re.compile(r"[a-z][a-z0-9_-]{0,63}")
+
 
 @dataclass(frozen=True)
 class SlotEnd:
-    """How the engine ended a slot, in its own words."""
+    """How the engine ended a slot, in its own words; `MALFORMED` and `NO_REPORT` are ours."""
 
     slot: str
     state: str  # `done`, `partial`, `skipped` or `failed`
@@ -64,8 +79,8 @@ class SlotEnd:
 
 @dataclass(frozen=True)
 class Found:
-    """The results of one slot: annotation rows without their recording and run, what else the run
-    keeps, the scores of every window, and a sentence for the job."""
+    """The results of one slot: annotation rows without their recording, run and speaker, what else the
+    run keeps, the scores of every window, and a sentence for the job."""
 
     said: str
     rows: list[dict[str, Any]] = field(default_factory=list)
@@ -75,11 +90,15 @@ class Found:
 
 def slot_end(report: pb.AnalysisSlotReport) -> SlotEnd:
     """The one place that reads a slot's state."""
-    name = pb.AnalysisSlotState.Name(report.state)
+    state, reason = _STATES.get(report.state), report.reason
+    if state is None:
+        state, reason = "failed", MALFORMED
+    elif not _CODE.fullmatch(reason):
+        reason = "internal"
     return SlotEnd(
         slot=report.slot,
-        state=name.removeprefix("ANALYSIS_SLOT_STATE_").lower(),
-        reason=report.reason or None,
+        state=state,
+        reason=None if state == "done" else reason,
         model=report.model if report.HasField("model") else None,
         windows=report.windows,
         windows_failed=report.windows_failed,
@@ -96,7 +115,7 @@ def _share(value: float) -> float:
 
 def _row(layer: Layer, start_s: float, end_s: float, label: str, **more: Any) -> dict[str, Any]:
     row: dict[str, Any] = {"layer": layer, "start_s": start_s, "end_s": end_s, "label": label}
-    return {**row, "speaker_id": None, "confidence": None, "attrs": {}, **more}
+    return {**row, "confidence": None, "attrs": {}, **more}
 
 
 def _events(analysis: pb.Analysis, _windows: Sequence[TurnWindow]) -> Found:
@@ -115,26 +134,24 @@ def _events(analysis: pb.Analysis, _windows: Sequence[TurnWindow]) -> Found:
     )
 
 
-def _emotion(analysis: pb.Analysis, windows: Sequence[TurnWindow]) -> Found:
-    asked = {w.id: w for w in windows}
+def _emotion(analysis: pb.Analysis, _windows: Sequence[TurnWindow]) -> Found:
+    # The engine's own spans: a joined job answers for the turns of its first request, which may have
+    # been edited since.
     rows: list[dict[str, Any]] = []
     unscored = 0
     for turn in analysis.turns:
         unscored += turn.affect_unscored != pb.AFFECT_UNSCORED_UNSPECIFIED
         scores = {s.label: s.score for s in turn.affect}
         emotions = {label: score for label, score in scores.items() if label not in _DIMENSIONS}
-        window = asked.get(turn.id)
-        if not emotions or window is None or abs(window.start_s - turn.start_s) > 0.01:
-            # The last: a joined job answers for the turns of its first request.
+        if not emotions:
             continue
         label = max(emotions, key=lambda k: emotions[k])
         rows.append(
             _row(
                 Layer.emotion,
-                window.start_s,
-                window.end_s,
+                turn.start_s,
+                turn.end_s,
                 label,
-                speaker_id=window.speaker_id,
                 confidence=_share(emotions[label]),
                 attrs={"scores": scores},
             )
@@ -218,15 +235,32 @@ _READERS: Final[Mapping[str, Callable[[pb.Analysis, Sequence[TurnWindow]], Found
 
 
 def read_slot(end: SlotEnd, analysis: pb.Analysis, windows: Sequence[TurnWindow]) -> Found:
-    """The results of a slot that has some."""
+    """The results of a slot that has some. `ValueError` when the database could not take them: one
+    slot must not cost the others theirs."""
+    if end.model is None:
+        raise ValueError("a result without the model that made it")
     found = _READERS[end.slot](analysis, windows)
     counts = {"windows": end.windows, "windows_failed": end.windows_failed}
-    how: dict[str, Any] = {}
-    if end.model is not None:
-        model = end.model
-        how = {
-            "device": model.device,
-            "precision": model.precision,
-            "rules_version": model.rules_version,
-        }
+    how = {
+        "device": end.model.device,
+        "precision": end.model.precision,
+        "rules_version": end.model.rules_version,
+    }
+    for row in found.rows:
+        _check(row)
+    _check_json(found.params)
     return Found(found.said, found.rows, {**counts, **how, **found.params}, found.scores)
+
+
+def _check(row: Mapping[str, Any]) -> None:
+    """What `annotations` asks of a row (`valid_span`), before it is sent there."""
+    start_s, end_s = row["start_s"], row["end_s"]
+    if not (0 <= start_s < end_s and math.isfinite(end_s)):
+        raise ValueError(f"{row['layer'].value} from {start_s} to {end_s}")
+    _check_json([row["label"], row["attrs"]])
+
+
+def _check_json(value: Any) -> None:
+    """PostgreSQL's jsonb has no NaN or infinity, and none of its text a NUL."""
+    if "\\u0000" in json.dumps(value, allow_nan=False):
+        raise ValueError("a NUL character")

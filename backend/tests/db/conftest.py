@@ -18,6 +18,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.models import Job, Recording
+from app.engine.client import EngineClient
+from app.jobs import claims, flow
+from app.storage.local import LocalStorage
+from app.workers import context, engine_job
+from app.workers.handlers import understand
+from tests.engine.fake_engine import SECRET, FakeEngine, serving
 
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -71,8 +77,6 @@ def db(engine: Engine) -> Iterator[Session]:
 @pytest.fixture
 def sent(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[str, str, int]]]:
     """Record the tasks the after-commit hook would send to Celery."""
-    from app.jobs import flow
-
     calls: list[tuple[str, str, int]] = []
     previous = flow.set_sender(
         lambda name, queue, job_id, _tid, _delay: calls.append((name, queue, job_id))
@@ -126,3 +130,32 @@ def queries(db: Session) -> Callable[[], AbstractContextManager[list[str]]]:
             event.remove(conn, "before_cursor_execute", grab)
 
     return counting
+
+
+@pytest.fixture
+def media(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folder a worker stores files in."""
+    folder = tmp_path / "media"
+    monkeypatch.setattr(get_settings(), "media_dir", folder)
+    monkeypatch.setattr(get_settings(), "scratch_dir", tmp_path / "scratch")
+    monkeypatch.setattr(context, "get_storage", lambda: LocalStorage(folder))
+    monkeypatch.setattr(claims, "record", lambda _queue: None)
+    return folder
+
+
+@pytest.fixture
+def ai(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, media: Path) -> Iterator[FakeEngine]:
+    """The fake engine, for the job that asks it and for the task that stops jobs there."""
+    secret = tmp_path / "secret"
+    secret.write_text(SECRET)
+    fake = FakeEngine()
+    fake.features = [f"jobs.analysis.{slot}" for slot in ("events", "affect", "noise")]
+    with serving(fake) as target:
+        client = EngineClient(target, secret, tick_s=0.01)
+        for module in (understand, engine_job):
+            monkeypatch.setattr(module, "get_client", lambda: client)
+        monkeypatch.setattr(get_settings(), "engine_url", f"http://{target}")
+        # The task that stops jobs in the engine, without the broker.
+        monkeypatch.setattr(flow, "_celery_cancel_in_engine", engine_job.cancel_jobs)
+        yield fake
+        client.close()

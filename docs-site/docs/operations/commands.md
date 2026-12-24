@@ -40,6 +40,11 @@ Run these in the installation folder.
 `./openaudio.sh health` shows each service. The API also answers on `/health` and `/health/ready`. The
 **Models** page shows server health, workers, GPU memory and free disk.
 
+With the audio engine set up (`ENGINE_URL`), `/health/ready` and the Models page also have a check `engine`. It
+says `degraded: engine not reachable` and the reason when the engine does not answer or refuses the secret; the
+server stays ready and the jobs wait. Without a worker for the queue `engine`, the server is not ready. The API
+and the `cpu` worker both need the engine's secret: each decides which steps go to the engine.
+
 > Screenshot pending: the Models page.
 
 ## Flower

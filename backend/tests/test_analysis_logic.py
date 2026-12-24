@@ -3,7 +3,7 @@ alignment, and the model output adapters (no model is loaded)."""
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
@@ -190,3 +190,49 @@ def test_overlapping_turns_merge_into_one_stretch() -> None:
 
     turns = [(5.0, 9.0, 2), (0.0, 6.0, 1), (12.0, 13.0, 1)]
     assert merged_spans(turns) == [(0.0, 9.0), (12.0, 13.0)]
+
+
+def _assign_by_walking_all(
+    items: list[Span], turns: list[tuple[float, float, int | None]]
+) -> list[int | None]:
+    """The rule in its plainest form."""
+    out: list[int | None] = []
+    for item in items:
+        near = [t for t in sorted(turns) if t[0] <= item.end_s + 30]
+        shared = [logic.overlap(item.start_s, item.end_s, t[0], t[1]) for t in near]
+        gaps = [max(t[0] - item.end_s, item.start_s - t[1], 0.0) for t in near]
+        if not near:
+            out.append(None)
+        elif max(shared) > 0:
+            out.append(near[shared.index(max(shared))][2])
+        else:
+            out.append(near[gaps.index(min(gaps))][2])
+    return out
+
+
+def test_speakers_are_the_same_as_by_walking_every_turn() -> None:
+    """Nested turns, ties, gaps and spans before the first turn; whole seconds make the ties."""
+    rng = np.random.default_rng(45)
+    for _ in range(300):
+        starts = rng.choice(200, size=rng.integers(0, 13), replace=False)
+        turns = [(float(s), float(s + rng.integers(1, 61)), i) for i, s in enumerate(starts)]
+        items = [Span(float(s), float(s + rng.integers(1, 10))) for s in rng.integers(0, 260, 15)]
+        assert logic.assign_speakers(items, turns) == _assign_by_walking_all(items, turns)
+
+
+def test_a_long_recording_is_not_walked_from_its_start_for_every_span() -> None:
+    """It happens inside a transaction that holds the recording: count the turns looked at."""
+    looked = [0]
+
+    class Counted(list[Any]):
+        def __getitem__(self, i: Any) -> Any:
+            looked[0] += 1
+            return super().__getitem__(i)
+
+    n = 2000
+    turns = [(float(i), i + 1.0, i) for i in range(n)]
+    spans = [Span(float(i), i + 1.0) for i in range(n)]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(logic, "sorted", lambda *a, **k: Counted(sorted(*a, **k)), raising=False)
+        assert logic.assign_speakers(spans, turns) == list(range(n))
+    assert 0 < looked[0] < 50 * n

@@ -85,9 +85,7 @@ def build_analyze_chains(
     child of its own. Nothing is sent until `flow.start_children` and a commit. Transcription with
     no language given is preceded by language identification when something here can tell it, so
     each stretch goes to the transcriber that knows its language."""
-    on_engine = set(offered)
-    if on_engine:
-        on_engine -= set(analysis_defaults.load(db).engine_steps_off)
+    on_engine = analysis_defaults.on_engine(db, offered)
     detect = options.language is None and _can_detect(on_engine)
     ordered = ordered_steps(steps, detect_language=detect)
     alone = [s for s in ordered if engine_only(s) and s not in on_engine]

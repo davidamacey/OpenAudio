@@ -128,17 +128,138 @@ def test_after_six_hours_of_waiting_it_fails(
 
 
 def test_a_broken_engine_counts_as_a_try(fake: FakeJobs, db: FakeDb) -> None:
-    _parent, job, _after = chain(fake)
-    seen: list[bool] = []
-
-    def handler(ctx: Any) -> None:
-        seen.append(ctx.last_try)
-        busy(60.0, counted=True)(ctx)
-
-    execute(job.id, handler)
+    parent, job, _after = chain(fake)
+    execute(job.id, busy(60.0, counted=True))
     assert job.deliveries == 1 and job.status == JobStatus.queued
-    execute(job.id, handler)
-    assert seen == [False, True]
+    execute(job.id, busy())  # waiting for it to start again is none
+    assert job.deliveries == 1 and job.status == JobStatus.queued
+    execute(job.id, busy(60.0, counted=True))
+    assert (job.status, job.error) == (JobStatus.failed, "the engine is busy")
+    assert parent.status == JobStatus.failed
+
+
+def test_work_that_broke_ends_the_wait_before_it(
+    fake: FakeJobs, db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It waited an hour, then the engine worked at it for five: it has not waited six."""
+    _parent, job, _after = chain(fake)
+    execute(job.id, busy())
+    monkeypatch.setattr(flow, "now", lambda: START + timedelta(hours=6))
+    execute(job.id, busy(60.0, counted=True))
+    assert job.status == JobStatus.queued
+
+
+def test_a_kind_that_cannot_wait_fails_and_does_not_stay_running(
+    fake: FakeJobs, db: FakeDb
+) -> None:
+    job = fake.new(JobKind.features, celery_id="x")
+    execute(job.id, busy())
+    assert job.status == JobStatus.failed and "the engine is busy" in (job.error or "")
+
+
+# --- a second message for the job ------------------------------------------------------------------
+
+
+def test_a_job_whose_worker_died_is_taken_again(fake: FakeJobs, db: FakeDb) -> None:
+    _parent, job, _after = chain(fake)
+    mine = str(job.celery_id)
+    job.status, job.deliveries = JobStatus.running, 1
+    execute(job.id, lambda _ctx: None, mine)
+    assert job.status == JobStatus.succeeded and job.deliveries == 2
+
+
+@pytest.mark.parametrize("status", [JobStatus.running, JobStatus.cancelling])
+def test_another_message_does_not_take_a_job_from_its_worker(
+    fake: FakeJobs, db: FakeDb, status: JobStatus
+) -> None:
+    _parent, job, _after = chain(fake)
+    job.status, job.deliveries = status, 1
+    ran: list[Any] = []
+    execute(job.id, ran.append, "an older message")
+    assert ran == [] and (job.status, job.deliveries) == (status, 1)
+
+
+def test_an_older_message_may_start_a_job_that_waits(fake: FakeJobs, db: FakeDb) -> None:
+    """The worker died after it put the job back and before the new message was sent: the old one is all
+    there is. When the new one was sent after all, it finds a worker at work."""
+    _parent, job, _after = chain(fake)
+    execute(job.id, busy(), str(job.celery_id))
+    newer = str(job.celery_id)
+    ran: list[Any] = []
+
+    def works(ctx: Any) -> None:
+        execute(job.id, ran.append, newer)
+        ran.append(ctx.public_id)
+
+    execute(job.id, works, "an older message")
+    assert ran == [job.public_id] and job.status == JobStatus.succeeded
+
+
+def test_a_worker_that_lost_the_job_says_nothing_about_its_end(fake: FakeJobs, db: FakeDb) -> None:
+    _parent, job, _after = chain(fake)
+
+    def reaped(ctx: Any) -> None:
+        job.status, job.error = JobStatus.failed, "reaped"
+        ctx.progress(0.5, force=True)
+
+    execute(job.id, reaped)
+    assert (job.status, job.error) == (JobStatus.failed, "reaped")
+
+
+# --- the engine goes on with a job whose caller is gone ---------------------------------------------
+
+
+@pytest.fixture
+def with_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "engine_url", "http://ot-engine:8711")
+
+
+def in_engine(db: FakeDb) -> list[str]:
+    return list(db.info.get(flow._ENGINE, []))
+
+
+@pytest.mark.usefixtures("with_engine")
+@pytest.mark.parametrize("whole_chain", [True, False])
+def test_a_cancel_reaches_the_engine_while_the_job_waits(
+    fake: FakeJobs, db: FakeDb, whole_chain: bool
+) -> None:
+    parent, job, _after = chain(fake)
+    execute(job.id, busy(60.0, counted=True))
+    flow.cancel(cast(Session, db), parent if whole_chain else job)
+    assert job.status == JobStatus.cancelled and in_engine(db) == [str(job.public_id)]
+
+
+@pytest.mark.usefixtures("with_engine")
+def test_a_deleted_recording_frees_the_engine(fake: FakeJobs, db: FakeDb) -> None:
+    _parent, job, _after = chain(fake)
+    execute(job.id, busy(60.0, counted=True))
+    flow.end_before_delete(cast(Session, db), [job.id])
+    assert in_engine(db) == [str(job.public_id)]
+
+
+@pytest.mark.usefixtures("with_engine")
+def test_a_job_that_gives_up_or_was_cancelled_unseen_frees_the_engine(
+    fake: FakeJobs, db: FakeDb
+) -> None:
+    _parent, job, _after = chain(fake)
+    execute(job.id, busy(60.0, counted=True))
+    execute(job.id, busy(60.0, counted=True))
+    assert job.status == JobStatus.failed and in_engine(db) == [str(job.public_id)]
+    db.info.clear()
+    _parent, dead, _after = chain(fake)
+    dead.status, dead.deliveries = JobStatus.cancelling, 1  # its worker died before it saw that
+    execute(dead.id, lambda _ctx: None)
+    assert dead.status == JobStatus.cancelled and in_engine(db) == [str(dead.public_id)]
+
+
+@pytest.mark.usefixtures("with_engine")
+def test_the_engine_is_not_asked_about_jobs_it_never_had(fake: FakeJobs, db: FakeDb) -> None:
+    parent, job, _after = chain(fake)
+    flow.cancel(cast(Session, db), parent)
+    assert job.status == JobStatus.cancelled and in_engine(db) == []
+    _parent, done, _after = chain(fake)
+    execute(done.id, lambda _ctx: None)
+    assert done.status == JobStatus.succeeded and in_engine(db) == []
 
 
 @pytest.mark.parametrize(("asked", "waits"), [(0.0, 1.0), (7.0, 7.0), (86400.0, 300.0)])

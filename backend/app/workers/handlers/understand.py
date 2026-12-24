@@ -1,34 +1,44 @@
 """Several analysis steps in one engine job (`understand`): the engine reads the recording once, and
 everything it found is written in one transaction, one run per step.
 
-No database session is open while the engine works. A step without a result leaves the recording's
-current one in place, and its own run says why it has none.
+No database session is open while the engine works, which can take hours: speakers may be merged, turns
+edited and the job cancelled meanwhile, so what is written is worked out again under the locks of the job
+and the recording. A step without a result, or with a part of one, leaves a complete one in place, and its
+own run says why.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
-from dataclasses import dataclass, field
-from typing import Final
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any, Final
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.db.enums import ModelTask, Source
+from app.analysis import logic
+from app.db.enums import Layer, ModelTask, Source
 from app.engine._gen import engine_pb2 as pb
 from app.engine.analysis_request import MAX_WINDOWS, TurnWindow, build_request, turn_windows
-from app.engine.analysis_result import Found, SlotEnd, read_slot, slot_ends
+from app.engine.analysis_result import (
+    MALFORMED,
+    NO_REPORT,
+    Found,
+    SlotEnd,
+    read_slot,
+    slot_ends,
+)
 from app.engine.client import EngineClient, get_client
-from app.engine.errors import EngineBroken, EngineBusy, EngineError, EngineRefused
 from app.jobs.params import ENGINE_STEPS, NEEDS_SPEECH, UnderstandParams
+from app.ml.runtime import Span
 from app.repositories import analysis as repo
 from app.repositories import run_scores
 from app.schemas.recordings import EngineStep
 from app.storage.base import remove_files
 from app.storage.scores import StoredScores, write_scores
-from app.workers.context import JobBusy, JobContext, JobFailed
+from app.workers.context import JobContext, JobFailed
+from app.workers.engine_job import engine_client
 from app.workers.handlers.measures import speech_turns
 
 log = logging.getLogger(__name__)
@@ -37,8 +47,6 @@ log = logging.getLogger(__name__)
 # Both end before the reaper takes the job for lost (`tasks.reap_stale_jobs`).
 DEADLINE_S: Final = 5 * 3600
 ANSWER_S: Final = 300
-# Before a second try with an engine that broke, for its restart.
-BROKEN_WAIT_S: Final = 60.0
 WRITING: Final = 0.95  # progress when the engine is done and the rows are not
 
 _TASKS: Final[dict[EngineStep, ModelTask]] = {
@@ -62,6 +70,9 @@ _WHY: Final[dict[str, str]] = {
     "needs_original": "it needs the original file",
     "hits_truncated": "more was found than a result holds",
     "result_too_large": "the recording is too long to keep the score of every window",
+    # Ours.
+    MALFORMED: "the engine's answer for it could not be read",
+    NO_REPORT: "the engine did not say how it ended",
 }
 
 
@@ -69,19 +80,26 @@ _WHY: Final[dict[str, str]] = {
 class _Outcome:
     step: EngineStep
     end: SlotEnd
-    found: Found | None  # None: the slot has no result
+    found: Found | None = None  # None: the slot has no result
+    table: StoredScores | None = None  # its scores, once they are a file
+    kept: bool = False  # whether it is the recording's current result now
+
+    def failed(self, reason: str) -> _Outcome:
+        end = replace(self.end, state="failed", reason=reason)
+        return _Outcome(self.step, end)
 
 
 @dataclass
 class _Written:
-    """What a transaction has put down so far; decides which files go when it fails."""
+    """What a transaction has put down so far; decides which files go, whether it fails or not."""
 
     new_files: list[str] = field(default_factory=list)
-    run_ids: list[int] = field(default_factory=list)
-    replaced: list[str] = field(default_factory=list)
+    unused: list[str] = field(default_factory=list)  # without a row once it is committed
 
 
 def run_understand(ctx: JobContext) -> None:
+    if _stored_before(ctx):
+        return
     params = UnderstandParams.model_validate(ctx.params)
     turns, looked = speech_turns(ctx)
     blind = [s for s in params.steps if s in NEEDS_SPEECH]
@@ -99,37 +117,27 @@ def run_understand(ctx: JobContext) -> None:
     windows = turn_windows(turns)
     if len(windows) == MAX_WINDOWS:
         notes.append(f"Only the {MAX_WINDOWS} longest pieces of speech were asked about.")
-    with _engine_errors(ctx) as client:
+    with engine_client(get_client) as client:
         outcomes, engine_version = _ask(ctx, client, params, steps, windows)
-    _store(ctx, outcomes, engine_version, params)
-    _report(ctx, outcomes, notes)
+    _store(ctx, outcomes, engine_version, params, notes)
+    _need_a_result(ctx)
 
 
-@contextmanager
-def _engine_errors(ctx: JobContext) -> Iterator[EngineClient]:
-    """The engine's client; each of its failures as what the job does next."""
-    client: EngineClient | None = None
-    try:
-        client = get_client()
-        yield client
-    except EngineBusy as exc:
-        raise JobBusy(str(exc), exc.retry_after_s) from exc
-    except EngineRefused as exc:
-        raise JobFailed(str(exc)) from exc
-    except EngineBroken as exc:
-        if not ctx.last_try:
-            # The engine may still work on it: the next try finds the job by its id.
-            raise JobBusy(str(exc), BROKEN_WAIT_S, counted=True) from exc
-        if client is not None:
-            _give_up(client, str(ctx.public_id))
-        raise JobFailed(str(exc)) from exc
+def _stored_before(ctx: JobContext) -> bool:
+    """Whether an earlier try wrote the results and its worker died before it could say so. The engine is
+    not asked again: it may be gone, and they are there."""
+    with ctx.session() as db:
+        job = ctx.lock_running(db)
+        if not repo.job_has_runs(db, ctx.job_id):
+            return False
+        ctx.summary, ctx.result = job.summary, job.result
+    _need_a_result(ctx)
+    return True
 
 
-def _give_up(client: EngineClient, job_id: str) -> None:
-    try:
-        client.cancel(job_id)
-    except EngineError as exc:
-        log.warning("engine job %s was not cancelled: %s", job_id, exc)
+def _need_a_result(ctx: JobContext) -> None:
+    if not any(s["state"] in ("done", "partial") for s in ctx.result["steps"].values()):
+        raise JobFailed(ctx.summary or "no step has a result")
 
 
 def _ask(
@@ -176,12 +184,112 @@ def _ask(
     outcomes = []
     for step in steps:
         slot = ENGINE_STEPS[step]
-        end = ends.get(slot) if step in asked else SlotEnd(slot, "skipped", "not_offered")
-        if end is None:
-            raise JobFailed(f"the engine did not say how {step} ended")
-        found = read_slot(end, result.analysis, windows) if end.has_result else None
-        outcomes.append(_Outcome(step, end, found))
+        if step in asked:
+            end = ends.get(slot, SlotEnd(slot, "failed", NO_REPORT))
+        else:
+            end = SlotEnd(slot, "skipped", "not_offered")
+        outcomes.append(_read(ctx, _Outcome(step, end), result.analysis, windows))
     return outcomes, result.provenance.engine_version or client.capacity().engine_version
+
+
+def _read(
+    ctx: JobContext, outcome: _Outcome, analysis: pb.Analysis, windows: Sequence[TurnWindow]
+) -> _Outcome:
+    if not outcome.end.has_result:
+        return outcome
+    try:
+        return replace(outcome, found=read_slot(outcome.end, analysis, windows))
+    except ValueError as exc:
+        log.warning("job %s: the result for %s is malformed: %s", ctx.public_id, outcome.step, exc)
+        return outcome.failed(MALFORMED)
+
+
+def _store(
+    ctx: JobContext,
+    outcomes: Sequence[_Outcome],
+    engine_version: str,
+    params: UnderstandParams,
+    notes: Sequence[str],
+) -> None:
+    """Every slot in one transaction, and the job's words for it: the score files first, the files it
+    replaced last."""
+    written = _Written()
+    transaction: str | None = None
+    try:
+        ready = [_with_table(ctx, o, written) for o in outcomes]
+        with ctx.session() as db:
+            transaction = repo.transaction_id(db)
+            job = ctx.lock_running(db)
+            if repo.job_has_runs(db, ctx.job_id):  # another try was faster
+                ctx.summary, ctx.result = job.summary, job.result
+                written.unused += written.new_files
+            else:
+                stored = _write(db, ctx, ready, engine_version, params, written)
+                ctx.summary, ctx.result = _describe(stored, notes)
+                job.summary, job.result = ctx.summary, ctx.result
+    except BaseException as exc:
+        committed = _was_committed(ctx, transaction)
+        if committed is False:
+            remove_files(ctx.store, written.new_files)
+        if not (committed and isinstance(exc, SQLAlchemyError)):
+            raise
+        log.warning("job %s: the results are stored, the commit's answer was lost", ctx.public_id)
+    remove_files(ctx.store, written.unused)
+
+
+def _with_table(ctx: JobContext, outcome: _Outcome, written: _Written) -> _Outcome:
+    """The outcome with its scores in a file; as failed when their table is not whole."""
+    table = outcome.found.scores if outcome.found is not None else None
+    if table is None:
+        return outcome
+    try:
+        stored = write_scores(
+            ctx.store,
+            ctx.require_recording().public_id,
+            ctx.scratch,
+            labels=table.labels,
+            start_s=table.start_s,
+            window_s=table.window_s,
+            encoding=pb.TableEncoding.Name(table.encoding).removeprefix("TABLE_ENCODING_").lower(),
+            values=table.values,
+            label_index=table.label_index,
+        )
+    except ValueError as exc:
+        log.warning("job %s: the scores of %s are malformed: %s", ctx.public_id, outcome.step, exc)
+        return outcome.failed(MALFORMED)
+    written.new_files.append(stored.storage_key)
+    return replace(outcome, table=stored)
+
+
+def _write(
+    db: Session,
+    ctx: JobContext,
+    outcomes: Sequence[_Outcome],
+    engine_version: str,
+    params: UnderstandParams,
+    written: _Written,
+) -> list[_Outcome]:
+    """The rows of every slot. The recording is locked before anything of it is read, so the turns are
+    those of now and their speakers stay until this is committed."""
+    recording_id = ctx.require_recording().id
+    repo.lock_recording(db, recording_id)
+    turns = repo.turns_of_current(db, recording_id, Layer.speaker)
+    stored = []
+    for outcome in outcomes:
+        # Before its own run is there. Only a whole result may replace a whole one.
+        keep = outcome.found is not None and (
+            outcome.end.state == "done"
+            or not repo.has_complete_run(db, recording_id, _TASKS[outcome.step])
+        )
+        run_id = _start_run(db, ctx, outcome, engine_version, params)
+        if keep:
+            _write_slot(db, ctx, outcome, run_id, turns, written)
+        else:
+            repo.fail_run(db, run_id)
+            if outcome.table is not None:
+                written.unused.append(outcome.table.storage_key)
+        stored.append(replace(outcome, kept=keep))
+    return stored
 
 
 def _start_run(
@@ -219,102 +327,64 @@ def _start_run(
     ).id
 
 
-def _store(
-    ctx: JobContext, outcomes: Sequence[_Outcome], engine_version: str, params: UnderstandParams
-) -> None:
-    """Every slot in one transaction: the score files first, the files it replaced last."""
-    written = _Written()
-    try:
-        tables = {o.step: _write_table(ctx, o.found, written) for o in outcomes if o.found}
-        with ctx.session() as db:
-            for outcome in outcomes:
-                run_id = _start_run(db, ctx, outcome, engine_version, params)
-                written.run_ids.append(run_id)
-                _write_slot(db, ctx, outcome, run_id, tables.get(outcome.step), written)
-    except BaseException as exc:
-        committed = _was_committed(ctx, written.run_ids)
-        if committed is False:
-            remove_files(ctx.store, written.new_files)
-        if not (committed and isinstance(exc, SQLAlchemyError)):
-            raise
-        log.warning("job %s: the results are stored, the commit's answer was lost", ctx.public_id)
-    remove_files(ctx.store, written.replaced)
-
-
-def _write_table(ctx: JobContext, found: Found, written: _Written) -> StoredScores | None:
-    table = found.scores
-    if table is None:
-        return None
-    stored = write_scores(
-        ctx.store,
-        ctx.require_recording().public_id,
-        ctx.scratch,
-        labels=table.labels,
-        start_s=table.start_s,
-        window_s=table.window_s,
-        encoding=pb.TableEncoding.Name(table.encoding).removeprefix("TABLE_ENCODING_").lower(),
-        values=table.values,
-    )
-    written.new_files.append(stored.storage_key)
-    return stored
-
-
 def _write_slot(
     db: Session,
     ctx: JobContext,
     outcome: _Outcome,
     run_id: int,
-    table: StoredScores | None,
+    turns: Sequence[tuple[float, float, int | None]],
     written: _Written,
 ) -> None:
-    if outcome.found is None:
-        repo.fail_run(db, run_id)
-        return
+    assert outcome.found is not None
     owner = {
         "recording_id": ctx.require_recording().id,
         "run_id": run_id,
         "source": Source.model,
     }
-    repo.add_annotations(db, [{**row, **owner} for row in outcome.found.rows])
-    if table is not None:
-        run_scores.add(db, run_id, table)
-    written.replaced += repo.make_current(db, run_id)
+    rows: list[dict[str, Any]] = [{**row, **owner} for row in outcome.found.rows]
+    if outcome.step == "emotion":
+        spans = [Span(row["start_s"], row["end_s"]) for row in rows]
+        for row, speaker_id in zip(rows, logic.assign_speakers(spans, turns), strict=True):
+            row["speaker_id"] = speaker_id
+    repo.add_annotations(db, rows)
+    if outcome.table is not None:
+        run_scores.add(db, run_id, outcome.table)
+    written.unused += repo.make_current(db, run_id)
 
 
-def _was_committed(ctx: JobContext, run_ids: Sequence[int]) -> bool | None:
-    """Whether the transaction with these runs is in the database: a connection lost during the
-    commit leaves that open. None when it cannot be told; the files then stay, because a file
-    without a row costs space and a row without its file costs the result."""
-    if not run_ids:
+def _was_committed(ctx: JobContext, transaction: str | None) -> bool | None:
+    """Whether the transaction is in the database: a connection lost during the commit leaves that open.
+    None when it cannot be told; the files then stay, because a file without a row costs space and a row
+    without its file costs the result."""
+    if transaction is None:
         return False
     try:
         with ctx.session() as db:
-            return repo.run_exists(db, run_ids[0])
+            return repo.was_committed(db, transaction)
     except SQLAlchemyError:
         log.exception("job %s: whether its results are stored is unknown", ctx.public_id)
         return None
 
 
-def _report(ctx: JobContext, outcomes: Sequence[_Outcome], notes: Sequence[str]) -> None:
-    said: list[str] = []
-    for o in outcomes:
-        why = _WHY.get(o.end.reason or "", f"the engine says {o.end.reason}")
-        if o.found is None:
-            said.append(f"No {o.step} result: {why}.")
-        elif o.end.reason is None:
-            said.append(o.found.said)
-        else:
-            said.append(f"{o.found.said} Not complete: {why}.")
-    ctx.summary = " ".join([*said, *notes])
-    ctx.result = {
-        "steps": {
-            o.step: {
-                "state": o.end.state,
-                "reason": o.end.reason,
-                "rows": len(o.found.rows) if o.found else 0,
-            }
-            for o in outcomes
+def _describe(outcomes: Sequence[_Outcome], notes: Sequence[str]) -> tuple[str, dict[str, Any]]:
+    """The job's summary and result."""
+    said = [_sentence(o) for o in outcomes]
+    steps = {
+        o.step: {
+            "state": o.end.state,
+            "reason": o.end.reason,
+            "kept": o.kept,
+            "rows": len(o.found.rows) if o.found is not None and o.kept else 0,
         }
+        for o in outcomes
     }
-    if all(o.found is None for o in outcomes):
-        raise JobFailed(ctx.summary)
+    return " ".join([*said, *notes]), {"steps": steps}
+
+
+def _sentence(o: _Outcome) -> str:
+    why = _WHY.get(o.end.reason or "", f"the engine says {o.end.reason}")
+    if o.found is None:
+        return f"No {o.step} result: {why}."
+    if not o.kept:
+        return f"The new {o.step} result is not complete, so the earlier one stays: {why}."
+    return o.found.said if o.end.reason is None else f"{o.found.said} Not complete: {why}."

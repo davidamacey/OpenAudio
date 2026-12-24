@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import Text, cast, delete, exists, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -120,6 +120,23 @@ def current_run(
     ).one_or_none()
 
 
+def has_complete_run(db: Session, recording_id: int, kind: ModelTask) -> bool:
+    """uq_analysis_runs_current. Whether the current result covers the whole recording: all but an engine
+    slot that ended `partial`."""
+    run = current_run(db, recording_id, kind)
+    return run is not None and run.slot_state in (None, "done")
+
+
+def lock_recording(db: Session, recording_id: int) -> None:
+    """One writer of a recording's results at a time (pk_recordings). Take it before the first of them is
+    read or written: the results of one run are changed by the next one of another kind (diarization
+    moves the emotion marks), so whoever wrote first and locked later would wait for one who waits for
+    it. Jobs before recordings. FOR NO KEY UPDATE: rows that only refer to the recording do not wait."""
+    db.execute(
+        select(Recording.id).where(Recording.id == recording_id).with_for_update(key_share=True)
+    )
+
+
 def make_current(db: Session, run_id: int) -> list[str]:
     """Retire the previous current run of the same (recording, kind, search) and promote this one. Answers the
     storage keys of the retired run's files: the caller removes them after its commit
@@ -127,9 +144,7 @@ def make_current(db: Session, run_id: int) -> list[str]:
     run = db.scalars(select(AnalysisRun).where(AnalysisRun.id == run_id).with_for_update()).one()
     # Two runs of one recording finishing together take turns: without this both see no current run and
     # the second breaks uq_analysis_runs_current.
-    db.execute(
-        select(Recording.id).where(Recording.id == run.recording_id).with_for_update(key_share=True)
-    )
+    lock_recording(db, run.recording_id)
     previous = db.scalars(
         select(AnalysisRun)
         .where(
@@ -263,6 +278,20 @@ def layer_rows(
     ]
 
 
-def run_exists(db: Session, run_id: int) -> bool:
-    """pk_analysis_runs."""
-    return db.scalar(select(AnalysisRun.id).where(AnalysisRun.id == run_id)) is not None
+def job_has_runs(db: Session, job_id: int) -> bool:
+    """ix_analysis_runs_job_id."""
+    return (
+        db.scalar(select(AnalysisRun.id).where(AnalysisRun.job_id == job_id).limit(1)) is not None
+    )
+
+
+def transaction_id(db: Session) -> str:
+    """The id of this transaction, for `was_committed` (PostgreSQL 18 manual, 9.27.9 "Transaction ID and
+    Snapshot Information Functions")."""
+    return str(db.scalar(select(cast(func.pg_current_xact_id(), Text))))
+
+
+def was_committed(db: Session, transaction: str) -> bool | None:
+    """Whether that transaction is in the database. None: it is still at it, or too long ago to tell."""
+    status = db.scalar(text("SELECT pg_xact_status(CAST(:id AS xid8))"), {"id": transaction})
+    return {"committed": True, "aborted": False}.get(str(status))

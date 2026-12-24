@@ -116,10 +116,10 @@ async def _read_multipart(request: Request) -> tuple[ToolUpload, UploadFile]:
 
 
 @router.get("/operations")
-def operations(settings: Config) -> Operations:
+def operations(db: Db, settings: Config) -> Operations:
     """What this server can do for a chat tool: each operation, its parameters and whether its
     models are in the store."""
-    return tool.operations(settings)
+    return tool.operations(db, settings)
 
 
 @router.get("/status")
