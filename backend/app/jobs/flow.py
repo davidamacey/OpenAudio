@@ -499,7 +499,8 @@ def reap_stale(
     running_for: timedelta,
     idle_queues: Collection[str],
 ) -> int:
-    """Fail jobs that were sent but never picked up, and running ones whose worker died. A queued
+    """Fail jobs that were sent but never picked up, and running ones whose worker died; one that works in
+    the audio engine is sent again instead. Answers how many failed. A queued
     job is lost only when its queue is idle (`claims.idle_queues`: a worker consumes it and took no
     job from it for the grace); one waiting behind a busy queue, or on a queue no worker consumes,
     is left alone. Each one is locked after its parents
@@ -531,6 +532,13 @@ def reap_stale(
         elif job.status in (JobStatus.running, JobStatus.cancelling) and (
             job.started_at is not None and job.started_at < running_before
         ):
+            if job.status == JobStatus.running and job.kind in job_params.ENGINE_KINDS:
+                # Its handler is gone, its work may not be: the engine goes on, and the next try finds
+                # the job there by its id, or starts it anew. The broker's own second message has the
+                # old task id and is dropped. JOB_MAX_DELIVERIES bounds this (`context._take`).
+                wait_and_retry(db, job, 0.0)
+                db.commit()
+                continue
             finish(db, job, JobStatus.failed, error="the worker stopped without reporting back")
         else:
             db.rollback()

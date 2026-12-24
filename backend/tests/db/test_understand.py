@@ -431,7 +431,7 @@ def test_a_step_switched_off_is_skipped_and_the_rest_runs(
 def test_on_an_install_without_the_engine_nothing_waits(
     db: Session, ai: FakeEngine, sent: list, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(get_settings(), "engine_deployed", False)
+    monkeypatch.setattr(get_settings(), "gpu_choice", "none")
     rec = spoken(db)
     _chain, row, after = chain_of(db, rec, ["events", "features"])
     run_it(db, row)
@@ -463,6 +463,21 @@ def test_an_engine_that_stays_away_costs_its_step_and_no_other(
     [run] = runs(db, rec, ModelTask.events)
     assert (run.slot_state, run.slot_reason) == ("failed", "unreachable")
     assert after.celery_id is not None and chain.status == JobStatus.running
+
+
+def test_a_job_the_engine_took_has_waited_for_nothing(
+    db: Session, ai: FakeEngine, sent: list
+) -> None:
+    """The worker stops an hour into the work and the engine is restarted with it: the wait before that
+    work is no reason to give up."""
+    row = job(db, spoken(db), ["events"])
+    long_ago = "2026-01-01T00:00:00Z"
+    waits = {"first_try_at": long_ago, "unreachable_since": long_ago, "waiting_for": "x"}
+    row.params = {**row.params, **waits}
+    db.commit()
+    ai.on("Submit", always(answer(heard())))
+    assert run_it(db, row).status == JobStatus.succeeded
+    assert {name: row.params[name] for name in waits} == dict.fromkeys(waits)
 
 
 def test_the_steps_in_use_are_the_saved_ones_and_those_asked_for_lately(

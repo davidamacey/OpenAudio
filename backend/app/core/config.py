@@ -86,8 +86,6 @@ class Settings(BaseSettings):
     # may do separation and cleaning; empty means the same one.
     engine_url: str = ""
     engine_sound_url: str = ""
-    # Whether whoever started this install also started the engine. Not said: `gpu_choice` tells.
-    engine_deployed: bool | None = None
     engine_secret_file: Path = Path("/run/secrets/ot_engine_client_openaudio")
     # Where the engine sees the media volume (/scratch/clients/openaudio in an engine shared with
     # OpenTranscribe).
@@ -152,7 +150,7 @@ class Settings(BaseSettings):
         """Docker also takes a card's UUID, and setup writes `none` on a machine without one."""
         return None if isinstance(value, str) and not value.strip().isdigit() else value
 
-    @field_validator("gpu_memory_limit_gb", "engine_deployed", mode="before")
+    @field_validator("gpu_memory_limit_gb", mode="before")
     @classmethod
     def _empty_is_none(cls, value: object) -> object:
         return None if value == "" else value
@@ -160,9 +158,8 @@ class Settings(BaseSettings):
     @property
     def has_engine(self) -> bool:
         """Whether an engine should answer at `engine_url`: known from how this install was started, never
-        guessed from a connection that failed."""
-        if self.engine_deployed is not None:
-            return self.engine_deployed
+        guessed from a connection that failed. The launcher refuses a card that is not there, so `none` is
+        the one way to run without."""
         return self.gpu_choice.strip() != "none"
 
     @property

@@ -120,7 +120,7 @@ def test_languages_are_told_first_when_the_engine_can(
     saved.engine_steps_off = ["language"]
     assert kinds(build(["transcription"])) == ["transcription"], "asked for by nobody"
     saved.engine_steps_off = []
-    monkeypatch.setattr(get_settings(), "engine_deployed", False)
+    monkeypatch.setattr(get_settings(), "gpu_choice", "none")
     assert kinds(build(["transcription"])) == ["transcription"], "nothing here can tell"
 
 
@@ -153,7 +153,7 @@ def test_a_tool_request_is_told_why_the_engine_would_skip_it(
     saved.engine_steps_off = ["events"]
     assert tag() == "no events: it is switched off in the settings"
     saved.engine_steps_off = []
-    monkeypatch.setattr(get_settings(), "engine_deployed", False)
+    monkeypatch.setattr(get_settings(), "gpu_choice", "none")
     assert tag() == "no events: the audio engine is not deployed on this install"
 
 
@@ -265,21 +265,12 @@ def test_one_request_waits_for_the_engine_and_the_others_do_not(
 
 
 @pytest.mark.parametrize(
-    ("said", "card", "there"),
-    [
-        (None, "none", False),
-        (None, "1", True),
-        (None, "GPU-3f2a", True),
-        (None, "", True),
-        (False, "1", False),
-        (True, "none", True),
-    ],
+    ("card", "there"), [("none", False), ("1", True), ("GPU-3f2a", True), ("", True)]
 )
 def test_whether_there_is_an_engine_is_known_and_not_guessed(
-    monkeypatch: pytest.MonkeyPatch, said: bool | None, card: str, there: bool
+    monkeypatch: pytest.MonkeyPatch, card: str, there: bool
 ) -> None:
     monkeypatch.setenv("GPU_DEVICE_ID", card)
-    monkeypatch.setenv("ENGINE_DEPLOYED", "" if said is None else str(said).lower())
     assert Settings().has_engine is there
 
 
@@ -292,7 +283,7 @@ def test_without_an_engine_none_is_asked(monkeypatch: pytest.MonkeyPatch) -> Non
     assert engine_steps.on_engine() == frozenset() and engine_steps.why_off() == {}
     assert engine_steps.problem() is None
     monkeypatch.setattr(get_settings(), "engine_url", ENGINE)
-    monkeypatch.setattr(get_settings(), "engine_deployed", False)
+    monkeypatch.setattr(get_settings(), "gpu_choice", "none")
     assert set(reasons().values()) == {"not_deployed"} and engine_steps.on_engine() == ALL
     assert engine_steps.problem() is None
 

@@ -78,6 +78,14 @@ def _note_wait(ctx: JobContext, exc: EngineError, *, away: bool) -> None:
         job.params = validate(job.kind, {**job.params, **waits})
 
 
+def wait_is_over(ctx: JobContext) -> None:
+    """The engine has the job. A later wait, also one after this worker stops or dies, starts anew."""
+    with ctx.session() as db:
+        job = ctx.lock_running(db)
+        none = dict.fromkeys(("first_try_at", "unreachable_since", "waiting_for"))
+        job.params = validate(job.kind, {**job.params, **none})
+
+
 def cancel_jobs(job_ids: Sequence[str]) -> list[str]:
     """Stop these jobs in the engine; answers those to try again, when it cannot be reached."""
     for i, job_id in enumerate(job_ids):

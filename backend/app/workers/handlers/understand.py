@@ -43,7 +43,7 @@ from app.services import analysis_defaults
 from app.storage.base import remove_files
 from app.storage.scores import StoredScores, write_scores
 from app.workers.context import JobContext, JobFailed
-from app.workers.engine_job import EngineUnreachable, engine_client
+from app.workers.engine_job import EngineUnreachable, engine_client, wait_is_over
 from app.workers.handlers.measures import speech_turns
 
 log = logging.getLogger(__name__)
@@ -174,6 +174,8 @@ def _ask(
 
     def on_event(event: pb.JobEvent) -> None:
         nonlocal done
+        if event.HasField("accepted"):
+            wait_is_over(ctx)
         # The other stages count from 0 again.
         if event.progress.stage == pb.PROGRESS_STAGE_ANALYSE:
             done = max(done, min(WRITING, event.progress.fraction))

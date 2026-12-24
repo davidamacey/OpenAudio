@@ -91,7 +91,7 @@ or another program works on the card. Fix that, or choose another card with `GPU
 
 ## The audio engine is not reachable
 
-The Models page gives the reason. The rest of the app works meanwhile, and the engine's jobs wait.
+The Models page gives the reason. The rest of the app works meanwhile, and the engine's jobs wait up to 15 minutes.
 
 - It does not run: `./openaudio.sh logs ot-engine`. It needs an NVIDIA card with free memory.
 - It does not accept the secret: `./openaudio.sh restart`, so that both sides read the same file.
