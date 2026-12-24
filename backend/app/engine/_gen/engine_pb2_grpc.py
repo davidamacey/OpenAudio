@@ -989,10 +989,11 @@ class AdminServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def UninstallModelSet(self, request, context):
-        """Removes an optional model set's files from the models directory (the set, and the Whisper
+        """Removes a model set's files from the models directory (the set, and the Whisper
         export a `<model>-native` set made) and its provisioning record. FAILED_PRECONDITION with
-        reason MODEL_REQUIRED for a set a default install provisions, MODEL_IN_USE for a set whose
-        model the engine serves now, INSTALL_IN_PROGRESS while the set installs,
+        reason MODEL_REQUIRED for the last installed set of a capability the engine cannot do without
+        and for a helper of an installed set, MODEL_IN_USE for a set whose model an admitted job has or
+        the engine cannot stop serving, INSTALL_IN_PROGRESS while the set installs,
         MODEL_STORE_NOT_WRITABLE when the set's files cannot be removed (a read-only or linked store;
         checked before the model stops being served, and the model keeps serving); INVALID_ARGUMENT
         for a set the manifest does not name. Feature `admin.models`.
@@ -1018,11 +1019,17 @@ class AdminServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def PauseAnalysis(self, request, context):
-        """Stops or allows analysis on this engine, as a whole or for the sets named, and frees the
-        models that are idle. A slot that starts while its set is paused is SKIPPED with reason
-        `paused`; rows already on the card finish. Speech and text models are not touched. Not
-        stored: a restarted engine runs analysis again. INVALID_ARGUMENT for a name that is no
-        analysis set this engine serves. Feature `admin.pause_analysis`.
+        """Stops or allows analysis on this engine, as a whole or for the sets named, and frees the models
+        that are idle. A slot that starts while its set is paused is SKIPPED with reason `paused`, also
+        in a job admitted before the pause, which still succeeds with its transcript and its speakers as
+        they are; rows already on the card finish. A speech set is never taken from an admitted job, by
+        this or by any other switch: not a recogniser, the speakers model, `gender` or an aligner. The
+        optional ones, `gender` and `align-en`, are stopped only when they are named: later jobs go
+        without (`JobResult.skipped_capabilities`), their features are no longer advertised, and the
+        memory is given back when the last job that has them ends. Not stored: a restarted engine runs
+        all of them again. INVALID_ARGUMENT for a name that is neither; FAILED_PRECONDITION with reason
+        UNKNOWN_FEATURE for the whole of an engine that serves no analysis. Feature
+        `admin.pause_analysis`.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
