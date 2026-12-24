@@ -364,7 +364,7 @@ def test_the_indexes_of_the_changed_columns_are_rebuilt(old: Old) -> None:
     before = old.all(named)
     assert any("uq_analysis_runs_current" in i and "WHERE is_current" in i for i in before)
     assert any("ix_annotations_review" in i and "WHERE" in i for i in before)
-    old.upgrade()
+    old.upgrade(AFTER)
     assert old.all(named) == before
 
 

@@ -1,5 +1,12 @@
-"""The scores of every window of a run, in one file: the engine's numbers as it sent them (row by row,
-FP16 or FP32, little-endian), then the start of every window as FP64.
+"""The scores of the windows of a run, in one file. Its parts, little-endian and without gaps, for N
+windows of L labels:
+
+1. the scores as the engine sent them, FP16 or FP32, row by row: N x L, or N x `top_k` when only the
+   highest of each window were asked for (the contract's `ScoreTable.values`);
+2. only with `top_k`: which label each score is for, uint16, N x `top_k` (`ScoreTable.label_index`);
+3. the start of every window in seconds, FP64: N.
+
+Tables with `top_k` have a row in the database but are not written or read here yet.
 
 The starts are stored and not worked out from a hop: a window whose model failed has no row, and the
 last window may lie closer to the one before it."""
@@ -33,6 +40,7 @@ class StoredScores:
     storage_key: str
     sha256: str
     size_bytes: int
+    top_k: int | None = None  # scores per window; None: one for every label
 
 
 def write_scores(
@@ -77,6 +85,8 @@ def write_scores(
 def read_scores(store: Storage, stored: StoredScores) -> tuple[np.ndarray, np.ndarray]:
     """(window starts, scores as windows x labels). The scores are mapped, not read: take the columns
     needed, and compare them as FP32 (an FP16 0.3 is not 0.3)."""
+    if stored.top_k is not None:
+        raise ValueError("a table with only the highest scores of each window cannot be read yet")
     dtype, shape = _DTYPES[stored.encoding], (stored.rows, len(stored.labels))
     if stored.rows == 0:  # an empty file cannot be mapped
         return np.empty(0, _START), np.empty(shape, dtype)
