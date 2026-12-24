@@ -5,18 +5,20 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from alembic import command
-from sqlalchemy import CheckConstraint, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import CheckConstraint, select, text, update
+from sqlalchemy.exc import IntegrityError, NoResultFound
 from sqlalchemy.orm import Session
 
-from app.db.enums import ModelTask, RunStatus
-from app.db.models import AnalysisRun, ModelVersion, Recording, RunScores
+from app.db.enums import Layer, ModelTask, RunStatus, Source
+from app.db.models import AnalysisRun, Annotation, ModelVersion, Recording, RunScores
 from app.engine._gen import engine_pb2 as pb
 from app.repositories import analysis as repo
 from app.repositories import recordings as rec_repo
@@ -34,7 +36,7 @@ from tests.db.test_query_plans import plan_of
 pytestmark = pytest.mark.db
 
 BEFORE, HERE = "0004_remove_synthetic", "0005_engine_runs"
-DONE = SlotOutcome("events", "done", None, "0.8.0")
+DONE = SlotOutcome("events", "done", None)
 
 
 @pytest.fixture
@@ -67,6 +69,7 @@ def _run(db: Session, rec: Recording, outcome: SlotOutcome | None, *, model: boo
         model_version_id=mv,
         params={},
         outcome=outcome,
+        engine_version="0.8.0" if outcome else None,
     )
 
 
@@ -92,7 +95,8 @@ def test_a_run_keeps_what_the_engine_said(db: Session) -> None:
         kind=ModelTask.events,
         model_version_id=mv,
         params={},
-        outcome=SlotOutcome(report.slot, state, report.reason, "0.8.0"),
+        outcome=SlotOutcome(report.slot, state, report.reason),
+        engine_version="0.8.0",
     )
     db.expire_all()
     got = db.get_one(AnalysisRun, run.id)
@@ -110,13 +114,68 @@ def test_a_run_keeps_what_the_engine_said(db: Session) -> None:
     )
 
 
-def test_a_model_stored_by_a_python_step_learns_what_its_licence_allows(db: Session) -> None:
-    def version(use: str | None) -> int:
-        return repo.model_version_id(db, "m", "r", ModelTask.events, "MIT", use)
+def test_the_engine_corrects_a_stored_licence_and_a_python_step_does_not(db: Session) -> None:
+    """The engine corrects a licence without a new revision of the model."""
 
-    first = version(None)
-    assert [version("any"), version(None)] == [first, first]
-    assert db.scalar(select(ModelVersion.licence_use).where(ModelVersion.id == first)) == "any"
+    def stored(licence: str, use: str | None) -> tuple[Any, ...]:
+        mv = repo.model_version_id(db, "m", "r", ModelTask.events, licence, use)
+        columns = (ModelVersion.id, ModelVersion.licence, ModelVersion.licence_use)
+        return tuple(db.execute(select(*columns).where(ModelVersion.id == mv)).one())
+
+    first, *_ = stored("MIT", None)
+    assert stored("MIT", "any") == (first, "MIT", "any")
+    assert stored("MIT", "research-only") == (first, "MIT", "research-only")
+    assert stored("CC-BY-NC-4.0", "research-only") == (first, "CC-BY-NC-4.0", "research-only")
+    assert stored("MIT", None) == (first, "CC-BY-NC-4.0", "research-only")
+
+
+def test_an_engine_run_without_a_slot_has_its_version(db: Session) -> None:
+    rec = factories.recording(db)
+    mv = repo.model_version_id(db, "sam", "r1", ModelTask.separation, "SAM", "custom-terms")
+    run = repo.start_run(
+        db,
+        recording_id=rec.id,
+        job_id=None,
+        kind=ModelTask.separation,
+        model_version_id=mv,
+        params={},
+        engine_version="0.8.0",
+    )
+    repo.make_current(db, run.id)
+    db.expire_all()
+    assert (run.engine_version, run.slot, run.is_current) == ("0.8.0", None, True)
+
+
+@pytest.mark.parametrize("state", ["skipped", "failed"])
+def test_a_slot_that_failed_may_name_its_model(db: Session, state: str) -> None:
+    run = _run(db, factories.recording(db), SlotOutcome("events", state, "internal"))
+    assert run.model_version_id is not None and run.slot_state == state
+
+
+def test_a_partial_result_becomes_current(db: Session) -> None:
+    rec = factories.recording(db)
+    repo.make_current(db, _run(db, rec, DONE).id)
+    part = _run(db, rec, SlotOutcome("events", "partial", "busy"))
+    repo.make_current(db, part.id)
+    assert repo.current_run(db, rec.id, ModelTask.events) is part
+
+
+@pytest.mark.parametrize(
+    ("model", "change", "check"),
+    [
+        (AnalysisRun, {"slot_state": None, "slot_reason": None}, "slot_has_state"),
+        (AnalysisRun, {"slot": None}, "slot_has_state"),
+        (AnalysisRun, {"engine_version": None}, "slot_has_engine_version"),
+        (ModelVersion, {"licence_use": "Any Use"}, "licence_use_code"),
+        (ModelVersion, {"licence_use": ""}, "licence_use_code"),
+    ],
+)
+def test_half_a_report_is_refused(
+    db: Session, model: type[Any], change: dict[str, Any], check: str
+) -> None:
+    _run(db, factories.recording(db), DONE)
+    with pytest.raises(IntegrityError, match=f"ck_{model.__tablename__}_{check}"):
+        db.execute(update(model).values(**change))
 
 
 @pytest.mark.parametrize("state", ["skipped", "failed"])
@@ -124,7 +183,7 @@ def test_a_slot_that_did_not_run_has_a_reason_and_no_model(db: Session, state: s
     rec = factories.recording(db)
     good = _run(db, rec, DONE)
     repo.make_current(db, good.id)
-    missing = _run(db, rec, SlotOutcome("events", state, "not_installed", "0.8.0"), model=False)
+    missing = _run(db, rec, SlotOutcome("events", state, "not_installed"), model=False)
     repo.fail_run(db, missing.id)
     db.expire_all()
     assert (missing.status, missing.slot_reason) == (RunStatus.failed, "not_installed")
@@ -139,12 +198,12 @@ def test_a_slot_that_did_not_run_has_a_reason_and_no_model(db: Session, state: s
     [
         (None, False, "model_unless_not_run"),
         (DONE, False, "model_unless_not_run"),
-        (SlotOutcome("events", "partial", "busy", "1"), False, "model_unless_not_run"),
-        (SlotOutcome("events", "skipped", None, "1"), True, "slot_reason_when_not_done"),
-        (SlotOutcome("events", "done", "busy", "1"), True, "slot_reason_when_not_done"),
-        (SlotOutcome("events", "failed", "", "1"), True, "slot_reason_code"),
-        (SlotOutcome("events", "unspecified", "busy", "1"), True, "slot_state_known"),
-        (SlotOutcome("synthetic", "done", None, "1"), True, "slot_known"),
+        (SlotOutcome("events", "partial", "busy"), False, "model_unless_not_run"),
+        (SlotOutcome("events", "skipped", None), True, "slot_reason_when_not_done"),
+        (SlotOutcome("events", "done", "busy"), True, "slot_reason_when_not_done"),
+        (SlotOutcome("events", "failed", ""), True, "slot_reason_code"),
+        (SlotOutcome("events", "unspecified", "busy"), True, "slot_state_known"),
+        (SlotOutcome("synthetic", "done", None), True, "slot_known"),
     ],
 )
 def test_a_run_that_hides_what_is_missing_is_refused(
@@ -200,15 +259,149 @@ def test_scores_go_with_the_recording(
     assert db.get(RunScores, run_id) is None
 
 
-@pytest.mark.parametrize("wrong", [{"rows": 2}, {"encoding": "f16le"}, {"labels": ["Speech"]}])
+def test_scores_kept_by_a_new_run_keep_their_file(
+    committed: Callable[[], Session], store: LocalStorage, tmp_path: Path
+) -> None:
+    """Other thresholds make a new run from the same scores; the next real run removes them."""
+    db = committed()
+    rec = factories.recording(db)
+    first, second, third = (_run(db, rec, DONE).id for _ in range(3))
+    stored = _scores(store, rec, tmp_path)
+    run_scores.add(db, first, stored)
+    repo.make_current(db, first)
+    run_scores.move(db, first, second)
+    assert repo.make_current(db, second) == []
+    db.commit()
+    assert run_scores.of_current(db, rec.id, ModelTask.events) == stored
+    assert repo.make_current(db, third) == [stored.storage_key]
+    with pytest.raises(NoResultFound):  # nothing left to keep: not a silent run without scores
+        run_scores.move(db, second, third)
+
+
+def test_two_runs_with_scores_finishing_together_each_return_one_file(
+    committed: Callable[[], Session], store: LocalStorage, tmp_path: Path
+) -> None:
+    db, other = committed(), committed()
+    rec = factories.recording(db)
+    runs, files = [], []
+    for _ in range(3):
+        runs.append(_run(db, rec, DONE).id)
+        stored = _scores(store, rec, tmp_path)
+        run_scores.add(db, runs[-1], stored)
+        files.append(stored.storage_key)
+    repo.make_current(db, runs[0])
+    db.commit()
+    rec_id = rec.id
+
+    def promote() -> list[str]:
+        retired = repo.make_current(other, runs[2])
+        other.commit()
+        return retired
+
+    assert repo.make_current(db, runs[1]) == [files[0]]
+    with ThreadPoolExecutor(1) as pool:
+        try:
+            pending = pool.submit(promote)
+            with pytest.raises(TimeoutError):  # it waits for the commit below
+                pending.result(timeout=1)
+        finally:
+            db.commit()
+        assert pending.result(timeout=20) == [files[1]]
+    check = committed()
+    current = repo.current_run(check, rec_id, ModelTask.events)
+    kept = run_scores.of_current(check, rec_id, ModelTask.events)
+    assert current is not None and current.id == runs[2]
+    assert kept is not None and kept.storage_key == files[2]
+
+
+def test_a_search_leaves_what_another_search_found(db: Session) -> None:
+    rec = factories.recording(db)
+    mv = repo.model_version_id(db, "finder", "r1", ModelTask.sound_spans, "MIT", "any")
+
+    def search(words: str) -> int:
+        run = repo.start_run(
+            db,
+            recording_id=rec.id,
+            job_id=None,
+            kind=ModelTask.sound_spans,
+            model_version_id=mv,
+            params={},
+            outcome=SlotOutcome("sound_spans", "done", None),
+            engine_version="0.8.0",
+            search_key=words,
+        )
+        span = {"layer": Layer.sound_span, "source": Source.model, "run_id": run.id}
+        factories.annotation(db, rec, 1.0, 2.0, label=words, **span)
+        repo.make_current(db, run.id)
+        return run.id
+
+    search("dog")
+    siren, dog = search("siren"), search("dog")
+    found = db.execute(
+        select(Annotation.run_id, Annotation.label)
+        .where(Annotation.recording_id == rec.id)
+        .order_by(Annotation.run_id)
+    ).all()
+    assert [tuple(f) for f in found] == [(siren, "siren"), (dog, "dog")]
+    current = repo.current_run(db, rec.id, ModelTask.sound_spans, "siren")
+    assert current is not None and current.id == siren
+    assert rec_repo.current_analyses(db, [rec.id]) == {rec.id: [ModelTask.sound_spans]}
+
+
+# 3 windows of 2 labels as FP32 take 48 bytes: 3 x (2 x 4 + 8).
+@pytest.mark.parametrize(
+    ("wrong", "check"),
+    [
+        ({"rows": 2}, "size"),
+        ({"encoding": "f16le"}, "size"),
+        ({"labels": ["Speech"]}, "size"),
+        ({"encoding": "f64le"}, "encoding"),
+        ({"top_k": 1}, "size"),
+        ({"top_k": 2}, "size"),
+        ({"top_k": 0, "size_bytes": 24}, "top_k"),
+        ({"top_k": 3, "size_bytes": 78}, "top_k"),
+    ],
+)
 def test_a_row_that_does_not_fit_its_file_is_refused(
-    db: Session, store: LocalStorage, tmp_path: Path, wrong: dict[str, Any]
+    db: Session, store: LocalStorage, tmp_path: Path, wrong: dict[str, Any], check: str
 ) -> None:
     rec = factories.recording(db)
     run = _run(db, rec, DONE)
     stored = _scores(store, rec, tmp_path)
-    with pytest.raises(IntegrityError, match="ck_run_scores_size"):
-        run_scores.add(db, run.id, StoredScores(**{**vars(stored), **wrong}))
+    with pytest.raises(IntegrityError, match=f"ck_run_scores_{check}"):
+        run_scores.add(db, run.id, replace(stored, **wrong))
+
+
+@pytest.mark.parametrize(("encoding", "number"), [("f32le", "f"), ("f16le", "e")])
+def test_a_table_of_the_highest_scores_fits(
+    db: Session, store: LocalStorage, tmp_path: Path, encoding: str, number: str
+) -> None:
+    """The contract's TOP form: `values` and `label_index` are windows x k."""
+    labels = [f"label {n}" for n in range(527)]
+    table = pb.ScoreTable(
+        labels=labels,
+        start_s=[0.0, 1.0, 2.0],
+        window_s=1.0,
+        values=struct.pack(f"<6{number}", *[0.5] * 6),
+        label_index=struct.pack("<6H", 7, 526, 0, 1, 2, 3),
+    )
+    parts = table.values + table.label_index + struct.pack("<3d", *table.start_s)
+    rec = factories.recording(db)
+    stored = replace(
+        _scores(store, rec, tmp_path),
+        labels=labels,
+        encoding=encoding,
+        top_k=2,
+        size_bytes=len(parts),
+    )
+    run = _run(db, rec, DONE)
+    run_scores.add(db, run.id, stored)
+    repo.make_current(db, run.id)
+    db.expire_all()
+    found = run_scores.of_current(db, rec.id, ModelTask.events)
+    assert found == stored
+    with pytest.raises(ValueError, match="cannot be read yet"):  # apps-46
+        read_scores(store, found)
 
 
 def test_the_current_run_and_its_scores_are_found_by_their_index(
@@ -256,27 +449,52 @@ def old(database_url: str) -> Iterator[Old]:
 
 def test_the_upgrade_keeps_old_runs_and_says_nothing_about_them(old: Old) -> None:
     rec = old.recording()
+    states = [(s, c) for s in ("running", "succeeded", "failed") for c in (True, False)]
+    model = old.one(
+        "INSERT INTO model_versions (model_key, revision, task) "
+        "VALUES ('m', '1', 'events') RETURNING id"
+    )
+    for state, current in states:
+        old.one(
+            "INSERT INTO analysis_runs (recording_id, kind, model_version_id, status, is_current) "
+            "VALUES (:rec, 'events', :model, CAST(:state AS run_status), :current) RETURNING id",
+            rec=old.recording(),
+            model=model,
+            state=state,
+            current=current,
+        )
     run = old.run(rec, "events")
     note = old.note(rec, run, "event", "model", "dog")
+    rows = (
+        "SELECT to_jsonb(r) - ARRAY['slot', 'slot_state', 'slot_reason', 'engine_version', "
+        "'search_key'] FROM analysis_runs r ORDER BY id"
+    )
+    before = old.all(rows)
+    assert [(r["status"], r["is_current"]) for r in before] == [*states, ("succeeded", True)]
     old.upgrade()
-    assert old.all("SELECT id FROM analysis_runs") == [run]
+    assert old.all(rows) == before
     assert old.all("SELECT id FROM annotations") == [note]
     assert old.all(
-        "SELECT num_nonnulls(slot, slot_state, slot_reason, engine_version) FROM analysis_runs"
-    ) == [0]
-    assert old.all("SELECT licence_use FROM model_versions") == [None]
+        "SELECT DISTINCT num_nonnulls(slot, slot_state, slot_reason, engine_version)::text "
+        "|| search_key FROM analysis_runs"
+    ) == ["0"]
+    assert old.all("SELECT DISTINCT licence_use FROM model_versions") == [None]
 
 
-def _slot_run(old: Old, rec: int, kind: str, slot: str, state: str, model: int | None) -> int:
+def _slot_run(
+    old: Old, rec: int, kind: str, slot: str, state: str, model: int | None, key: str = ""
+) -> int:
     return old.one(
         "INSERT INTO analysis_runs (recording_id, kind, model_version_id, slot, slot_state, "
-        "slot_reason) VALUES (:rec, CAST(:kind AS model_task), :model, :slot, :state, "
-        "CASE WHEN :state <> 'done' THEN 'busy' END) RETURNING id",
+        "slot_reason, engine_version, is_current, search_key) "
+        "VALUES (:rec, CAST(:kind AS model_task), :model, :slot, :state, "
+        "CASE WHEN :state <> 'done' THEN 'busy' END, '1', :state = 'done', :key) RETURNING id",
         rec=rec,
         kind=kind,
         model=model,
         slot=slot,
         state=state,
+        key=key,
     )
 
 
@@ -297,6 +515,8 @@ def test_down_and_up_again_leaves_only_what_the_older_application_can_read(
         "VALUES ('finder', '1', 'sound_spans') RETURNING id"
     )
     spans = _slot_run(old, rec, "sound_spans", "sound_spans", "done", finder)
+    # Two current runs of one kind: the older index would refuse them.
+    _slot_run(old, rec, "sound_spans", "sound_spans", "done", finder, key="siren")
     _slot_run(old, rec, "emotion", "affect", "skipped", None)
     old.note(rec, spans, "sound_span", "model", "dog")
     mine = old.note(rec, None, "sound_span", "human", "cat")
@@ -355,4 +575,4 @@ def test_the_models_state_the_checks_of_the_migration(db: Session) -> None:
                 ),
                 {"t": f"copy_{source.name}", "c": str(check.name)},
             ).scalar_one()
-    assert len(in_models) == 10 and in_models == in_database
+    assert len(in_models) == 12 and in_models == in_database

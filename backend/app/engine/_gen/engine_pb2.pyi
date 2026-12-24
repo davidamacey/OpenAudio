@@ -710,7 +710,7 @@ class Cancelled(_message.Message):
     def __init__(self) -> None: ...
 
 class JobResult(_message.Message):
-    __slots__ = ("language", "segments", "diarize_records", "overlap", "centroids", "centroids_normalised", "speaker_gender", "provenance", "stage_timings", "waveform", "assigned_segments", "audio_duration_s", "analysis")
+    __slots__ = ("language", "segments", "diarize_records", "overlap", "centroids", "centroids_normalised", "speaker_gender", "provenance", "stage_timings", "waveform", "assigned_segments", "audio_duration_s", "analysis", "skipped_capabilities")
     class SpeakerGenderEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -738,6 +738,7 @@ class JobResult(_message.Message):
     ASSIGNED_SEGMENTS_FIELD_NUMBER: _ClassVar[int]
     AUDIO_DURATION_S_FIELD_NUMBER: _ClassVar[int]
     ANALYSIS_FIELD_NUMBER: _ClassVar[int]
+    SKIPPED_CAPABILITIES_FIELD_NUMBER: _ClassVar[int]
     language: str
     segments: _containers.RepeatedCompositeFieldContainer[Segment]
     diarize_records: _containers.RepeatedCompositeFieldContainer[DiarizeRecord]
@@ -751,7 +752,18 @@ class JobResult(_message.Message):
     assigned_segments: _containers.RepeatedCompositeFieldContainer[AssignedSegment]
     audio_duration_s: float
     analysis: Analysis
-    def __init__(self, language: _Optional[str] = ..., segments: _Optional[_Iterable[_Union[Segment, _Mapping]]] = ..., diarize_records: _Optional[_Iterable[_Union[DiarizeRecord, _Mapping]]] = ..., overlap: _Optional[_Union[Overlap, _Mapping]] = ..., centroids: _Optional[_Iterable[_Union[Centroid, _Mapping]]] = ..., centroids_normalised: _Optional[bool] = ..., speaker_gender: _Optional[_Mapping[str, Gender]] = ..., provenance: _Optional[_Union[Provenance, _Mapping]] = ..., stage_timings: _Optional[_Union[StageTimings, _Mapping]] = ..., waveform: _Optional[_Mapping[str, WaveformResolution]] = ..., assigned_segments: _Optional[_Iterable[_Union[AssignedSegment, _Mapping]]] = ..., audio_duration_s: _Optional[float] = ..., analysis: _Optional[_Union[Analysis, _Mapping]] = ...) -> None: ...
+    skipped_capabilities: _containers.RepeatedCompositeFieldContainer[CapabilitySkip]
+    def __init__(self, language: _Optional[str] = ..., segments: _Optional[_Iterable[_Union[Segment, _Mapping]]] = ..., diarize_records: _Optional[_Iterable[_Union[DiarizeRecord, _Mapping]]] = ..., overlap: _Optional[_Union[Overlap, _Mapping]] = ..., centroids: _Optional[_Iterable[_Union[Centroid, _Mapping]]] = ..., centroids_normalised: _Optional[bool] = ..., speaker_gender: _Optional[_Mapping[str, Gender]] = ..., provenance: _Optional[_Union[Provenance, _Mapping]] = ..., stage_timings: _Optional[_Union[StageTimings, _Mapping]] = ..., waveform: _Optional[_Mapping[str, WaveformResolution]] = ..., assigned_segments: _Optional[_Iterable[_Union[AssignedSegment, _Mapping]]] = ..., audio_duration_s: _Optional[float] = ..., analysis: _Optional[_Union[Analysis, _Mapping]] = ..., skipped_capabilities: _Optional[_Iterable[_Union[CapabilitySkip, _Mapping]]] = ...) -> None: ...
+
+class CapabilitySkip(_message.Message):
+    __slots__ = ("capability", "reason", "message")
+    CAPABILITY_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    capability: str
+    reason: str
+    message: str
+    def __init__(self, capability: _Optional[str] = ..., reason: _Optional[str] = ..., message: _Optional[str] = ...) -> None: ...
 
 class Analysis(_message.Message):
     __slots__ = ("slots", "events", "turns", "quality", "languages", "scores", "embeddings", "sound_spans", "noise", "loud_sounds")

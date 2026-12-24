@@ -22,7 +22,7 @@ class Old:
     """A database at an older revision, to fill with SQL, then `upgrade()`."""
 
     engine: Engine
-    upgrade: Callable[[], None]
+    upgrade: Callable[..., None]
 
     def one(self, sql: str, **values: Any) -> Any:
         with self.engine.begin() as conn:
@@ -111,7 +111,7 @@ def database_at(database_url: str, revision: str) -> Iterator[Old]:
     command.upgrade(cfg, revision)
     engine = create_engine(database_url)
     try:
-        yield Old(engine, lambda: command.upgrade(cfg, "head"))
+        yield Old(engine, lambda revision="head": command.upgrade(cfg, revision))
     finally:
         engine.dispose()
         # An emptied database at head, whatever state the test left.

@@ -214,7 +214,8 @@ def _start_run(
         kind=kind,
         model_version_id=version_id,
         params=kept,
-        outcome=repo.SlotOutcome(end.slot, end.state, end.reason, engine_version),
+        outcome=repo.SlotOutcome(end.slot, end.state, end.reason),
+        engine_version=engine_version,
     ).id
 
 

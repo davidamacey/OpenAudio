@@ -101,7 +101,7 @@ class FakeEngine(
     def Capacity(self, request, context):
         self.capacity_calls += 1
         self._enter(request, context)
-        version = pb.ContractVersion(major=self.major, minor=11)
+        version = pb.ContractVersion(major=self.major, minor=12)
         return pb.CapacityResponse(contract_version=version, features=self.features)
 
     def ListModelSets(self, request, context):

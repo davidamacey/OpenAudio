@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.db.enums import ModelTask
@@ -17,6 +17,18 @@ def add(db: Session, run_id: int, stored: StoredScores) -> None:
     db.flush()
 
 
+def move(db: Session, from_run: int, to_run: int) -> None:
+    """pk_run_scores. Give the scores to a run made from them, before `analysis.make_current` retires the
+    run that had them: the file then stays. An error when another job retired that run first."""
+    db.execute(
+        update(RunScores)
+        .where(RunScores.run_id == from_run)
+        .values(run_id=to_run)
+        .returning(RunScores.run_id)
+        .execution_options(synchronize_session=False)
+    ).one()
+
+
 def of_current(db: Session, recording_id: int, kind: ModelTask) -> StoredScores | None:
     """uq_analysis_runs_current, then pk_run_scores. None: no current run, or one without scores."""
     row = db.scalars(
@@ -25,6 +37,7 @@ def of_current(db: Session, recording_id: int, kind: ModelTask) -> StoredScores 
         .where(
             AnalysisRun.recording_id == recording_id,
             AnalysisRun.kind == kind,
+            AnalysisRun.search_key == "",
             AnalysisRun.is_current,
         )
     ).one_or_none()
@@ -38,4 +51,5 @@ def of_current(db: Session, recording_id: int, kind: ModelTask) -> StoredScores 
         storage_key=row.storage_key,
         sha256=row.sha256,
         size_bytes=row.size_bytes,
+        top_k=row.top_k,
     )

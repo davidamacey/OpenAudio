@@ -1,6 +1,6 @@
 """SQL for model versions, analysis runs and the re-run rule (plan 3.2, BE C3).
 
-A successful run becomes the current run of its (recording, kind); in the same transaction the
+A successful run becomes the current run of its (recording, kind, search); in the same transaction the
 previous current run's model-made annotations are deleted, while rows a person made or edited stay.
 """
 
@@ -37,7 +37,6 @@ class SlotOutcome:
     slot: str
     state: str  # `done`, `partial`, `skipped` or `failed`
     reason: str | None  # the engine's code, exactly when the state is not `done`
-    engine_version: str
 
 
 def model_version_id(
@@ -48,7 +47,9 @@ def model_version_id(
     licence: str,
     licence_use: str | None = None,
 ) -> int:
-    """uq_model_versions_model_key (model_key, revision)."""
+    """uq_model_versions_model_key (model_key, revision). `licence_use` comes from the engine, whose
+    word on both is the newest: it corrects a licence without a new revision. A Python step knows no
+    `licence_use` and corrects nothing."""
     db.execute(
         insert(ModelVersion)
         .values(
@@ -56,15 +57,16 @@ def model_version_id(
         )
         .on_conflict_do_nothing(index_elements=["model_key", "revision"])
     )
-    found, known_use = db.execute(
-        select(ModelVersion.id, ModelVersion.licence_use).where(
+    found, *known = db.execute(
+        select(ModelVersion.id, ModelVersion.licence, ModelVersion.licence_use).where(
             ModelVersion.model_key == key, ModelVersion.revision == revision
         )
     ).one()
-    if known_use is None and licence_use is not None:
-        # First stored by a Python step, which does not know it.
+    if licence_use is not None and known != [licence, licence_use]:
         db.execute(
-            update(ModelVersion).where(ModelVersion.id == found).values(licence_use=licence_use)
+            update(ModelVersion)
+            .where(ModelVersion.id == found)
+            .values(licence=licence, licence_use=licence_use)
         )
     return int(found)
 
@@ -78,8 +80,12 @@ def start_run(
     model_version_id: int | None,
     params: dict[str, Any],
     outcome: SlotOutcome | None = None,
+    engine_version: str | None = None,
+    search_key: str = "",
 ) -> AnalysisRun:
-    """`outcome` for a run the engine made; only a slot it did not run may have no model."""
+    """`engine_version` for every run the engine made, `outcome` when it is one of its analysis slots;
+    only a slot that did not run may have no model. `search_key` for results that stay beside those of
+    another search in the same recording: the same key again replaces them."""
     run = AnalysisRun(
         recording_id=recording_id,
         job_id=job_id,
@@ -88,30 +94,34 @@ def start_run(
         params=params,
         status=RunStatus.running,
         is_current=False,
+        engine_version=engine_version,
+        search_key=search_key,
     )
     if outcome is not None:
         run.slot = outcome.slot
         run.slot_state = outcome.state
         run.slot_reason = outcome.reason
-        run.engine_version = outcome.engine_version
     db.add(run)
     db.flush()
     return run
 
 
-def current_run(db: Session, recording_id: int, kind: ModelTask) -> AnalysisRun | None:
+def current_run(
+    db: Session, recording_id: int, kind: ModelTask, search_key: str = ""
+) -> AnalysisRun | None:
     """uq_analysis_runs_current."""
     return db.scalars(
         select(AnalysisRun).where(
             AnalysisRun.recording_id == recording_id,
             AnalysisRun.kind == kind,
+            AnalysisRun.search_key == search_key,
             AnalysisRun.is_current,
         )
     ).one_or_none()
 
 
 def make_current(db: Session, run_id: int) -> list[str]:
-    """Retire the previous current run of the same (recording, kind) and promote this one. Answers the
+    """Retire the previous current run of the same (recording, kind, search) and promote this one. Answers the
     storage keys of the retired run's files: the caller removes them after its commit
     (`storage.base.remove_files`), so a rollback never leaves a row without its file."""
     run = db.scalars(select(AnalysisRun).where(AnalysisRun.id == run_id).with_for_update()).one()
@@ -125,6 +135,7 @@ def make_current(db: Session, run_id: int) -> list[str]:
         .where(
             AnalysisRun.recording_id == run.recording_id,
             AnalysisRun.kind == run.kind,
+            AnalysisRun.search_key == run.search_key,
             AnalysisRun.is_current,
         )
         .with_for_update()
