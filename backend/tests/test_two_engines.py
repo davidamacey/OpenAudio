@@ -313,7 +313,8 @@ def test_a_second_engine_that_cannot_be_one_is_refused(
         values["engine_sound_secret_file"] = tmp_path / secret if secret else ""
     with pytest.raises(ValidationError, match=why) as refused:
         Settings.model_validate(values)
-    assert "made-up" not in str(refused.value), "the log would have the passwords"
+    # It would quote all the settings, the start and the end of them in full.
+    assert "input_value" not in str(refused.value), "the log would have the passwords"
     good = {**values, "engine_sound_url": OTHER, "engine_sound_secret_file": tmp_path / "second"}
     assert Settings.model_validate(good).has_sound_engine
     alone = {**values, "engine_sound_url": "", "engine_sound_secret_file": ""}
