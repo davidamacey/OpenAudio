@@ -225,8 +225,8 @@
     {#if problem}<p class="text-danger-text" role="alert">{problem}</p>{/if}
     {#if preview}
       <p class="text-fg-3">
-        Made from the stored scores of whole windows: a new analysis can find other start and end
-        times, and other names.
+        Made from the stored scores of the last analysis, by the rule the audio engine states for
+        its model.
       </p>
     {/if}
     {#if scores.top_k != null}
