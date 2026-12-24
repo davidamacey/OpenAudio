@@ -60,7 +60,7 @@ Work such as analysis, cleaning and export answers `202` with a job. Poll
 | `GET /v1/status` | Load state of every model. |
 
 Operations: `clean`, `separate`, `diarize`, `transcribe`, `tag`, `emotion`, `label`, `trim`, `split`, `redact`,
-`export`, `describe`, `ask`, `quality`, `languages`, `synthetic`, `voice` and `find`.
+`export`, `describe`, `ask`, `quality`, `languages`, `voice` and `find`.
 
 `POST /v1/jobs` takes either:
 

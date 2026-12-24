@@ -1,6 +1,7 @@
 <script lang="ts">
   import { rangeFill } from '#lib/actions/rangeFill.js';
   import { onMount } from 'svelte';
+  import { offeredSteps } from '#lib/analysis.js';
   import { errorText } from '#lib/api/client.js';
   import type { AnalysisStep, Settings } from '#lib/api/models.js';
   import { getSettings, putSettings } from '#lib/api/system.js';
@@ -27,7 +28,7 @@
 
   function show(next: Settings) {
     settings = next;
-    steps = [...(next.steps ?? [])];
+    steps = offeredSteps(next.steps ?? []);
     language = next.options?.language ?? '';
     speakers = next.options?.num_speakers ?? null;
     events = next.options?.event_threshold ?? 0.3;

@@ -8,8 +8,8 @@ A label marks a time range in a recording. Models make labels, and you make and 
 
 ## Layers
 
-Labels are grouped in layers: speech, speaker, overlap, event, emotion, transcript, language, caption,
-synthetic, and your own labels.
+Labels are grouped in layers: speech, speaker, overlap, event, emotion, transcript, language, caption
+and your own labels.
 
 ## The Labels tab
 

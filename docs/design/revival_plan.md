@@ -1,5 +1,7 @@
 # Revival plan: OpenAudio works end to end, to standard
 
+Fake-voice detection was removed.
+
 Written 2026-12-20 for branch `revive/2026-12` (never pushed). Goal: upload any audio or video, clean ("wash"),
 separate, analyse and hand-label it, export labels and audio, and call it all as a tool from Open WebUI; current
 packages and models, a fresh PostgreSQL + VectorChord schema, the open_speakers UI. Code the audits found wrong is

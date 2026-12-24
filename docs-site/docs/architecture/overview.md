@@ -49,7 +49,7 @@ A one-off `model-downloader` container, outside the normal stack, is the only wr
 | Queue | Worker | Work |
 | --- | --- | --- |
 | `cpu` | CPU worker | Ingest, cleaning, speech detection, trim, split, redact, export, fingerprints, measurements, voice, "Read" questions |
-| `gpu` | GPU worker, concurrency 1 | Speakers, events, emotion, transcription, extraction, language, quality, search embeddings, synthetic hint, captions, "Listen" questions |
+| `gpu` | GPU worker, concurrency 1 | Speakers, events, emotion, transcription, extraction, language, quality, search embeddings, captions, "Listen" questions |
 | `query` | Query worker | Text query embedding |
 
 The GPU worker loads a model when first needed and unloads the least recently used ones to stay inside its memory

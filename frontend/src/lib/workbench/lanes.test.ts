@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Layer } from '#lib/api/models.js';
 import { annotation, speaker } from '#lib/test/fixtures.js';
 import { buildLanes } from './lanes';
 
@@ -34,12 +35,11 @@ describe('buildLanes', () => {
     expect(lane.items.map((i) => i.row)).toEqual([0, 1, 0]);
   });
 
-  it('names languages, and words a synthetic voice as a hint', () => {
+  it('names languages and shows captions', () => {
     const lanes = buildLanes(
       [
-        annotation('1', { layer: 'synthetic', label: null, confidence: 0.91 }),
-        annotation('2', { layer: 'caption', label: 'A dog barks.' }),
-        annotation('3', { layer: 'language', label: 'de' }),
+        annotation('1', { layer: 'caption', label: 'A dog barks.' }),
+        annotation('2', { layer: 'language', label: 'de' }),
       ],
       [],
       []
@@ -48,7 +48,11 @@ describe('buildLanes', () => {
       ['My labels', undefined],
       ['Language', 'German'],
       ['Captions', 'A dog barks.'],
-      ['Synthetic hint', 'Possibly synthetic (0.91)'],
     ]);
+  });
+
+  it('skips a layer it does not know', () => {
+    const lanes = buildLanes([annotation('1', { layer: 'hologram' as Layer })], [], []);
+    expect(lanes.map((l) => [l.key, l.items.length])).toEqual([['label', 0]]);
   });
 });

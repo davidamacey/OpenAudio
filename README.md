@@ -10,8 +10,7 @@ Documentation: <https://davidamacey.github.io/OpenAudio/> (source in [`docs-site
 - **Extract:** describe a sound ("car horn") and get it, and everything else, as new files.
 - **Label:** who spoke when, speech, sound events, emotion and words, all editable by hand; export to RTTM,
   Audacity, CSV, JSON, SRT, VTT or TextGrid.
-- **Understand:** spectrogram and voice measurements, speech quality scores, the language of each turn, and
-  a warning when a voice sounds synthetic.
+- **Understand:** spectrogram and voice measurements, speech quality scores and the language of each turn.
 - **Find:** search by describing a sound, find where a clip occurs in other recordings, and spot duplicates.
 - **Ask:** put a question about a recording to a small audio model, or to a language model you run yourself,
   which gets the text of the analysis and never the audio.
@@ -93,9 +92,9 @@ cards in `models/cards/`.
 - **Works:** upload and import, noise removal, speech detection, trim, split and redact, spectrogram and voice
   measurements, manual labelling and export, collections, clip finding and duplicates, and "Read" questions.
 - **Needs the GPU:** who spoke when, sound events, emotion, transcription (also through OpenTranscribe),
-  extract by description, language, quality scores, search by description, the synthetic-voice warning and
-  "Listen" questions. Such a job stays queued and is marked failed after 12 hours. Cleaning asks for quality
-  scores by default, so those wait too.
+  extract by description, language, quality scores, search by description and "Listen" questions. Such a job
+  stays queued and is marked failed after 12 hours. Cleaning asks for quality scores by default, so those wait
+  too.
 
 ## Questions and older recordings
 
@@ -107,7 +106,7 @@ docker compose exec backend python -m app.cli.backfill --steps fingerprint,quali
 docker compose exec backend python -m app.cli.backfill --steps fingerprint,quality,embed
 ```
 
-A synthetic-voice or quality score is a hint from a model, not proof.
+A quality score is a hint from a model, not proof.
 
 ## Update
 
@@ -209,7 +208,6 @@ second API is named `openaudio2-api`.
 | Language of each turn | SpeechBrain VoxLingua107 |
 | Search by description | CLAP2 large |
 | Quality scores | Distill-MOS, Audiobox Aesthetics |
-| Synthetic-voice warning | DF Arena 1B (non-commercial licence) |
 | Questions about the audio | Voxtral Mini 3B |
 | Clip finding and duplicates | Olaf audio fingerprints (CPU, no model) |
 

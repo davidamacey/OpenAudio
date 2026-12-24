@@ -32,7 +32,7 @@ transcription provider), run_openwebui (chat tools call `/v1`).
   `app/ml/runtime.py`; a different serving engine replaces that layer.
 - Models: DPDFNet (denoise, CPU), Silero VAD, pyannote community-1 (who spoke when), CED-base (sound events),
   emotion2vec+, Parakeet and Whisper turbo (words), SAM Audio small/base (extract by description), VoxLingua107 (language per turn), CLAP2 (search by description),
-  Distill-MOS and Audiobox Aesthetics (quality), DF Arena (synthetic speech), Voxtral Mini (questions).
+  Distill-MOS and Audiobox Aesthetics (quality), Voxtral Mini (questions).
 - Clip finding and duplicates use Olaf, built into the backend image; its index is under the media volume and
   `python -m app.cli.fingerprints rebuild` remakes it. `python -m app.cli.backfill --steps ...` fills old recordings.
 - "Read" questions send analysis text to `TEXT_LLM_URL`; "listen" questions send audio to Voxtral.

@@ -56,13 +56,16 @@ export const LAYERS: { value: Layer; label: string }[] = [
   { value: 'overlap', label: 'Overlap' },
   { value: 'event', label: 'Sound events' },
   { value: 'emotion', label: 'Emotion' },
-  { value: 'synthetic', label: 'Synthetic hint' },
 ];
 
 export const LAYER_LABEL = Object.fromEntries(LAYERS.map((l) => [l.value, l.label])) as Record<
   Layer,
   string
 >;
+
+/** A label of a layer the screen does not offer, such as an old result, is not shown. */
+export const isOffered = (annotation: { layer: Layer }): boolean =>
+  Object.hasOwn(LAYER_LABEL, annotation.layer);
 
 /** Formats that only carry some layers. */
 export function layersFor(format: ExportFormat): Layer[] {

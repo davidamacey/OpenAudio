@@ -9,7 +9,6 @@
   import type { Player } from '#lib/workbench/player.svelte.js';
   import Icon from '../ui/Icon.svelte';
   import Kbd from '../ui/Kbd.svelte';
-  import SyntheticHint from '../SyntheticHint.svelte';
 
   let {
     annotation,
@@ -47,9 +46,6 @@
 </script>
 
 <div class="space-y-2 rounded-control border border-accent-line bg-surface-2 p-2">
-  {#if annotation.layer === 'synthetic' && annotation.confidence != null}
-    <SyntheticHint score={annotation.confidence} />
-  {/if}
   <label class="label mb-0">
     Text
     <input
