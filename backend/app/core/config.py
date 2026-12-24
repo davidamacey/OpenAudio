@@ -8,11 +8,16 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# LISTEN_LAYOUT, as scripts/cards.sh writes it; empty or `auto`: setup has not decided yet.
+ListenLayout = Literal[
+    "", "auto", "own", "shared", "off", "off_no_room", "off_need_unknown", "off_sound_card"
+]
 
 # Values that setup scripts and old examples used. A deployment that still carries one was never set up.
 _PLACEHOLDERS = frozenset(
@@ -69,6 +74,10 @@ class Settings(BaseSettings):
 
     # For the status feed: the number of the host card, none for a card named otherwise or no card.
     gpu_device_id: int | None = None
+    # The GPU worker's own card, when it is not GPU_DEVICE_ID.
+    listen_gpu_device_id: str = ""
+    # Where setup put the model that hears audio questions; `off...` says why it runs nowhere (scripts/cards.sh).
+    listen_layout: ListenLayout = ""
     gpu_memory_limit_gb: float | None = None
     model_idle_timeout: int = 300
     # Load the search model when the worker starts (the query worker), so no search waits for it.
@@ -138,6 +147,12 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_is_none(cls, value: object) -> object:
         return None if value == "" else value
+
+    @property
+    def worker_card(self) -> int | None:
+        """The number of the GPU worker's host card, None for a card named otherwise or no card."""
+        own = self.listen_gpu_device_id.strip()
+        return (int(own) if own.isdigit() else None) if own else self.gpu_device_id
 
     @property
     def has_engine(self) -> bool:

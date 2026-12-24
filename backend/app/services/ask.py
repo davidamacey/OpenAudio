@@ -12,7 +12,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.analysis.ask_context import LISTEN_LABEL, READ_LABEL
-from app.core.config import Settings
+from app.core.config import ListenLayout, Settings
 from app.core.errors import Conflict, Invalid
 from app.db.enums import AskEngine, JobKind, RequestedVia
 from app.db.models import Job, Recording, RecordingQuestion
@@ -27,6 +27,17 @@ from app.services.recordings import get_row, require_ready
 
 LABELS = {AskEngine.listen: LISTEN_LABEL, AskEngine.read: READ_LABEL}
 JOB_KINDS = {AskEngine.listen: JobKind.ask_audio, AskEngine.read: JobKind.ask_text}
+# The jobs that hear audio with the listen model.
+LISTEN_KINDS = frozenset({JobKind.ask_audio, JobKind.caption})
+# Why setup put the listen model nowhere (LISTEN_LAYOUT, `listen_layout` in scripts/cards.sh).
+LAYOUT_OFF: dict[ListenLayout, str] = {
+    "off": "audio questions are switched off on this install (LISTEN_LAYOUT=off)",
+    "off_no_room": "the GPU has no room for the model that hears audio beside the audio engine",
+    "off_need_unknown": "setup could not find out how much GPU memory the audio engine needs; "
+    "run ./setup-openaudio.sh again",
+    "off_sound_card": "the card chosen for it is the one for sound separation; name another in "
+    "LISTEN_GPU_DEVICE_ID",
+}
 
 
 def listen_key(settings: Settings) -> str | None:
@@ -35,7 +46,21 @@ def listen_key(settings: Settings) -> str | None:
 
 
 def listen_off_reason(settings: Settings) -> str | None:
-    """Why nothing can hear audio now, or None."""
+    """Why nothing can hear audio now and what works instead, or None. The one place that says so, for the
+    questions, the captions, the tool API and the jobs."""
+    why = _listen_off(settings)
+    if why is None:
+        return None
+    if catalog.BY_KEY[catalog.TEXT_LLM_KEY].present(settings):
+        return f"{why}. Text questions (the read engine) work"
+    return f"{why}. Text questions (the read engine) work once TEXT_LLM_URL names a text model"
+
+
+def _listen_off(settings: Settings) -> str | None:
+    if settings.gpu_choice.strip() == "none":
+        return "this install runs without a GPU"
+    if settings.listen_layout in LAYOUT_OFF:
+        return LAYOUT_OFF[settings.listen_layout]
     key = listen_key(settings)
     if key is None:
         return "no audio-language model in the store; run download-models"

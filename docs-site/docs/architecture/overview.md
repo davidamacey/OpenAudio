@@ -62,7 +62,7 @@ A one-off `model-downloader` container, outside the normal stack, is the only wr
 | `query` | Query worker | Text query embedding |
 
 The GPU worker loads a model when first needed and unloads the least recently used ones to stay inside its memory
-budget: `GPU_MEMORY_LIMIT_GB`, or 90% of the card. An idle model is unloaded after `MODEL_IDLE_TIMEOUT`
+budget: `GPU_MEMORY_LIMIT_GB`, or 90% of the card (nearly all of a card of its own). An idle model is unloaded after `MODEL_IDLE_TIMEOUT`
 seconds.
 
 ## Data flow

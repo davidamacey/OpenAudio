@@ -39,7 +39,8 @@ check_contains() {
 #   info               the NVIDIA runtime, unless NO_RUNTIME is set, and a long rest; fails with DOCKER_DOWN
 #   image inspect REF  fails when REF is a word of $DOCKER_MISSING
 #   pull REF           fails when REF is a word of $DOCKER_PULL_FAIL
-#   compose ... run    fails when DOCKER_RUN_FAIL is set
+#   compose ... run    fails when DOCKER_RUN_FAIL is set; engine-config check answers $ENGINE_BUDGET, a line of
+#                      `ot-engine config check`, and engine-config fails when ENGINE_ASK_FAIL is set
 fake_docker() {
     mkdir -p "$1"
     cat > "$1/docker" << 'FAKE'
@@ -60,6 +61,11 @@ case "$*" in
         ;;
     "image inspect "*) [[ " ${DOCKER_MISSING:-} " != *" $3 "* ]] ;;
     "pull "*) [[ " ${DOCKER_PULL_FAIL:-} " != *" $2 "* ]] ;;
+    "compose "*" run "*" engine-config "*)
+        [[ -z "${ENGINE_ASK_FAIL:-}" ]] || exit 1
+        [[ "$*" != *" check /dev/stdin" ]] || { grep -q '^effective$' && printf '%s\n' "ok: a profile" "${ENGINE_BUDGET:-}"; }
+        [[ "$*" != *" print "* ]] || echo effective
+        ;;
     "compose "*" run "*) [[ -z "${DOCKER_RUN_FAIL:-}" ]] ;;
 esac
 FAKE
@@ -68,6 +74,7 @@ FAKE
 [[ -z "${GPU_FAULT:-}" ]] || exit 9
 case "$*" in
     *--query-gpu=index,uuid,memory.free,memory.used,name*) [[ -z "${GPUS:-}" ]] || printf '%s\n' "$GPUS" ;;
+    *--query-gpu=index,uuid,memory.total*) awk -F', ' 'NF { print $1 ", " $2 ", " $3 + $4 }' <<< "${GPUS:-}" ;;
     *--query-compute-apps=gpu_uuid*) [[ -z "${GPU_APPS:-}" ]] || printf '%s\n' "$GPU_APPS" ;;
 esac
 FAKE

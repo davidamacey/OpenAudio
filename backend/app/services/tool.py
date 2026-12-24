@@ -561,6 +561,8 @@ def status_feed(settings: Settings) -> StatusFeed:
         published = states.get(spec.key, {})
         present = spec.present(settings)
         reason = catalog.vram_shortfall(spec, gpu) if present else "not in the model store"
+        if present and spec.key in catalog.LISTEN_KEYS:
+            reason = ask_service.listen_off_reason(settings)
         raw_state = str(published.get("state", "idle"))
         since = published.get("since")
         models.append(
@@ -568,7 +570,7 @@ def status_feed(settings: Settings) -> StatusFeed:
                 id=spec.key,
                 name=spec.key.split("/")[-1],
                 state=cast(FeedState, names.get(raw_state, raw_state)),
-                gpu=settings.gpu_device_id if spec.device == "gpu" else None,
+                gpu=settings.worker_card if spec.device == "gpu" else None,
                 vram_mb=round(spec.vram_gb * 1024),
                 expected_load_s=spec.load_s,
                 since=int(since) if isinstance(since, int | float) else None,

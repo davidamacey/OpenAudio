@@ -19,7 +19,8 @@ sidebar_position: 1
   so Docker can give the card to a container.
 
 Some models need more than 8 GB. The model catalog gives about 10.5 GB for Voxtral Mini, the model behind
-"Listen" questions and captions.
+"Listen" questions and captions. It runs beside the audio engine on a card of 24 GB, or on a second card:
+[Which card does what](./gpu-cards.md).
 
 Without a GPU the app still starts. See [Without a GPU](./without-a-gpu.md).
 

@@ -33,11 +33,13 @@ cd OpenAudio
    lists them and asks. It never takes a card in use by itself. An `.env` from before the audio engine is asked
    once more, because the engine works on that card too; with `--yes` setup then stops, unless the only card is
    idle, and you name one: `GPU_DEVICE_ID=<number> ./setup-openaudio.sh --yes`.
+   With two cards, name one for each part: [Which card does what](./gpu-cards.md).
 3. Asks for the model store folder and, optionally, a Hugging Face token.
 4. Makes the secret between the app and the audio engine, the file `secrets/ot_engine_client_openaudio`.
 5. Pulls the images that are missing.
 6. Downloads the models. This is tens of gigabytes, and it asks first.
 7. Asks which capabilities of the audio engine to install and downloads their models.
+8. Works out whether the model for audio questions has room beside the audio engine.
 
 Running setup again keeps your `.env`. It fills in passwords that are still placeholders, `API_TOKEN` and
 `ALLOWED_HOSTS` while they are empty, moves `IMAGE_TAG` to the release of the compose files, and warns about

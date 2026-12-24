@@ -18,7 +18,8 @@ Each answer says which engine made it. Answers can be wrong.
 ## Listen
 
 - Hears at most `ASK_MAX_AUDIO_S` seconds (600 by default) in one question. Pick a range for longer recordings.
-- Needs about 10.5 GB of GPU memory according to the model catalog.
+- Needs about 11 GB of GPU memory beside the audio engine. Where there is no room it is off, and the tab says why:
+  [Which card does what](../installation/gpu-cards.md).
 
 ## Read
 

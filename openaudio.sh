@@ -77,7 +77,8 @@ check_start() {
     # Written by the engine's own check of the first set. Some sets missing is no reason to stop.
     [[ -s "$ENGINE_MODELS_DIR/engine-provision.json" ]] \
         || die "the audio engine has no models in $ENGINE_MODELS_DIR: run ./openaudio.sh engine-models first"
-    require_free_card
+    require_listen_layout
+    require_free_cards
 }
 
 bring_up() {

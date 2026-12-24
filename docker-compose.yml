@@ -36,7 +36,11 @@ x-env: &env
   BATCH_WAVE_SIZE:
   # The host card, as the status feed reports it; inside the container it is always device 0.
   GPU_DEVICE_ID: ${GPU_DEVICE_ID:-none}
-  GPU_MEMORY_LIMIT_GB: ${GPU_MEMORY_LIMIT_GB:-}
+  LISTEN_GPU_DEVICE_ID: ${LISTEN_GPU_DEVICE_ID:-}
+  LISTEN_LAYOUT: ${LISTEN_LAYOUT:-}
+  # On a card shared with the audio engine this and the engine's reservation belong together: without this one
+  # nothing keeps the worker inside what the engine leaves free, so such a file is refused.
+  GPU_MEMORY_LIMIT_GB: "${GPU_MEMORY_LIMIT_GB:-${ENGINE_RESERVED_EXTERNAL_MB:+${GPU_MEMORY_LIMIT_GB:?set it together with ENGINE_RESERVED_EXTERNAL_MB, run ./setup-openaudio.sh}}}"
   MODEL_IDLE_TIMEOUT: ${MODEL_IDLE_TIMEOUT:-300}
   # No value: passed only when set, so the application's own default applies otherwise.
   TEXT_LLM_URL:
@@ -80,7 +84,29 @@ x-gpu: &gpu
             capabilities: [gpu]
             # Never a card by default. `openaudio.sh start` asks for the setting; the commands that only read
             # or stop work without it.
-            device_ids: ["${GPU_DEVICE_ID:-none}"]
+            device_ids: ["${LISTEN_GPU_DEVICE_ID:-${GPU_DEVICE_ID:-none}}"]
+
+x-engine-gpu: &engine-gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            capabilities: [gpu]
+            device_ids: ["${ENGINE_GPU_DEVICE_ID:-${GPU_DEVICE_ID:-none}}"]
+
+# What the engine is asked to be. `engine-config` answers for the same, so setup's sums are the engine's.
+x-engine-env: &engine-env
+  OT_ENGINE__STACK__NAME: openaudio
+  OT_ENGINE__GPU__PROFILE: auto
+  # MiB the engine leaves to the GPU worker on a card they share. It plans its memory once, at its start, so
+  # this holds also while the worker has unloaded its model.
+  OT_ENGINE__GPU__RESERVED_EXTERNAL_MB: ${ENGINE_RESERVED_EXTERNAL_MB:-0}
+  NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+  # Live sessions are OpenTranscribe's: no slot.
+  OT_ENGINE__LIVE__MAX_STREAMS: "0"
+  OT_ENGINE__LIVE__MAX_REDECODE_SESSIONS__PARAKEET: "0"
+  OT_ENGINE__LIVE__MAX_REDECODE_SESSIONS__WHISPER: "0"
 
 x-volumes: &volumes
   - media:/data
@@ -237,7 +263,7 @@ services:
   # The audio engine of OpenTranscribe. Nothing waits for its health: the app runs without it. No port is
   # published; user, limits, temporary folder and health times are those of the engine's own compose file.
   ot-engine:
-    <<: [*service, *gpu]
+    <<: [*service, *engine-gpu]
     container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-ot-engine
     image: *engine-image
     # With its callers and nobody else, and without the internet: it calls nobody while it runs. Models come
@@ -252,17 +278,12 @@ services:
     tmpfs:
       - /tmp:size=64m,noexec,nosuid,nodev
     environment:
-      OT_ENGINE__STACK__NAME: openaudio
-      OT_ENGINE__GPU__PROFILE: auto
+      <<: *engine-env
       OT_ENGINE__SCRATCH__ROOT: /scratch/openaudio
       OT_ENGINE__AUTH__INTERNAL_SECRET_FILE: /run/secrets/ot_engine_client_openaudio
       # The one writable volume: the models are read-only here.
       CUDA_CACHE_PATH: /var/lib/ot-engine/spool/cuda-cache
-      NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
-      # Live sessions and playback are OpenTranscribe's: no slot, and nothing kept.
-      OT_ENGINE__LIVE__MAX_STREAMS: "0"
-      OT_ENGINE__LIVE__MAX_REDECODE_SESSIONS__PARAKEET: "0"
-      OT_ENGINE__LIVE__MAX_REDECODE_SESSIONS__WHISPER: "0"
+      # Playback is OpenTranscribe's: nothing is kept.
       OT_ENGINE__PLAYBACK__CACHE_DIR: /tmp/playback
     volumes:
       # The library itself, never a copy. The whole volume: a subfolder mount fails before the folder is there.
@@ -440,6 +461,23 @@ services:
       OT_OPERATOR_HOST:
     volumes:
       - ${ENGINE_MODELS_DIR:-./engine_models}:/models/engine
+
+  # Setup asks it what the engine's stack needs of its card (scripts/cards.sh). It reads the card's name and
+  # size, puts nothing on it, and ends.
+  engine-config:
+    <<: [*service, *engine-gpu]
+    image: *engine-image
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    profiles: [tools]
+    restart: "no"
+    network_mode: none
+    entrypoint: ["ot-engine", "config"]
+    command: ["print", "--effective", "--opened-card"]
+    environment: *engine-env
+    volumes:
+      - ${ENGINE_MODELS_DIR:-./engine_models}:/models/engine:ro
 
 secrets:
   # Random text, made by setup and by `openaudio.sh start` when it is missing. Its owner must be uid 1000.

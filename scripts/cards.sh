@@ -1,9 +1,15 @@
 #!/bin/bash
-# Which NVIDIA card this install uses. Sourced after common.sh by setup-openaudio.sh, which chooses it, and by
-# openaudio.sh, which looks again before a start; it only defines things.
+# Which NVIDIA cards this install uses, and whether the model for audio questions has room beside the audio engine.
+# Sourced after common.sh by setup-openaudio.sh, which chooses, and by openaudio.sh, which looks again before a
+# start; it only defines things.
 
 # Memory in use, in MiB, that a desktop alone may hold; more means that something else works on the card.
 CARD_IDLE_MIB=1024
+
+# What the model that hears audio questions (Voxtral) gets of a card, in GB: the one number behind the layout,
+# the GPU worker's cap and the engine's reservation. AN ESTIMATE: the catalog says 10.5 GB, and the cache grows
+# with the length of the audio. Replace it by the peak measured on a real stack, never to make a layout fit.
+LISTEN_RESERVE_GB=11
 
 # gpu_cards: a line `index|name|free MiB|idle or in use|UUID` per card; fails when the driver does not answer.
 gpu_cards() {
@@ -51,6 +57,10 @@ choose_card() {
     fi
     old="$(get_env_value GPU_DEVICE_ID)"
     if [[ "$old" == none ]] || { [[ -n "$old" ]] && ! engine_is_new; }; then
+        return 0
+    fi
+    if [[ -n "${ENGINE_GPU_DEVICE_ID:-}" && -n "${LISTEN_GPU_DEVICE_ID:-}" ]]; then
+        take_card "$ENGINE_GPU_DEVICE_ID"
         return 0
     fi
     probe_gpu || probe=$?
@@ -103,14 +113,20 @@ own_cards() {
         '{{range .HostConfig.DeviceRequests}}{{range .DeviceIDs}}{{println .}}{{end}}{{end}}' "${ids[@]}"
 }
 
-# require_free_card: before a start, long after setup looked. Nothing to ask when this instance works on the card
+# require_free_cards: before a start, long after setup looked. Nothing to ask when this instance works on the card
 # already, or the operator shares it (GPU_SHARE_CARD).
-require_free_card() {
-    local card own listed index name free state uuid
-    card="$(env_or_file GPU_DEVICE_ID)"
+require_free_cards() {
+    local own listed
     [[ "$(env_or_file GPU_SHARE_CARD)" != true ]] || return 0
     own="$(own_cards)" || die "the running containers cannot be listed"
     listed="$(gpu_cards)" || die "nvidia-smi does not list the cards; nothing was started"
+    require_free_card "$(engine_card)" "$own" "$listed"
+    require_free_card "$(listen_card)" "$own" "$listed"
+}
+
+# require_free_card CARD OWN LISTED: the answers of own_cards and gpu_cards.
+require_free_card() {
+    local card="$1" own="$2" listed="$3" index name free state uuid
     while IFS='|' read -r index name free state uuid; do
         [[ "$card" == "$index" || "$card" == "$uuid" ]] || continue
         if [[ "$state" == idle ]] || grep -qxF -e "$index" -e "$uuid" <<< "$own"; then
@@ -121,5 +137,149 @@ require_free_card() {
         die "nothing was started. Wait for it, take another card (GPU_DEVICE_ID=<number> ./setup-openaudio.sh), or \
 share this one: GPU_SHARE_CARD=true in .env"
     done <<< "$listed"
-    die "there is no card $card (GPU_DEVICE_ID); nvidia-smi -L lists them"
+    die "there is no card $card (GPU_DEVICE_ID, ENGINE_GPU_DEVICE_ID, LISTEN_GPU_DEVICE_ID); nvidia-smi -L lists them"
+}
+
+# listen_layout ENGINE_CARD ENGINE_MIB NEED_MIB LISTEN_CARD LISTEN_MIB [SOUND_CARD]: where Voxtral runs beside the
+# audio engine. ENGINE_MIB is the usable memory of the engine's card and NEED_MIB what its stack takes of it,
+# LISTEN_MIB the memory of the card chosen for Voxtral, all in MiB and empty when unknown; SOUND_CARD is the card
+# of a separation model, which takes all it finds there. It asks nothing and changes nothing. Prints
+#   own               two cards, each its own
+#   shared            one card, LISTEN_RESERVE_GB of it always kept for Voxtral
+#   off_no_room       the memory is not enough
+#   off_need_unknown  one card, and what the engine needs of it is not known
+#   off_sound_card    the card is the separation model's
+listen_layout() {
+    local engine_card="$1" engine_mib="$2" need_mib="$3" listen_card="$4" listen_mib="$5" sound_card="${6:-}"
+    local reserve_mib=$((LISTEN_RESERVE_GB * 1024))
+    if [[ -n "$sound_card" && "$listen_card" == "$sound_card" ]]; then
+        echo off_sound_card
+    elif [[ "$listen_card" != "$engine_card" ]]; then
+        if [[ -z "$listen_mib" ]] || ((listen_mib >= reserve_mib)); then echo own; else echo off_no_room; fi
+    elif [[ -z "$engine_mib" || -z "$need_mib" ]]; then
+        echo off_need_unknown
+    elif ((engine_mib - reserve_mib >= need_mib)); then
+        echo shared
+    else
+        echo off_no_room
+    fi
+}
+
+# card_facts CARD: `UUID|total MiB` of a card given by its number or UUID, the size empty when the driver does not
+# tell it; nothing when the card is not listed.
+card_facts() {
+    nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits 2> /dev/null \
+        | awk -F', *' -v card="$1" '$1 == card || $2 == card { print $2 "|" ($3 ~ /^[0-9]+$/ ? $3 : "") }'
+}
+
+# engine_memory: `usable|needed` MiB as the engine itself counts them, for its stack on its card: what it always
+# holds and its speech model at full speed. Its other models take turns in the rest. Fails when the engine
+# cannot be asked, or answers in another form than `ot-engine config check` has.
+engine_memory() {
+    local ask=(docker compose --profile tools run --rm --no-deps -T) effective answer
+    # Without a reservation of an earlier run, which would count as needed.
+    effective="$("${ask[@]}" -e OT_ENGINE__GPU__RESERVED_EXTERNAL_MB=0 engine-config \
+        print --effective --opened-card < /dev/null)" || return 1
+    answer="$("${ask[@]}" engine-config check /dev/stdin <<< "$effective")" || return 1
+    answer="$(sed -nE 's/^vram budget: ([0-9]+) of ([0-9]+) MB committed(, ([0-9]+) MB with the lazy Whisper loaded)?$/\2|\1|\4/p' \
+        <<< "$answer")"
+    [[ "$answer" =~ ^([0-9]+)\|([0-9]+)\|([0-9]*)$ ]] || return 1
+    printf '%s|%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]:-${BASH_REMATCH[2]}}"
+}
+
+# choose_listen_layout [--no-engine]: work out LISTEN_LAYOUT and write it with the two limits it needs. With
+# --no-engine (no image or models yet) the engine is not asked; what an earlier run found then stays, unless this
+# one names a card.
+choose_listen_layout() {
+    local chosen engine listen sound engine_facts listen_facts memory="" layout
+    chosen="$(get_env_value LISTEN_LAYOUT)"
+    engine="$(engine_card)" listen="$(listen_card)"
+    if ! uses_gpu; then
+        [[ "$chosen" == off ]] || chosen=""
+        write_listen_layout "$chosen"
+        return 0
+    fi
+    [[ -n "$engine" && -n "$listen" ]] || return 0
+    if [[ "$chosen" == off ]]; then
+        write_listen_layout off
+        log_info "Audio questions (Voxtral) stay switched off. To have setup decide: LISTEN_LAYOUT=auto ./setup-openaudio.sh"
+        return 0
+    fi
+    # The separation engine's card, once an install has one.
+    sound="$(env_or_file ENGINE_SOUND_GPU_DEVICE_ID)"
+    engine_facts="$(card_facts "$engine")" || engine_facts=""
+    listen_facts="$(card_facts "$listen")" || listen_facts=""
+    # One card has a number and a UUID: only the UUIDs tell two cards apart.
+    if [[ -n "$engine_facts" && -n "$listen_facts" ]]; then
+        engine="${engine_facts%|*}" listen="${listen_facts%|*}"
+        [[ -z "$sound" ]] || sound="$(card_facts "$sound" | cut -d'|' -f1)"
+    elif [[ "$engine" != "$listen" ]]; then
+        log_warn "nvidia-smi does not list both cards, so they count as one."
+        listen="$engine"
+    fi
+    if [[ "$engine" == "$listen" ]]; then
+        if [[ "${1:-}" != --no-engine ]]; then
+            memory="$(engine_memory)" || memory=""
+        elif [[ "$chosen" == shared || "$chosen" == off_* ]] \
+            && [[ -z "${GPU_DEVICE_ID:-}${ENGINE_GPU_DEVICE_ID:-}${LISTEN_GPU_DEVICE_ID:-}" ]]; then
+            return 0
+        fi
+    fi
+    layout="$(listen_layout "$engine" "${memory%|*}" "${memory#*|}" "$listen" "${listen_facts#*|}" "$sound")"
+    write_listen_layout "$layout"
+    case "$layout" in
+        own) log_success "Audio questions (Voxtral) have a card of their own" ;;
+        shared)
+            log_success "Audio questions (Voxtral) share the engine's card: $LISTEN_RESERVE_GB GB of it are always kept for them"
+            ;;
+        off_no_room)
+            log_warn "Audio questions (Voxtral) are off: they need $LISTEN_RESERVE_GB GB of a card."
+            [[ -z "$memory" ]] || log_warn "The card has ${memory%|*} MiB, and the audio engine needs ${memory#*|} of them."
+            ;;
+        off_need_unknown)
+            log_warn "Audio questions (Voxtral) are off: the audio engine could not be asked how much of the card it needs."
+            log_warn "Run ./setup-openaudio.sh again, without --env-only, once its image and models are here."
+            ;;
+        off_sound_card)
+            log_warn "Audio questions (Voxtral) are off: their card is the one for separation. Name another in LISTEN_GPU_DEVICE_ID."
+            ;;
+    esac
+    [[ "$layout" != off_* ]] || log_info "Text questions work all the same, with a text model at TEXT_LLM_URL."
+}
+
+# write_listen_layout LAYOUT: the layout, and the worker's cap and the engine's reservation: both, or neither. A cap
+# that somebody set without a reservation is theirs, and stays.
+write_listen_layout() {
+    set_env_value LISTEN_LAYOUT "$1"
+    if [[ "$1" == shared ]]; then
+        [[ -n "$(get_env_value ENGINE_RESERVED_EXTERNAL_MB)" || -z "$(get_env_value GPU_MEMORY_LIMIT_GB)" ]] \
+            || log_warn "GPU_MEMORY_LIMIT_GB in .env is replaced: on a shared card it goes with the engine's reservation."
+        set_env_value GPU_MEMORY_LIMIT_GB "$LISTEN_RESERVE_GB"
+        set_env_value ENGINE_RESERVED_EXTERNAL_MB "$((LISTEN_RESERVE_GB * 1024))"
+    elif [[ -n "$(get_env_value ENGINE_RESERVED_EXTERNAL_MB)" ]]; then
+        set_env_value ENGINE_RESERVED_EXTERNAL_MB ""
+        set_env_value GPU_MEMORY_LIMIT_GB ""
+    fi
+}
+
+# require_listen_layout: before a start, what a hand in .env may have changed since setup.
+require_listen_layout() {
+    local layout engine listen facts again="run ./setup-openaudio.sh"
+    layout="$(env_or_file LISTEN_LAYOUT)"
+    case "$layout" in
+        shared)
+            [[ -n "$(env_or_file GPU_MEMORY_LIMIT_GB)" && -n "$(env_or_file ENGINE_RESERVED_EXTERNAL_MB)" ]] \
+                || die "LISTEN_LAYOUT=shared needs GPU_MEMORY_LIMIT_GB and ENGINE_RESERVED_EXTERNAL_MB: $again"
+            ;;
+        "" | auto | own)
+            engine="$(engine_card)" listen="$(listen_card)"
+            facts="$(card_facts "$engine")" || facts=""
+            [[ "$engine" == "$listen" ]] || { [[ -n "$facts" ]] && [[ "$facts" == "$(card_facts "$listen")" ]]; } || return 0
+            [[ "$layout" != own ]] \
+                || die "LISTEN_LAYOUT=own, but the engine and the GPU worker have the same card: $again"
+            log_warn "Nothing keeps audio questions (Voxtral) and the audio engine apart on their card: $again"
+            ;;
+        off | off_no_room | off_need_unknown | off_sound_card) ;;
+        *) die "LISTEN_LAYOUT has an unknown value: $again with LISTEN_LAYOUT=auto" ;;
+    esac
 }
