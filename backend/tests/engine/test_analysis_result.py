@@ -1,0 +1,197 @@
+"""The engine's answer as rows. The check on the fields walks the contract, so a field that is new there,
+or that a reader stops using, fails here."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from google.protobuf.descriptor import Descriptor
+from google.protobuf.message import Message
+
+from app.db.enums import Layer
+from app.engine._gen import engine_pb2 as pb
+from app.engine.analysis_request import TurnWindow
+from app.engine.analysis_result import NOT_KEPT, read_slot, slot_ends
+from tests.engine.analysis_samples import MODEL, event_table, report, scores
+
+WINDOWS = [TurnWindow("t0", 0.0, 6.0, 71), TurnWindow("t1", 6.0, 12.0, 72)]
+
+
+def full() -> pb.Analysis:
+    """An answer with something in every field the readers use, and in those nobody keeps."""
+    lost = pb.FailedWindow(id="t1", start_s=6, end_s=12, reason="internal")
+    how = {"windows": 9, "windows_failed": 1, "seconds": 2.5, "message": "text"}
+    slots = [
+        report(
+            slot,
+            "PARTIAL",
+            "internal",
+            **how,
+            failed_windows=[lost],
+            transfer=pb.Transfer(h2d_bytes=1),
+            model=pb.AnalysisModel(**MODEL),
+        )
+        for slot in ("events", "affect", "language", "noise")
+    ]
+    table = event_table()
+    table.label_index = b"\1\0"
+    sound = pb.SoundEvent(label="Dog", start_s=1.5, end_s=2.5, score=0.75, speaker="s")
+    turns = [
+        pb.TurnVoice(
+            id="t1",
+            start_s=6,
+            end_s=12,
+            speaker="speaker-2",
+            affect=scores(happy=0.7, sad=0.2, valence=0.9),
+            delivery=pb.Delivery(pause_s=1),
+            voice=pb.VoiceReport(jitter=0.1),
+            speech_over_noise_db=20,
+        ),
+        pb.TurnVoice(id="t0", end_s=6, affect_unscored=pb.AFFECT_UNSCORED_TOO_SHORT),
+    ]
+    return pb.Analysis(
+        slots=slots,
+        events=[sound],
+        turns=turns,
+        quality=[pb.QualityWindow(id="q")],
+        languages=[pb.LanguageWindow(id="t0", start_s=1, end_s=5.5, languages=scores(en=0.9))],
+        scores=[table],
+        embeddings=[pb.EmbeddingTable(slot="audio_embed")],
+        sound_spans=[sound],
+        noise=pb.NoiseReport(
+            background_db=-52,
+            speech_over_noise_db=21,
+            pauses_muted=True,
+            windows=[pb.NoiseWindow(start_s=1)],
+        ),
+        loud_sounds=[
+            pb.SoundEvent(
+                label="loud_sound", start_s=3.5, end_s=4.5, loudness_db=-12, over_background_db=40
+            )
+        ],
+    )
+
+
+def everything(analysis: pb.Analysis) -> list[Any]:
+    """All that is kept of an answer: the rows and params, the score table, and the model's row."""
+    out: list[Any] = []
+    for slot, end in slot_ends(analysis).items():
+        model = end.model
+        known = model and (model.id, model.revision, model.license, model.licence_use)
+        out.append((slot, end.state, end.reason, known))
+        if end.has_result:
+            found = read_slot(end, analysis, WINDOWS)
+            table = found.scores
+            kept = table and (
+                list(table.labels),
+                list(table.start_s),
+                table.window_s,
+                table.encoding,
+                table.values,
+            )
+            out.append((found.said, found.rows, found.params, kept))
+    return out
+
+
+# Messages of fields that are not kept, and the one that is only a number of the engine's work.
+LEFT = {"Transfer", "FailedWindow", "NoiseWindow", "Delivery", "VoiceReport"}
+LEFT |= {"QualityWindow", "EmbeddingTable", "AnalysisWindow"}
+
+
+def fields_of(message: Descriptor, seen: set[str]) -> Iterator[tuple[str, str]]:
+    if message.name in LEFT or message.name in seen:
+        return
+    seen.add(message.name)
+    for f in message.fields:
+        yield message.name, f.name
+        if f.message_type is not None:
+            yield from fields_of(f.message_type, seen)
+
+
+FIELDS = sorted(fields_of(pb.Analysis.DESCRIPTOR, set()))
+
+
+def messages(message: Message) -> Iterator[Message]:
+    yield message
+    for f, value in message.ListFields():
+        if f.message_type is not None:
+            for inner in value if f.is_repeated else [value]:
+                yield from messages(inner)
+
+
+@pytest.mark.parametrize(("message", "name"), FIELDS, ids=lambda v: str(v))
+def test_every_field_of_analysis_is_used_or_listed(message: str, name: str) -> None:
+    """Without a field that is kept, something of what we store is different; without one that is
+    listed in NOT_KEPT, nothing is."""
+    before, cut = everything(full()), full()
+    filled = [m for m in messages(cut) if m.DESCRIPTOR.name == message]
+    assert any(f.name == name for m in filled for f, _ in m.ListFields()), "the sample lacks it"
+    for m in filled:
+        m.ClearField(name)
+    try:
+        same = everything(cut) == before
+    except KeyError:  # a slot without its name or state cannot be read at all
+        same = False
+    assert same == (f"{message}.{name}" in NOT_KEPT)
+
+
+def test_the_list_names_only_fields_that_exist() -> None:
+    assert set(NOT_KEPT) <= {f"{m}.{f}" for m, f in FIELDS}
+    assert all(NOT_KEPT.values())
+
+
+def read(slot: str, analysis: pb.Analysis) -> Any:
+    analysis.slots.append(report(slot))
+    return read_slot(slot_ends(analysis)[slot], analysis, WINDOWS)
+
+
+def test_an_emotion_is_an_emotion_and_all_scores_are_kept() -> None:
+    """Valence is a scale: the highest number of the turn, and no mood."""
+    turn = pb.TurnVoice(id="t1", start_s=6, end_s=12, affect=scores(sad=0.6, happy=0.3, valence=9))
+    [row] = read("affect", pb.Analysis(turns=[turn])).rows
+    assert row["label"] == "sad" and row["confidence"] == 0.6 and row["layer"] == Layer.emotion
+    assert row["speaker_id"] == 72 and (row["start_s"], row["end_s"]) == (6.0, 12.0)
+    assert row["attrs"] == {"scores": {"sad": 0.6, "happy": 0.3, "valence": 9.0}}
+
+
+def test_a_turn_without_scores_gets_no_row_and_is_counted() -> None:
+    turn = pb.TurnVoice(id="t0", start_s=0, affect_unscored=pb.AFFECT_UNSCORED_NEVER_ALONE)
+    found = read("affect", pb.Analysis(turns=[turn]))
+    assert found.rows == [] and found.params["unscored"] == 1 and "1 had too little" in found.said
+
+
+def test_an_answer_for_other_turns_is_not_given_to_these_speakers() -> None:
+    """A joined job was asked with the turns of its first request."""
+    turn = pb.TurnVoice(id="t1", start_s=5, end_s=9, affect=scores(sad=0.6))
+    assert read("affect", pb.Analysis(turns=[turn])).rows == []
+
+
+def test_the_languages_of_the_windows_become_the_spans_that_route_transcription() -> None:
+    languages = [
+        pb.LanguageWindow(start_s=0, end_s=6, languages=scores(en=0.95, de=0.05)),
+        pb.LanguageWindow(start_s=6, end_s=12, languages=scores(de=0.97, en=0.03)),
+    ]
+    rows = read("language", pb.Analysis(languages=languages)).rows
+    assert [(r["label"], r["start_s"], r["end_s"]) for r in rows] == [
+        ("en", 0.0, 6.0),
+        ("de", 6.0, 12.0),
+    ]
+    assert rows[0]["attrs"]["scores"]["en"] == pytest.approx(0.95)
+
+
+def test_a_loud_sound_with_a_name_is_not_a_second_row() -> None:
+    loud = [
+        pb.SoundEvent(label=label, start_s=1, end_s=2, loudness_db=-9, over_background_db=30)
+        for label in ("Dog", "loud_sound")
+    ]
+    [row] = read("noise", pb.Analysis(loud_sounds=loud)).rows
+    assert row["label"] == "Loud sound" and row["confidence"] is None
+    assert row["attrs"] == {"loudness_db": -9.0, "over_background_db": 30.0}
+
+
+def test_a_level_that_was_not_measured_is_left_out() -> None:
+    assert read("noise", pb.Analysis(noise=pb.NoiseReport())).params["noise"] == {
+        "pauses_muted": False
+    }
