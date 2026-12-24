@@ -19,6 +19,7 @@ from app.db.enums import MatchKind, ModelTask
 from app.db.models import ModelVersion, Recording, RecordingMatch
 from app.db.session import session_scope
 from app.repositories import matches as matches_repo
+from app.storage.local import LocalStorage
 from app.workers.handlers import fingerprints as handler
 from tests.db import factories
 
@@ -96,6 +97,7 @@ def test_a_recording_deleted_after_the_query_does_not_fail_the_job(
         canonical_path=lambda: tmp_path / "a.flac",
         settings=SimpleNamespace(fingerprint_dir=tmp_path / "index"),
         scratch=tmp_path,
+        store=LocalStorage(tmp_path / "media"),
         session=session_scope,
         progress=lambda *_, **__: None,
     )

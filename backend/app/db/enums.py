@@ -46,6 +46,8 @@ class ModelTask(StrEnum):
     captioning = "captioning"
     fingerprint = "fingerprint"
     voice = "voice"
+    sound_spans = "sound_spans"
+    noise = "noise"
 
 
 class RunStatus(StrEnum):
@@ -64,6 +66,7 @@ class Layer(StrEnum):
     label = "label"
     language = "language"
     caption = "caption"
+    sound_span = "sound_span"
 
 
 class Source(StrEnum):

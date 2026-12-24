@@ -57,6 +57,12 @@ export const JOBS: Record<ModelInfo['task'], ModelJob> = {
     tint: 'bg-speaker-8/15 text-speaker-8',
   },
   voice: { name: 'Voice measurements', icon: 'activity', tint: 'bg-speaker-4/15 text-speaker-4' },
+  sound_spans: {
+    name: 'Finding a sound you name',
+    icon: 'crosshair',
+    tint: 'bg-speaker-5/15 text-speaker-5',
+  },
+  noise: { name: 'Background noise', icon: 'volume-x', tint: 'bg-speaker-6/15 text-speaker-6' },
 };
 
 const BY_TASK: Partial<Record<ModelInfo['task'], ModelJob>> = JOBS;

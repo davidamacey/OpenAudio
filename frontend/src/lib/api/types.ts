@@ -467,7 +467,8 @@ export type Layer =
   | 'transcript'
   | 'label'
   | 'language'
-  | 'caption';
+  | 'caption'
+  | 'sound_span';
 
 export type Limits = {
   max_bulk_delete: number;
@@ -522,7 +523,9 @@ export type ModelTask =
   | 'audio_embedding'
   | 'captioning'
   | 'fingerprint'
-  | 'voice';
+  | 'voice'
+  | 'sound_spans'
+  | 'noise';
 
 export type Operation = {
   id:

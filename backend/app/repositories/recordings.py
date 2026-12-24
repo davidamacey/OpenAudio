@@ -123,7 +123,7 @@ def current_analyses(db: Session, recording_ids: Sequence[int]) -> dict[int, lis
         select(AnalysisRun.recording_id, AnalysisRun.kind)
         .where(
             AnalysisRun.recording_id.in_(recording_ids),
-            AnalysisRun.is_current.is_(True),
+            AnalysisRun.is_current,
             AnalysisRun.status == RunStatus.succeeded,
         )
         .order_by(AnalysisRun.kind)

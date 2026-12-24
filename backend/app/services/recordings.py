@@ -30,7 +30,7 @@ from app.schemas.recordings import BulkDelete, IntegrityCheck, IntegrityReport, 
 from app.schemas.recordings import Recording as RecordingOut
 from app.services import views
 from app.services.served import ServedFile
-from app.storage.base import Storage, recording_prefix
+from app.storage.base import Storage, recording_prefix, remove_files
 
 ORIGINAL_MEDIA_TYPE = "application/octet-stream"
 # A check no worker has picked up after this long is dropped, and then reads as failed. A bulk
@@ -202,7 +202,7 @@ def _delete_families(
     commit leaves every file). Jobs are locked before recordings, the order a worker takes them in
     (a job, then its recording). A job created for one of them meanwhile is seen once the
     recordings are locked, and the attempt starts again. Answers the family and the storage keys
-    whose files could not be removed (`_remove_files`)."""
+    whose files could not be removed (`remove_files`)."""
     for _attempt in range(DELETE_ATTEMPTS):
         loose = repo.families(db, public_ids, for_update=False)
         flow.end_before_delete(db, jobs_repo.open_ids_for_recordings(db, [r.id for r in loose]))
@@ -222,23 +222,7 @@ def _delete_families(
     ]
     repo.delete_by_ids(db, ids)
     db.commit()
-    return family, _remove_files(store, [*prefixes, *outputs])
-
-
-def _remove_files(store: Storage, keys: Sequence[str]) -> list[str]:
-    """Remove the files of rows already deleted; answers the keys left. A failure is logged with
-    the keys to remove by hand and never raised: the rows are gone, and nothing sweeps orphaned
-    files, so the log is the record of them."""
-    left: list[str] = []
-    for key in keys:
-        try:
-            store.delete_prefix(key)
-        except OSError as exc:
-            log.warning("could not remove %s of a deleted recording: %s", key, exc.strerror or exc)
-            left.append(key)
-    if left:
-        log.warning("files of deleted recordings left in the media store: %s", ", ".join(left))
-    return left
+    return family, remove_files(store, [*prefixes, *outputs])
 
 
 def audio_file(
