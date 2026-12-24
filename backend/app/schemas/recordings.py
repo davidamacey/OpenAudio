@@ -28,7 +28,9 @@ AnalysisStep = Literal[
     "noise",
 ]
 # Those the audio engine can do (`jobs.params.ENGINE_STEPS`).
-EngineStep = Literal["diarization", "transcription", "events", "emotion", "language", "noise"]
+EngineStep = Literal[
+    "diarization", "transcription", "events", "emotion", "language", "voice", "noise"
+]
 ANALYSIS_STEPS: tuple[AnalysisStep, ...] = (
     "vad",
     "diarization",

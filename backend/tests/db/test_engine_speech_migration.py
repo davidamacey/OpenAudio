@@ -164,9 +164,26 @@ def test_down_leaves_what_an_older_application_can_read(old: Old, database_url: 
     )
     old.one(
         "INSERT INTO settings (key, value) VALUES ('analysis', CAST(:value AS jsonb)) RETURNING key",
-        value=json.dumps({"auto_analyze": True, "engine_steps_off": ["noise", "transcription"]}),
+        value=json.dumps(
+            {"auto_analyze": True, "engine_steps_off": ["noise", "voice", "transcription"]}
+        ),
     )
+    figures = {"f0_median_hz": 110.5, "jitter_pct": None}
+    for label, stats in (
+        ("engine", {**figures, "source": "engine", "rules_version": "delivery-1"}),
+        ("praat", figures),
+        ("nobody", None),
+    ):
+        old.one(
+            "INSERT INTO speakers (recording_id, run_id, local_label, voice_stats) "
+            "VALUES (:rec, :run, :label, CAST(:stats AS jsonb)) RETURNING id",
+            rec=rec,
+            run=done,
+            label=label,
+            stats=None if stats is None else json.dumps(stats),
+        )
     command.downgrade(alembic_config(database_url), BEFORE)
+    assert old.all("SELECT voice_stats FROM speakers ORDER BY id") == [figures, figures, None]
     assert old.all("SELECT id FROM analysis_runs") == [done]
     assert old.all("SELECT slot IS NULL AND is_current FROM analysis_runs") == [True]
     assert old.all("SELECT value FROM settings") == [

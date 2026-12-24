@@ -19,7 +19,7 @@ an entry in the vector index. The time grows with the number of rows. Measured w
 voiceprints and 10,000 people on a server with a fast disk: 4 seconds, and the same for the downgrade.
 
 Downgrade: a finished speech run stays as a run without a slot, one that did not run goes, and the older
-application's settings lose the two names it does not know. The older application compares every voiceprint
+application's settings lose the names it does not know, and the voice measures lose who made them. The older application compares every voiceprint
 with every other, so those the engine made are removed, and a centroid of such a space is made again from
 the person's voiceprints that are left, or goes. What does not come back, also after another upgrade: the
 engine's voiceprints (analyse those recordings again), and the centroids of before this revision, of which
@@ -90,8 +90,13 @@ DOWN_ROWS = (
     """,
     """
     UPDATE settings SET value = jsonb_set(value, '{engine_steps_off}',
-           (value -> 'engine_steps_off') - 'diarization' - 'transcription')
+           (value -> 'engine_steps_off') - 'diarization' - 'transcription' - 'voice')
      WHERE key = 'analysis' AND jsonb_typeof(value -> 'engine_steps_off') = 'array'
+    """,
+    # It takes numbers alone for the measures of a voice.
+    """
+    UPDATE speakers SET voice_stats = voice_stats - 'source' - 'rules_version'
+     WHERE voice_stats ?| ARRAY['source', 'rules_version']
     """,
 )
 

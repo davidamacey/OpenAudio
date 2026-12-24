@@ -3,11 +3,26 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from app.schemas.common import Ref, Wire
+from app.schemas.understanding import VoiceSummary
+
+
+class VoiceStats(VoiceSummary):
+    """A speaker's voice over `measured_s` of speech. `source`: who measured it, the audio engine or, before
+    it did, Praat; their figures are close and not equal. `rules_version`: figures of the engine compare only
+    within one."""
+
+    measured_s: float | None = None
+    pitch_spread_st: float | None = None
+    loudness_db: float | None = None
+    # Praat's were stored without it.
+    source: Literal["engine", "praat"] = "praat"
+    rules_version: str | None = None
 
 
 class Speaker(BaseModel):
@@ -19,7 +34,7 @@ class Speaker(BaseModel):
     speech_s: float
     segment_count: int
     has_embedding: bool
-    voice_stats: dict[str, float | None] | None = None
+    voice_stats: VoiceStats | None = None
 
 
 class SpeakerUpdate(Wire):

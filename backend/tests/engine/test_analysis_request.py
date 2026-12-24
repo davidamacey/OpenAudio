@@ -51,7 +51,7 @@ def test_one_request_asks_for_every_slot() -> None:
 @pytest.mark.parametrize(
     ("slots", "named"),
     [
-        (["events", "affect", "language", "noise"], ["affect", "language"]),
+        (["events", "affect", "language", "noise", "delivery"], ["affect", "language"]),
         (["language", "events"], ["language"]),
         # The noise report takes the windows of `affect` as the speech.
         (["noise"], ["affect"]),
@@ -62,6 +62,16 @@ def test_embeddings_are_not_per_turn(slots: list[str], named: list[str]) -> None
     windows = ask(slots).analysis.windows
     assert len(windows) == 3
     assert [list(w.slots) for w in windows] == [named] * 3
+
+
+def test_the_voice_is_measured_on_the_turns() -> None:
+    """The contract refuses a report without the delivery, and measures on the windows of `affect`."""
+    request = ask(["delivery"])
+    assert request.analysis.delivery and request.analysis.voice_report
+    assert [list(w.slots) for w in request.analysis.windows] == [["affect"]] * 3
+    assert needed_features(request) == {"jobs.analysis.delivery"}
+    others = ask(["events", "affect", "noise"]).analysis
+    assert not others.delivery and not others.voice_report
 
 
 def test_events_alone_send_no_turns() -> None:

@@ -310,7 +310,8 @@ SPECS: tuple[ModelSpec, ...] = (
         "tools:PraatVoice",
         "cpu",
         ("pitch", "formants", "voice-quality"),
-        "Pitch, formants, HNR, jitter and shimmer per speaker and per selection (Praat).",
+        "Pitch, formants, HNR, jitter and shimmer of a selection (Praat). Those of each speaker come from "
+        "the audio engine.",
         0.0,
     ),
 )

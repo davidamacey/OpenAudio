@@ -33,7 +33,7 @@ def full() -> pb.Analysis:
             transfer=pb.Transfer(h2d_bytes=1),
             model=pb.AnalysisModel(**MODEL),
         )
-        for slot in ("events", "affect", "language", "noise")
+        for slot in ("events", "affect", "language", "noise", "delivery")
     ]
     table = event_table(events="WINDOW_RULE")
     table.window_rule.gap_steps, table.window_rule.offset_ms = 2, 40
@@ -46,8 +46,25 @@ def full() -> pb.Analysis:
             end_s=12,
             speaker="speaker-2",
             affect=scores(happy=0.7, sad=0.2, valence=0.9),
-            delivery=pb.Delivery(pause_s=1),
-            voice=pb.VoiceReport(jitter=0.1),
+            delivery=pb.Delivery(
+                words_per_minute=150,
+                pause_s=1,
+                pitch_hz=200,
+                pitch_spread_st=4,
+                loudness_db=-20,
+                loudness_delta_db=1,
+            ),
+            voice=pb.VoiceReport(
+                pitch_min_hz=150,
+                pitch_max_hz=300,
+                voiced_share=0.5,
+                jitter=0.01,
+                shimmer=0.05,
+                hnr_db=12,
+                f1_hz=500,
+                f2_hz=1500,
+                f3_hz=2500,
+            ),
             speech_over_noise_db=20,
         ),
         pb.TurnVoice(id="t0", end_s=6, affect_unscored=pb.AFFECT_UNSCORED_TOO_SHORT),
@@ -94,12 +111,12 @@ def everything(analysis: pb.Analysis) -> list[Any]:
                 table.label_index,
                 score_declaration(table),
             )
-            out.append((found.said, found.rows, found.params, kept))
+            out.append((found.said, found.rows, found.params, kept, found.voices))
     return out
 
 
 # Messages of fields that are not kept, and the one that is only a number of the engine's work.
-LEFT = {"Transfer", "FailedWindow", "NoiseWindow", "Delivery", "VoiceReport"}
+LEFT = {"Transfer", "FailedWindow", "NoiseWindow"}
 LEFT |= {"QualityWindow", "EmbeddingTable", "AnalysisWindow"}
 
 

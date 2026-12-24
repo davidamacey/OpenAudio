@@ -109,7 +109,7 @@ def render_models(models: list[Model]) -> str:
         "| --- | --- | --- | --- |",
         "| Distill-MOS | Speech quality score | MIT | CPU, inside the GPU worker |",
         "| Olaf | Clip finding and duplicates (audio fingerprints) | AGPL-3.0 | CPU |",
-        "| Praat (Parselmouth) | Voice measurements | GPL-3.0 | CPU |",
+        "| Praat (Parselmouth) | Voice measurements of a selection | GPL-3.0 | CPU |",
         '| Your language model (`TEXT_LLM_URL`) | "Read" questions | yours | your server |',
     ]
     return _page(1, "Models", "models/manifest.yaml", body)

@@ -14,7 +14,14 @@ from app.repositories import analysis as analysis_repo
 from app.repositories import speakers as repo
 from app.repositories import voiceprints as voiceprints_repo
 from app.schemas.common import Ref
-from app.schemas.speakers import IdentityMatch, Matches, SpeakerMatch, SpeakerMerge, SpeakerUpdate
+from app.schemas.speakers import (
+    IdentityMatch,
+    Matches,
+    SpeakerMatch,
+    SpeakerMerge,
+    SpeakerUpdate,
+    VoiceStats,
+)
 from app.schemas.speakers import Speaker as SpeakerOut
 from app.services.recordings import get_row as get_recording_row
 
@@ -36,7 +43,7 @@ def to_wire(db: Session, rows: Sequence[Speaker]) -> list[SpeakerOut]:
             speech_s=s.speech_s,
             segment_count=s.segment_count,
             has_embedding=s.embedding is not None,
-            voice_stats=s.voice_stats,
+            voice_stats=VoiceStats.model_validate(s.voice_stats) if s.voice_stats else None,
         )
         for s in rows
     ]

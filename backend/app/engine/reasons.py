@@ -45,6 +45,8 @@ WHY: Final[dict[str, str]] = {
 # This app's notices beside the engine's.
 SPEAKER_COUNT: Final = "speaker_count_not_used"
 ONE_LANGUAGE: Final = "one_language_per_file"
+# The voice measures are a speaker's, and nobody looked for speakers.
+NO_SPEAKERS: Final = "voices_without_speakers"
 # About a speaker with a name or a link, who is the notice's detail.
 SPEAKER_NOT_HEARD: Final = "speaker_not_heard"
 SPEAKER_SPLIT: Final = "speaker_split"
@@ -63,6 +65,7 @@ NOTICES: Final[dict[str, str]] = {
     "language_forced": "this model knows English only, so the language asked for was not used",
     SPEAKER_COUNT: "the number of speakers given was not used, the engine finds it itself",
     ONE_LANGUAGE: "one transcript has one language, so parts in another may be wrong",
+    NO_SPEAKERS: "voice measures belong to a speaker, so run speaker detection to keep them",
     SPEAKER_NOT_HEARD: "a speaker with a name or a link was not found again and stays in the list",
     SPEAKER_SPLIT: "a speaker is now more than one, and the name and the link are with the one who shares "
     "most of the turns",

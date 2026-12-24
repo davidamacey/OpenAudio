@@ -21,9 +21,9 @@ from app.core.errors import Conflict, Invalid, NotFound
 from app.db.enums import AskEngine, JobKind, JobStatus, RecordingStatus, RequestedVia
 from app.db.models import Job
 from app.engine.capability import SlotOff
-from app.engine.reasons import SWITCHED_OFF, in_words
+from app.engine.reasons import NOT_DEPLOYED, SWITCHED_OFF, in_words
 from app.jobs import flow
-from app.jobs.params import PipelineParams, UrlImportParams
+from app.jobs.params import ENGINE_ONLY, PipelineParams, UrlImportParams
 from app.ml import catalog
 from app.repositories import jobs as jobs_repo
 from app.repositories import recordings as rec_repo
@@ -353,7 +353,9 @@ def _engine_tasks(db: Session, off: EngineOff) -> dict[EngineStep, str | None]:
     """The tasks that are the engine's, each with the code of why it would be skipped now."""
     reasons = {step: found.reason for step, found in off.items()}
     reasons |= dict.fromkeys(analysis_defaults.switched_off(db), SWITCHED_OFF)
-    return {step: reasons.get(step) for step in engine_steps.on_engine()}
+    on_engine = engine_steps.on_engine()
+    alone = dict.fromkeys(ENGINE_ONLY - on_engine, NOT_DEPLOYED)
+    return {step: reasons.get(step) for step in on_engine} | alone
 
 
 def operations(db: Session, settings: Settings) -> Operations:

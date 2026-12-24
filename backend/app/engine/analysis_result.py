@@ -10,18 +10,19 @@ import json
 import math
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final
 
 import numpy as np
 
 from app.analysis import logic
 from app.analysis.language_routing import smooth, vote
+from app.analysis.voice import Measurement, VoiceTrack, summarize
 from app.db.enums import Layer
 from app.engine._gen import engine_pb2 as pb
 from app.engine.analysis_request import TurnWindow
 from app.engine.capability import CODE
-from app.ml.runtime import Diarization, Transcript
+from app.ml.runtime import Diarization, Span, Transcript
 
 _NO_STEP: Final = "no step asks for it yet"
 _OF_THE_ENGINE: Final = "a measurement of the engine's own work"
@@ -31,8 +32,9 @@ NOT_KEPT: Final[dict[str, str]] = {
     "Analysis.sound_spans": _NO_STEP,
     "TurnVoice.id": "a joined job answers for the turns of its first request; the time finds the speaker",
     "TurnVoice.speaker": "the name we sent; the time finds the speaker",
-    "TurnVoice.delivery": _NO_STEP,
-    "TurnVoice.voice": _NO_STEP,
+    "Delivery.words_per_minute": "only of a job with the transcript, so measuring again would lose it",
+    "Delivery.pause_s": "no figure of a speaker: it depends on how the speech is cut into turns",
+    "Delivery.loudness_delta_db": "a turn against its own speaker, so a speaker has none",
     "TurnVoice.speech_over_noise_db": "the report has the median; no layer shows one per turn",
     "SoundEvent.speaker": "only a job that finds the speakers itself names them",
     "LanguageWindow.id": "a language belongs to a time, not to a speaker",
@@ -49,6 +51,8 @@ NOT_KEPT: Final[dict[str, str]] = {
 _DIMENSIONS: Final = frozenset({"arousal", "valence", "dominance"})
 # The label of a loud sound that is none of the named events.
 _LOUD: Final = "loud_sound"
+# How much of a turn the engine's voice report covers at most (`VoiceReport` in the contract).
+REPORT_MAX_S: Final = 60.0
 
 # Reasons of this app beside the contract's own: the slot's answer breaks the contract, or its report
 # is not there at all.
@@ -81,8 +85,8 @@ class SlotEnd:
 @dataclass(frozen=True)
 class Found:
     """The results of one part of a job: annotation rows without their recording, run and speaker, what
-    else the run keeps, the scores of every window, and a sentence for the job. Of the speech parts,
-    who spoke or what was said, whose rows depend on what is stored."""
+    else the run keeps, the scores of every window, and a sentence for the job. Of the speech parts and
+    the voice measures, what was found, whose rows depend on what is stored."""
 
     said: str
     rows: list[dict[str, Any]] = field(default_factory=list)
@@ -90,9 +94,13 @@ class Found:
     scores: pb.ScoreTable | None = None
     speakers: Diarization | None = None
     transcript: Transcript | None = None
+    # Measured turns, which become a summary of each speaker once it is known whose they are.
+    voices: Sequence[tuple[Span, Measurement]] | None = None
 
     @property
     def count(self) -> int:
+        if self.voices is not None:
+            return len(self.voices)
         if self.speakers is not None:
             return len(self.speakers.turns)
         return len(self.rows if self.transcript is None else self.transcript.segments)
@@ -278,11 +286,69 @@ def _noise(analysis: pb.Analysis, _windows: Sequence[TurnWindow]) -> Found:
     return Found(said=said + loud, rows=rows, params={"noise": report})
 
 
+def _voice(analysis: pb.Analysis, _windows: Sequence[TurnWindow]) -> Found:
+    voices = []
+    for turn in analysis.turns:
+        measured = _measurement(turn)
+        if measured is not None:
+            voices.append((Span(turn.start_s, turn.end_s), measured))
+    if not voices:
+        return Found("No voice could be measured.", voices=[])
+    pitch = summarize([m for _, m in voices]).f0_median_hz
+    heard = f"median pitch {pitch:.0f} Hz" if pitch is not None else "no clear pitch"
+    return Found(
+        f"Measured the voice in {len(voices)} turns ({heard} over all speech).", voices=voices
+    )
+
+
+def _measurement(turn: pb.TurnVoice) -> Measurement | None:
+    """A turn's measures as `voice.summarize` takes them. A field that is not set is unknown. None when
+    even the voiced share is: the turn was too short or silent, or its time was up."""
+    report, delivery = turn.voice, turn.delivery
+
+    def known(of: pb.VoiceReport | pb.Delivery, name: str) -> float | None:
+        if not of.HasField(name):
+            return None
+        value = float(getattr(of, name))
+        if not math.isfinite(value):
+            raise ValueError(f"a voice measure that is no number: {name}")
+        return value
+
+    share = known(report, "voiced_share")
+    if share is None:
+        return None
+    if not (0 <= turn.start_s < turn.end_s and math.isfinite(turn.end_s) and 0 <= share <= 1):
+        raise ValueError(f"a voice from {turn.start_s} to {turn.end_s}, voiced for {share} of it")
+    length_s = turn.end_s - turn.start_s
+    measured_s = min(length_s, REPORT_MAX_S)
+    voiced_s = share * measured_s
+    return Measurement(
+        VoiceTrack(
+            pitch_hz=[known(delivery, "pitch_hz")],
+            f1_hz=[known(report, "f1_hz")],
+            f2_hz=[known(report, "f2_hz")],
+            f3_hz=[known(report, "f3_hz")],
+        ),
+        value_s=voiced_s,
+        voiced_s=voiced_s,
+        measured_s=measured_s,
+        pitch_min_hz=known(report, "pitch_min_hz"),
+        pitch_max_hz=known(report, "pitch_max_hz"),
+        hnr_db=known(report, "hnr_db"),
+        jitter=known(report, "jitter"),
+        shimmer=known(report, "shimmer"),
+        pitch_spread_st=known(delivery, "pitch_spread_st"),
+        length_s=length_s,
+        loudness_db=known(delivery, "loudness_db"),
+    )
+
+
 _READERS: Final[Mapping[str, Callable[[pb.Analysis, Sequence[TurnWindow]], Found]]] = {
     "events": _events,
     "affect": _emotion,
     "language": _language,
     "noise": _noise,
+    "delivery": _voice,
 }
 
 
@@ -301,7 +367,7 @@ def read_slot(end: SlotEnd, analysis: pb.Analysis, windows: Sequence[TurnWindow]
     for row in found.rows:
         _check(row)
     _check_json(found.params)
-    return Found(found.said, found.rows, {**counts, **how, **found.params}, found.scores)
+    return replace(found, params={**counts, **how, **found.params})
 
 
 def _check(row: Mapping[str, Any]) -> None:

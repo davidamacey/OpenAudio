@@ -3,21 +3,23 @@ job's words for them."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Final
 
 from sqlalchemy.orm import Session
 
-from app.analysis import logic
+from app.analysis import logic, voice
 from app.db.enums import Layer, ModelTask, Source
 from app.engine.analysis_result import Found, SlotEnd
-from app.engine.reasons import ONE_LANGUAGE, in_words, notice_in_words
+from app.engine.reasons import NO_SPEAKERS, ONE_LANGUAGE, in_words, notice_in_words
 from app.engine.speech_result import Notice
 from app.jobs.params import UnderstandParams
 from app.ml.runtime import Span
 from app.repositories import analysis as repo
 from app.repositories import run_scores
+from app.repositories import speakers as speakers_repo
 from app.schemas.recordings import EngineStep
 from app.storage.scores import StoredScores
 from app.workers.context import JobContext
@@ -34,6 +36,7 @@ _TASKS: Final[dict[EngineStep, ModelTask]] = {
     "events": ModelTask.events,
     "emotion": ModelTask.emotion,
     "language": ModelTask.language,
+    "voice": ModelTask.voice,
     "noise": ModelTask.noise,
 }
 
@@ -78,8 +81,7 @@ def write(
     for outcome in outcomes:
         # Before its own run is there. Only a whole result may replace a whole one.
         keep = outcome.found is not None and (
-            outcome.end.state == "done"
-            or not repo.has_complete_run(db, recording_id, _TASKS[outcome.step])
+            outcome.end.state == "done" or not _has_whole_result(db, recording_id, outcome.step)
         )
         run_id = _start_run(db, ctx, outcome, engine_version, params, by_word=speakers is not None)
         if keep:
@@ -101,6 +103,15 @@ def write(
                 written.unused.append(outcome.table.storage_key)
         stored.append(replace(outcome, kept=keep))
     return stored
+
+
+def _has_whole_result(db: Session, recording_id: int, step: EngineStep) -> bool:
+    if not repo.has_complete_run(db, recording_id, _TASKS[step]):
+        return False
+    # New speakers start without the measures of the ones before, whose run is still the current one.
+    return step != "voice" or any(
+        s.voice_stats for s in speakers_repo.of_recording(db, recording_id)
+    )
 
 
 def _start_run(
@@ -162,17 +173,46 @@ def _write_slot(
     }
     rows: list[dict[str, Any]] = [{**row, **owner} for row in outcome.found.rows]
     if outcome.step == "emotion":
-        turns = repo.turns_of_current(db, recording_id, Layer.speaker)
-        spans = [(Span(row["start_s"], row["end_s"]), ()) for row in rows]
-        who = logic.by_hand_first(
-            spans, logic.by_turns(spans, turns), repo.turns_by_hand(db, recording_id)
-        )
-        for row, (speaker_id, _) in zip(rows, who, strict=True):
+        who = _whose(db, recording_id, [Span(row["start_s"], row["end_s"]) for row in rows])
+        for row, speaker_id in zip(rows, who, strict=True):
             row["speaker_id"] = speaker_id
     repo.add_annotations(db, rows)
+    if outcome.found.voices is not None and not _write_voices(
+        db, recording_id, outcome.found.voices, outcome.found.params["rules_version"]
+    ):
+        written.notices.append(Notice(NO_SPEAKERS))
     if outcome.table is not None:
         run_scores.add(db, run_id, outcome.table)
     written.unused += repo.make_current(db, run_id)
+
+
+def _whose(db: Session, recording_id: int, spans: Sequence[Span]) -> list[int | None]:
+    """The speaker of each span, by the turns of now; a turn a person made or edited decides."""
+    alone = [(span, ()) for span in spans]
+    who = logic.by_turns(alone, repo.turns_of_current(db, recording_id, Layer.speaker))
+    who = logic.by_hand_first(alone, who, repo.turns_by_hand(db, recording_id))
+    return [speaker_id for speaker_id, _ in who]
+
+
+def _write_voices(
+    db: Session,
+    recording_id: int,
+    voices: Sequence[tuple[Span, voice.Measurement]],
+    rules_version: str,
+) -> bool:
+    """The summary of every speaker, and none for one without a measured turn: what an earlier run said of
+    him is not this run's. False when turns were measured and none is a speaker's."""
+    parts: dict[int, list[voice.Measurement]] = defaultdict(list)
+    whose = _whose(db, recording_id, [span for span, _ in voices])
+    for speaker_id, (_, measured) in zip(whose, voices, strict=True):
+        if speaker_id is not None:
+            parts[speaker_id].append(measured)
+    made_by = {"source": "engine", "rules_version": rules_version or None}
+    for speaker in speakers_repo.of_recording(db, recording_id):
+        mine = parts.get(speaker.id)
+        speaker.voice_stats = {**voice.summarize(mine).as_dict(), **made_by} if mine else None
+    db.flush()
+    return bool(parts) or not voices
 
 
 def languages_heard(outcomes: Sequence[Outcome]) -> list[Notice]:

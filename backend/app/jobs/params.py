@@ -137,8 +137,11 @@ ENGINE_STEPS: dict[EngineStep, str] = {
     "events": "events",
     "emotion": "affect",
     "language": "language",
+    "voice": "delivery",
     "noise": "noise",
 }
+# Those no model or tool of this app can do instead.
+ENGINE_ONLY: frozenset[EngineStep] = frozenset({"voice", "noise"})
 STEP_KINDS: dict[str, JobKind] = {
     "vad": JobKind.vad,
     "diarization": JobKind.diarization,
@@ -152,7 +155,7 @@ STEP_KINDS: dict[str, JobKind] = {
     "voice": JobKind.voice,
     "caption": JobKind.caption,
     "fingerprint": JobKind.fingerprint,
-    "noise": JobKind.understand,  # only the engine measures it
+    "noise": JobKind.understand,
 }
 # Steps run in this order whatever order the request lists them in: emotion, voice and
 # transcription read diarization's speaker turns (BE M3); transcription reads the languages; the
@@ -200,7 +203,7 @@ def ordered_steps(
 
 
 def engine_only(step: AnalysisStep) -> bool:
-    return STEP_KINDS[step] == JobKind.understand
+    return step in ENGINE_ONLY
 
 
 def validate(kind: JobKind, params: BaseModel | dict[str, Any]) -> dict[str, Any]:
