@@ -63,8 +63,7 @@ marks.
 
 When the audio engine did the analysis, the timeline has a **Sound event sensitivity** slider. Moving it shows the
 events of another threshold in a preview lane at once, from the scores the analysis stored; nothing is analysed
-again. The preview is approximate: it knows one score for each window of the recording, so a new analysis can find
-other start and end times.
+again. The preview follows the rule the engine states for its model.
 
 **Keep this** makes the previewed events the recording's events:
 
@@ -75,8 +74,10 @@ other start and end times.
 For recordings of more than about 2 hours only the 20 highest scores of each window are stored, and the slider ends
 at the threshold below which they are not enough.
 
-The slider needs an audio engine that says how its stored scores may be used. With an engine that does not say it,
-the slider is off, and so it is when there are no stored scores. The text beside it gives the reason.
+The slider needs a model whose events can be recomputed from its stored scores, and the audio engine says for each
+analysis whether they can. Models that hear in steps finer than a window, or whose windows overlap, do not allow
+it: for another threshold, change the one on the Settings page and analyse the recording again. The slider is also
+off when an older engine says nothing, and when there are no stored scores. The text beside it gives the reason.
 
 ## Emotion
 
