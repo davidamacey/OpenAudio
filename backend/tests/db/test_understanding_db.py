@@ -5,6 +5,7 @@ questions and their paging, the clean follow-up and the backfill."""
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -237,7 +238,10 @@ def test_backfill_queues_one_batch_with_a_chain_per_recording(db: Session, sent:
 
 @pytest.fixture
 def indexed(db: Session) -> dict[str, int]:
-    recs = [factories.recording(db) for _ in range(20)]
+    # Each its own time, as real ones have: with one time for all (this transaction's), PostgreSQL 18
+    # reads an id as cheaply by skip scan of ix_recordings_created_at_id as by the primary key.
+    first = datetime(2026, 1, 1, tzinfo=UTC)
+    recs = [factories.recording(db, created_at=first + timedelta(days=n)) for n in range(20)]
     for i, rec in enumerate(recs):
         run = factories.run(db, rec, ModelTask.audio_embedding)
         windows(db, rec.id, run.id, [(t * 5.0, i % 50) for t in range(20)])

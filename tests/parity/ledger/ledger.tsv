@@ -13,3 +13,4 @@ backend/tests/test_scoring.py::test_the_hint_sentence	fake-voice detection remov
 backend/tests/gpu/test_understanding_gpu.py::test_spoof_scores_rank_the_synthetic_clip_above_real_speech	fake-voice detection removed (owner decision)
 backend/tests/e2e/test_understanding_e2e.py::test_the_synthetic_clip_scores_above_real_speech	fake-voice detection removed (owner decision)
 tests/scripts/test_download_samples.py::test_the_understanding_checks_have_a_synthetic_and_a_thai_sample	tests/scripts/test_download_samples.py::test_the_language_checks_have_a_thai_sample (fake-voice detection removed, and its sample with it)
+backend/tests/db/test_remove_synthetic.py::test_work_open_at_the_upgrade_still_ends	split by whether the step was sent: backend/tests/db/test_remove_synthetic.py::test_a_step_not_sent_yet_runs_as_a_measurement, ::test_a_step_already_sent_is_failed_by_the_reaper and ::test_a_recording_still_arriving_for_a_deleted_request_can_be_uploaded_again
