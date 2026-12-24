@@ -1237,6 +1237,114 @@
         "title": "Disk",
         "type": "object"
       },
+      "EngineInfo": {
+        "description": "One audio engine of this install, as it describes itself.",
+        "properties": {
+          "answers": {
+            "title": "Answers",
+            "type": "boolean"
+          },
+          "card": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card"
+          },
+          "loaded_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Loaded Models",
+            "type": "array"
+          },
+          "memory_total_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Total Mb"
+          },
+          "name": {
+            "enum": [
+              "main",
+              "sound"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "integer"
+          },
+          "serves": {
+            "items": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "diarization",
+                    "transcription",
+                    "events",
+                    "emotion",
+                    "language",
+                    "voice",
+                    "noise"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "enum": [
+                    "enhance",
+                    "separation"
+                  ],
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Serves",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "name",
+          "answers",
+          "serves",
+          "loaded_models",
+          "queued"
+        ],
+        "title": "EngineInfo",
+        "type": "object"
+      },
       "ErrorBody": {
         "properties": {
           "code": {
@@ -4316,6 +4424,13 @@
             "title": "Disks",
             "type": "array"
           },
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/EngineInfo"
+            },
+            "title": "Engines",
+            "type": "array"
+          },
           "gpus": {
             "items": {
               "$ref": "#/components/schemas/Gpu"
@@ -4338,6 +4453,7 @@
         "required": [
           "version",
           "gpus",
+          "engines",
           "workers",
           "disks"
         ],

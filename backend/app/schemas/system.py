@@ -57,9 +57,24 @@ class Disk(BaseModel):
     total_bytes: int
 
 
+class EngineInfo(BaseModel):
+    """One audio engine of this install, as it describes itself."""
+
+    name: Literal["main", "sound"]  # `sound`: the second one, which only makes files
+    answers: bool
+    problem: str | None = None  # why it does not answer; the rest is then not known
+    version: str | None = None
+    card: str | None = None  # null without one
+    memory_total_mb: int | None = None
+    serves: list[EngineStep | Literal["enhance", "separation"]]
+    loaded_models: list[str]
+    queued: int  # requests that wait for their turn in it
+
+
 class SystemInfo(BaseModel):
     version: str
     gpus: list[Gpu]
+    engines: list[EngineInfo]
     workers: list[Worker]
     disks: list[Disk]
 

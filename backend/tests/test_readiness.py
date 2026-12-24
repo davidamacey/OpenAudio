@@ -19,7 +19,7 @@ def _readiness(
         monkeypatch.setattr(system, name, lambda *_: ok)
     found = [Worker(name=f"{q}@a", queues=[q], active=0) for q in queues]
     monkeypatch.setattr(system, "workers", lambda: found)
-    settings = SimpleNamespace(engine_url=engine_url, has_engine=has_engine)
+    settings = SimpleNamespace(engine_url=engine_url, engine_sound_url="", has_engine=has_engine)
     monkeypatch.setattr(system, "_steps_in_use", frozenset)
     return system.readiness(cast(Any, settings), cast(Any, None))
 

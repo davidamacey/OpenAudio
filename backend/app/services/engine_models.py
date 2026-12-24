@@ -9,10 +9,10 @@ from collections.abc import Collection, Mapping
 from threading import Lock
 from typing import Final
 
-from app.engine.capability import NOT_INSTALLED, SlotOff
+from app.engine.capability import NOT_INSTALLED, SOUND, SlotOff
 from app.engine.client import EngineModel, get_client
 from app.engine.errors import EngineError
-from app.engine.reasons import in_words
+from app.engine.reasons import in_words, off_in_words
 from app.schemas.recordings import EngineStep
 from app.services import engine_steps
 
@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 # How long one look at the sets is reused.
 TTL_S: Final = 30.0
 # Why a set that is there does not run, as the contract's codes; the others say it was not chosen.
-_NOT_READY: Final = frozenset({"paused", "load_failed", "does_not_fit", "no_room", "live_open"})
+NOT_READY: Final = frozenset({"paused", "load_failed", "does_not_fit", "no_room", "live_open"})
 _COMMAND: Final = "./openaudio.sh engine-models"
 _lock = Lock()
 _seen: tuple[float, list[EngineModel] | str] | None = None
@@ -44,7 +44,7 @@ def problem(steps: Collection[EngineStep]) -> str | None:
     waiting |= {
         s.name: in_words(s.off_reason)
         for s in sets
-        if s.in_stack and s.installed and s.off_reason in _NOT_READY
+        if s.in_stack and s.installed and s.off_reason in NOT_READY
     }
     waiting |= {
         step: in_words(why.reason)
@@ -59,6 +59,18 @@ def problem(steps: Collection[EngineStep]) -> str | None:
         what = ", ".join(f"{name} ({words})" for name, words in waiting.items())
         parts.append(f"engine not ready: {what}")
     return "; ".join(parts) or None
+
+
+def sound_problem() -> str | None:
+    """What a sound engine that answers cannot do, when that is all of its work or a part that is there and
+    does not run. A part nobody installed beside one that runs was not chosen."""
+    off = engine_steps.why_sound_off()
+    if len(off) < len(SOUND) and not any(why.reason in NOT_READY for why in off.values()):
+        return None
+    parts = [off_in_words(task, why.reason) for task, why in off.items()]
+    if any(why.reason == NOT_INSTALLED for why in off.values()):
+        parts.append(f"run {_COMMAND} --choose")
+    return "; ".join(parts)
 
 
 def forget() -> None:

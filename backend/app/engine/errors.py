@@ -14,7 +14,7 @@ carries the same values in a `JobError`, which also says whether the same reques
 
 from __future__ import annotations
 
-from typing import Final, cast
+from typing import Final, Self, cast
 
 import grpc
 from google.rpc import error_details_pb2
@@ -49,6 +49,11 @@ class EngineError(RuntimeError):
         self.retry_after_s = retry_after_s
         # Set by the client: the engine had answered with an event before this happened.
         self.accepted = False
+
+    def of(self, engine: str) -> Self:
+        """The same, saying which engine it is about, for an install with two."""
+        self.args = (f"{engine}: {self}",)
+        return self
 
 
 class EngineBusy(EngineError):

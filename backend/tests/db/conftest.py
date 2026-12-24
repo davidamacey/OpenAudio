@@ -164,7 +164,7 @@ def ai(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, media: Path) -> Iterator
         client = EngineClient(target, secret, tick_s=0.01)
         for module in (understand, engine_job):
             monkeypatch.setattr(module, "get_client", lambda: client)
-        monkeypatch.setattr(sound_tools, "get_sound_client", lambda: client)
+        monkeypatch.setattr(sound_tools, "sound_clients", lambda: [client])
         monkeypatch.setattr(get_settings(), "engine_url", f"http://{target}")
         # The task that stops jobs in the engine, without the broker.
         monkeypatch.setattr(flow, "_celery_cancel_in_engine", engine_job.cancel_jobs)

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 from threading import Lock
-from typing import Literal
+from typing import Final, Literal
 
 from kombu.exceptions import OperationalError
 from redis.exceptions import RedisError
@@ -20,6 +20,8 @@ from app.core.celery import ENGINE_QUEUE
 from app.core.config import Settings
 from app.core.version import app_version
 from app.db.session import get_engine
+from app.engine.capability import SOUND, slots_off, sound_off
+from app.jobs.params import ENGINE_STEPS
 from app.ml import catalog
 from app.repositories import system as repo
 from app.schemas.recordings import EngineStep
@@ -28,6 +30,7 @@ from app.schemas.system import (
     Check,
     CheckState,
     Disk,
+    EngineInfo,
     Gpu,
     ModelInfo,
     Readiness,
@@ -39,6 +42,7 @@ from app.storage.base import Storage
 
 log = logging.getLogger(__name__)
 CHECK_TIMEOUT_S = 2.0
+ENGINE_NAMES: Final[tuple[engine_steps.EngineName, ...]] = ("main", "sound")
 REQUIRED_QUEUES = frozenset({"cpu", "query"})
 BROKER_ERRORS = (OperationalError, RedisError, OSError, TimeoutError)
 
@@ -103,7 +107,8 @@ def _check_workers(settings: Settings) -> Check:
         return Check(status="fail", detail=f"workers: {type(exc).__name__}")
     queues = {q for w in found for q in w.queues}
     # Without a worker there, an analysis would wait for ever, and the steps after it.
-    required = REQUIRED_QUEUES | ({ENGINE_QUEUE} if settings.engine_url else set())
+    any_engine = settings.engine_url or settings.engine_sound_url
+    required = REQUIRED_QUEUES | ({ENGINE_QUEUE} if any_engine else set())
     missing = required - queues
     if missing:
         return Check(status="fail", detail=f"no worker for queue {', '.join(sorted(missing))}")
@@ -127,6 +132,20 @@ def _check_engine(settings: Settings) -> Check:
     if problem is not None:
         return Check(status="degraded", detail=f"degraded: engine not reachable: {problem}")
     lacking = engine_models.problem(_steps_in_use())
+    return (
+        Check(status="degraded", detail=f"degraded: {lacking}") if lacking else Check(status="ok")
+    )
+
+
+def _check_sound_engine() -> Check:
+    """As `_check_engine`, for the second engine of an install that has one. The first never takes over what
+    this one does while it is away."""
+    if problem := engine_steps.answers()["sound"].problem:
+        return Check(
+            status="degraded",
+            detail=f"degraded: not reachable: {problem}; noise removal and separation wait for it",
+        )
+    lacking = engine_models.sound_problem()
     return (
         Check(status="degraded", detail=f"degraded: {lacking}") if lacking else Check(status="ok")
     )
@@ -160,6 +179,8 @@ def readiness(settings: Settings, store: Storage) -> Readiness:
         "storage": _check_storage(settings, store),
         "engine": _check_engine(settings),
     }
+    if settings.engine_sound_url:
+        checks["sound engine"] = _check_sound_engine()
     found = {c.status for c in checks.values()}
     worst: CheckState = "fail" if "fail" in found else "degraded" if "degraded" in found else "ok"
     return Readiness(status=worst, checks=checks)
@@ -237,6 +258,33 @@ def gpus() -> list[Gpu]:
     return out
 
 
+def engines() -> list[EngineInfo]:
+    """Each audio engine of this install as it describes itself, the one for speech first."""
+    found = engine_steps.answers()
+    return [_engine_info(name, found[name]) for name in ENGINE_NAMES if name in found]
+
+
+def _engine_info(name: engine_steps.EngineName, answer: engine_steps.Answer) -> EngineInfo:
+    capacity = answer.capacity
+    if capacity is None:
+        return EngineInfo(
+            name=name, answers=False, problem=answer.problem, serves=[], loaded_models=[], queued=0
+        )
+    slots, sounds = slots_off(capacity), sound_off(capacity)
+    has_card = capacity.HasField("gpu")
+    return EngineInfo(
+        name=name,
+        answers=True,
+        version=capacity.engine_version,
+        card=capacity.gpu.name if has_card else None,
+        memory_total_mb=capacity.gpu.total_mb if has_card else None,
+        serves=[s for s, slot in ENGINE_STEPS.items() if slot not in slots]
+        + [task for task in SOUND if task not in sounds],
+        loaded_models=sorted(capacity.resident_models),
+        queued=sum(capacity.queue_depth.values()),
+    )
+
+
 def system_info(settings: Settings) -> SystemInfo:
     disks = []
     for path in (settings.media_dir, settings.scratch_dir):
@@ -250,7 +298,9 @@ def system_info(settings: Settings) -> SystemInfo:
     except BROKER_ERRORS:
         log.warning("could not list workers")
         found = []
-    return SystemInfo(version=app_version(), gpus=gpus(), workers=found, disks=disks)
+    return SystemInfo(
+        version=app_version(), gpus=gpus(), engines=engines(), workers=found, disks=disks
+    )
 
 
 def analysis_settings(db: Session) -> AnalysisSettings:

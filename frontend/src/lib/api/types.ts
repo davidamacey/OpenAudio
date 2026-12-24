@@ -247,6 +247,28 @@ export type Disk = {
   total_bytes: number;
 };
 
+export type EngineInfo = {
+  answers: boolean;
+  card?: string | null;
+  loaded_models: Array<string>;
+  memory_total_mb?: number | null;
+  name: 'main' | 'sound';
+  problem?: string | null;
+  queued: number;
+  serves: Array<
+    | 'diarization'
+    | 'transcription'
+    | 'events'
+    | 'emotion'
+    | 'language'
+    | 'voice'
+    | 'noise'
+    | 'enhance'
+    | 'separation'
+  >;
+  version?: string | null;
+};
+
 export type ErrorBody = {
   code: string;
   detail: string;
@@ -864,6 +886,7 @@ export type StatusFeed = {
 
 export type SystemInfo = {
   disks: Array<Disk>;
+  engines: Array<EngineInfo>;
   gpus: Array<Gpu>;
   version: string;
   workers: Array<Worker>;

@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Final
 
-from app.engine.client import EngineClient, get_client
+from app.engine.client import get_client
 from app.engine.errors import EngineBroken, EngineBusy, EngineError, EngineRefused
 from app.jobs import flow
 from app.jobs.params import validate
@@ -41,11 +41,9 @@ class EngineUnreachable(JobFailed):
 
 
 @contextmanager
-def engine_client(
-    ctx: JobContext, connect: Callable[[], EngineClient] = get_client
-) -> Iterator[EngineClient]:
-    """`with engine_client(ctx, get_client) as client`: the engine's client, and each of its failures as
-    what the job does next.
+def engine_client[C](ctx: JobContext, connect: Callable[[], C]) -> Iterator[C]:
+    """`with engine_client(ctx, get_client) as client`: what `connect` gives, and each failure of the engine,
+    there and in the block, as what the job does next.
 
     * Busy: the job waits and tries again, for at most `context.BUSY_FOR` in all.
     * Not there, starting or stopping: the same, for at most UNREACHABLE_FOR at a stretch; then

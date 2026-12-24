@@ -3,6 +3,7 @@
   import { errorText } from '#lib/api/client.js';
   import type { ModelInfo, ModelState } from '#lib/api/models.js';
   import { listModels } from '#lib/api/system.js';
+  import EngineCard from '#lib/components/EngineCard.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -116,6 +117,7 @@
         </ul>
         <p class="mt-2 text-meta text-fg-3">Version {info.version}</p>
       </section>
+      <EngineCard engines={info.engines} />
       <section class="surface p-3">
         <h3 class="mb-2 text-body font-semibold">Workers</h3>
         <ul class="space-y-1 text-body">

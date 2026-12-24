@@ -10,11 +10,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Final
-from urllib.parse import urlsplit
 
+from app.core.engine_address import host_port
 from app.engine.errors import EngineRefused
 
-GRPC_PORT: Final = 8711
 NOT_CONFIGURED: Final = "NOT_CONFIGURED"
 
 # gRPC quotes a metadata value it cannot send in its error, so one that is not plain is refused here.
@@ -26,15 +25,9 @@ def grpc_target(url: str) -> str:
     if not url:
         raise EngineRefused("no engine is set up (ENGINE_URL)", reason=NOT_CONFIGURED)
     try:
-        parts = urlsplit(url)
-        host, port = parts.hostname, parts.port or GRPC_PORT
-    except ValueError:
-        host, port = None, GRPC_PORT
-    if host is None or parts.scheme != "http" or parts.path.strip("/") or "@" in parts.netloc:
-        raise EngineRefused(
-            "the engine address must look like http://ot-engine:8711", reason=NOT_CONFIGURED
-        )
-    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+        return host_port(url)
+    except ValueError as exc:
+        raise EngineRefused(str(exc), reason=NOT_CONFIGURED) from None
 
 
 def auth_metadata(secret_file: Path) -> tuple[tuple[str, str], ...]:

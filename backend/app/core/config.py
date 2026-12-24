@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from urllib.parse import quote
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from app.core.engine_address import host_port
 
 # LISTEN_LAYOUT, as scripts/cards.sh writes it; empty or `auto`: setup has not decided yet.
 ListenLayout = Literal[
@@ -35,7 +37,10 @@ def _is_placeholder(value: str) -> bool:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(case_sensitive=False, extra="ignore")
+    # An error of a rule about several settings would quote them all, passwords among them.
+    model_config = SettingsConfigDict(
+        case_sensitive=False, extra="ignore", hide_input_in_errors=True
+    )
 
     api_token: str = ""
     public_base_url: str = "http://localhost:5473"
@@ -87,9 +92,10 @@ class Settings(BaseSettings):
     gpu_choice: str = Field(default="", validation_alias="GPU_DEVICE_ID")
 
     # The audio engine's gRPC address (http://ot-engine:8711); no engine while it is empty. A second engine
-    # may do separation and cleaning; empty means the same one.
+    # may do separation and cleaning, with a secret of its own; empty means the same one.
     engine_url: str = ""
     engine_sound_url: str = ""
+    engine_sound_secret_file: Path | None = None
     engine_secret_file: Path = Path("/run/secrets/ot_engine_client_openaudio")
     # Where the engine sees the media volume (/scratch/clients/openaudio in an engine shared with
     # OpenTranscribe).
@@ -143,10 +149,32 @@ class Settings(BaseSettings):
         """Docker also takes a card's UUID, and setup writes `none` on a machine without one."""
         return None if isinstance(value, str) and not value.strip().isdigit() else value
 
-    @field_validator("gpu_memory_limit_gb", mode="before")
+    @field_validator("gpu_memory_limit_gb", "engine_sound_secret_file", mode="before")
     @classmethod
     def _empty_is_none(cls, value: object) -> object:
         return None if value == "" else value
+
+    @model_validator(mode="after")
+    def _the_second_engine_is_another_one(self) -> Self:
+        if not self.engine_sound_url:
+            return self
+        address = host_port(self.engine_sound_url)
+        if self.engine_url and address == host_port(self.engine_url):
+            raise ValueError(
+                "ENGINE_SOUND_URL and ENGINE_URL are the same engine; for one engine leave ENGINE_SOUND_URL empty"
+            )
+        secret = self.engine_sound_secret_file
+        if secret is None:
+            raise ValueError(
+                "ENGINE_SOUND_URL is set without ENGINE_SOUND_SECRET_FILE, the file with that engine's secret"
+            )
+        if secret == self.engine_secret_file:
+            raise ValueError(
+                "ENGINE_SOUND_SECRET_FILE is the first engine's file; each engine has a secret of its own"
+            )
+        if not secret.is_file():
+            raise ValueError(f"ENGINE_SOUND_SECRET_FILE: there is no file {secret}")
+        return self
 
     @property
     def worker_card(self) -> int | None:

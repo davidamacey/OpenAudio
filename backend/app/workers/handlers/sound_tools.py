@@ -13,11 +13,11 @@ from sqlalchemy.orm import Session
 from app.db.enums import Derivation, ModelTask, RequestedVia
 from app.engine import media_calls
 from app.engine._gen import engine_pb2 as pb
-from app.engine.capability import sound_off
-from app.engine.client import EngineClient, get_sound_client
+from app.engine.client import EngineClient, sound_clients
 from app.engine.errors import EngineRefused
 from app.engine.media_calls import FileMessage, Produced
 from app.engine.reasons import NOT_DEPLOYED, off_in_words
+from app.engine.routing import Route, sound_route
 from app.jobs.params import CleanParams, SeparateParams
 from app.repositories import analysis as repo
 from app.repositories import quality as quality_repo
@@ -174,18 +174,20 @@ def _ask(
         nonlocal done
         done = max(done, WRITING * min(1.0, fraction))
 
-    with engine_client(ctx, get_sound_client) as client:
-        capacity = client.capacity()
-        if why := sound_off(capacity).get(task):
-            raise JobFailed(off_in_words(task, why.reason))
+    def route() -> Route[EngineClient]:
+        return sound_route(task, sound_clients(), EngineClient.capacity)
+
+    with engine_client(ctx, route) as found:
+        if found.off is not None:
+            raise JobFailed(off_in_words(task, found.off.reason))
         try:
-            with call(client, lambda: ctx.progress(done)) as messages:
+            with call(found.engine, lambda: ctx.progress(done)) as messages:
                 files = media_calls.receive(_begun(ctx, messages), ctx.scratch, tick, parts)
         except EngineRefused as exc:
             why_not = media_calls.refusal_in_words(exc, finding_spans=finding_spans)
             raise JobFailed(why_not) from exc
     ctx.progress(WRITING, force=True)
-    return _Answer(files, capacity.engine_version)
+    return _Answer(files, found.capacity.engine_version)
 
 
 def _begun(ctx: JobContext, messages: Iterable[FileMessage]) -> Iterator[FileMessage]:

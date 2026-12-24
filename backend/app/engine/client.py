@@ -30,7 +30,7 @@ from app.core.config import get_settings
 from app.engine._gen import engine_pb2 as pb
 from app.engine._gen import engine_pb2_grpc as rpc
 from app.engine.cancel import TICK_S, Stream, follow
-from app.engine.config import auth_metadata, grpc_target
+from app.engine.config import NOT_CONFIGURED, auth_metadata, grpc_target
 from app.engine.contract import StampedRequest, check_version, stamp
 from app.engine.errors import EngineError, EngineRefused, engine_error, from_job_error, from_rpc
 from app.engine.leave import KeepsRunning
@@ -122,9 +122,12 @@ class EngineClient:
         target: str,
         secret_file: Path,
         *,
+        name: str = "",
         clock: Callable[[], float] = time.monotonic,
         tick_s: float = TICK_S,
     ) -> None:
+        """`name` is for the messages of an install with two engines."""
+        self._name = name
         self._target = target
         self._secret_file = secret_file
         self._clock = clock
@@ -320,6 +323,8 @@ class EngineClient:
         # The next engine at this address may be another build: ask it again.
         self._capacity = None
         error = from_rpc(exc, method)
+        if self._name:
+            error.of(self._name)
         log.warning("engine: %s %s: %s", error, error.status, error.detail)
         return error
 
@@ -348,16 +353,29 @@ def _ended(event: pb.JobEvent, parts: ResultParts, method: str) -> pb.JobResult 
 def get_client() -> EngineClient:
     """The client of the engine for speech and analysis. `EngineRefused` when none is set up."""
     settings = get_settings()
-    return _client(os.getpid(), grpc_target(settings.engine_url), settings.engine_secret_file)
+    return _client(os.getpid(), grpc_target(settings.engine_url), settings.engine_secret_file, "")
 
 
 def get_sound_client() -> EngineClient:
-    """The client of the engine that separates and cleans; the same one unless ENGINE_SOUND_URL is set."""
+    """The client of the engine at ENGINE_SOUND_URL, with that engine's own secret."""
     settings = get_settings()
-    url = settings.engine_sound_url or settings.engine_url
-    return _client(os.getpid(), grpc_target(url), settings.engine_secret_file)
+    secret_file = settings.engine_sound_secret_file
+    if secret_file is None:  # the settings refuse the address without it
+        raise EngineRefused(
+            "the sound engine has no secret (ENGINE_SOUND_SECRET_FILE)", reason=NOT_CONFIGURED
+        )
+    return _client(os.getpid(), grpc_target(settings.engine_sound_url), secret_file, "sound engine")
+
+
+def sound_clients() -> list[EngineClient]:
+    """The engines that may separate and clean, in the order they are asked (`routing.sound_route`)."""
+    settings = get_settings()
+    found = [get_sound_client()] if settings.engine_sound_url else []
+    if settings.engine_url and settings.has_engine:
+        found.append(get_client())
+    return found
 
 
 @lru_cache
-def _client(_pid: int, target: str, secret_file: Path) -> EngineClient:
-    return EngineClient(target, secret_file)
+def _client(_pid: int, target: str, secret_file: Path, name: str) -> EngineClient:
+    return EngineClient(target, secret_file, name=name)
