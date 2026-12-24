@@ -13,7 +13,8 @@ from app.db.models import AnalysisRun, RunScores
 from app.repositories.analysis import SlotOutcome
 from app.storage.scores import StoredScores
 
-# In the params of a run whose events were found again from stored scores: they are approximate.
+# In the params of a run whose events a person kept at another threshold: this server found them in stored scores,
+# by the rule the engine declared. `approximate` in the API: they are not the engine's own analysis.
 RETHRESHOLD: Final = "rethreshold"
 
 

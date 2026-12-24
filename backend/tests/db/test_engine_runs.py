@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.db.enums import Layer, ModelTask, RunStatus, Source
 from app.db.models import AnalysisRun, Annotation, ModelVersion, Recording, RunScores
 from app.engine._gen import engine_pb2 as pb
+from app.engine.analysis_result import score_declaration
 from app.repositories import analysis as repo
 from app.repositories import recordings as rec_repo
 from app.repositories import run_scores
@@ -32,6 +33,7 @@ from tests.db import factories
 from tests.db.conftest import alembic_config
 from tests.db.old_database import Old, database_at
 from tests.db.test_query_plans import plan_of
+from tests.engine.analysis_samples import event_table
 
 pytestmark = pytest.mark.db
 
@@ -413,11 +415,12 @@ def test_a_table_of_the_highest_scores_fits(
     assert index is not None and index.tolist() == [[7, 526], [0, 1], [2, 3]]
 
 
-@pytest.mark.parametrize("declared", [None, {"shown_names": True, "rule": {"gap_steps": 0}}])
+@pytest.mark.parametrize("declared", [None, score_declaration(event_table(events="WINDOW_RULE"))])
 def test_what_the_engine_declares_comes_back(
     db: Session, store: LocalStorage, tmp_path: Path, declared: Any
 ) -> None:
-    """Nothing declared is NULL, not the JSON null that the check refuses."""
+    """Nothing declared is NULL, not the JSON null that the check refuses. A rule has two numbers for each of
+    527 labels, and every one is the same FP64 afterwards."""
     rec = factories.recording(db)
     run = _run(db, rec, DONE)
     run_scores.add(db, run.id, _scores(store, rec, tmp_path, declared=declared))

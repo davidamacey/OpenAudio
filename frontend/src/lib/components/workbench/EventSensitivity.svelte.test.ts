@@ -151,6 +151,7 @@ describe('EventSensitivity', () => {
     await asked[0].answer();
     expect(ui.marks()).toEqual(['Dog', 'Car']);
     expect(ui.el.textContent).toMatch(/2\s+events, approximate/);
+    expect(ui.el.textContent).toContain('by the rule the audio engine states');
     expect(ui.button('Keep this')!.disabled).toBe(false);
   });
 
@@ -314,10 +315,14 @@ describe('EventSensitivity', () => {
     expect(ui.marks()).toEqual([]);
   });
 
-  it('is disabled with the reason when there are no scores', async () => {
-    const ui = await control({ scores_id: null, unavailable: 'The analysis has no scores.' });
+  it.each([
+    'The analysis has no scores.',
+    'The sensitivity cannot be changed: the sound events of this model cannot be recomputed from its scores; for another threshold, analyse the recording again.',
+  ])('is disabled with the reason the server gives: %s', async (unavailable) => {
+    const ui = await control({ scores_id: null, unavailable });
     expect(ui.slider().disabled).toBe(true);
-    expect(ui.el.textContent).toContain('The analysis has no scores.');
+    const why = ui.slider().getAttribute('aria-describedby')!;
+    expect(ui.el.querySelector(`#${why}`)!.textContent).toBe(unavailable);
   });
 
   it('is disabled with the error when the scores cannot be read', async () => {

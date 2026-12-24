@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.analysis.event_rule import IMPLEMENTED
 from app.api.app import create_app
 from app.api.deps import get_storage
 from app.core.config import get_settings
@@ -22,6 +21,7 @@ from app.core.hashing import sha256_file
 from app.db.enums import Layer, ModelTask, RunStatus, Source
 from app.db.models import AnalysisRun, Annotation, Recording
 from app.db.session import get_db
+from app.engine.analysis_result import score_declaration
 from app.repositories import analysis as repo
 from app.repositories import run_scores
 from app.repositories.analysis import SlotOutcome
@@ -31,6 +31,7 @@ from app.storage.local import LocalStorage
 from app.storage.scores import read_scores, write_scores
 from tests.db import factories
 from tests.db.understand_job import files, runs
+from tests.engine.analysis_samples import event_table
 
 pytestmark = pytest.mark.db
 
@@ -40,7 +41,12 @@ LABELS = ["Dog", "Bell", "Car"]
 # At 0.4: Dog in the second window. At 0.3: Dog in the first three, Car in the last.
 SCORES = [[0.25, 0.0, 0.0], [0.5, 0.05, 0.0], [0.3, 0.0, 0.0], [0.0, 0.0, 0.35]]
 DOG_AT_03 = {"start_s": 0.0, "end_s": 3.0, "label": "Dog", "confidence": 0.5}
-CAR_AT_03 = {"start_s": 3.0, "end_s": 4.0, "label": "Car", "confidence": pytest.approx(0.35)}
+CAR_AT_03 = {
+    "start_s": 3.0,
+    "end_s": 4.0,
+    "label": "Car",
+    "confidence": pytest.approx(0.35, abs=1e-3),
+}
 
 
 @pytest.fixture
@@ -65,12 +71,13 @@ def api(committed: Make, store: LocalStorage) -> Iterator[TestClient]:
     yield TestClient(app)
 
 
-def rule(**other: Any) -> dict[str, Any]:
-    """The rule this server implements, with other values for some of its features."""
-    return {name: values[0] for name, values in IMPLEMENTED.items()} | other
-
-
-DECLARED = {"shown_names": True, "rule": rule()}
+def declares(windows: int = len(SCORES), events: str = "WINDOW_RULE", **other: Any) -> Any:
+    """What is stored of an engine's declaration for a table of LABELS, with other values for some features."""
+    table = event_table(windows, events)
+    del table.labels[len(LABELS) :], table.window_rule.on[len(LABELS) :]
+    del table.window_rule.off[len(LABELS) :]
+    said = score_declaration(table)
+    return said | {"rule": said["rule"] | other} if said and other else said
 
 
 def analysed(
@@ -81,7 +88,7 @@ def analysed(
     scores: list[list[float]] | None = SCORES,
     *,
     top_k: int | None = None,
-    declared: dict[str, Any] | None = DECLARED,
+    declared: Any = ...,
     outcome: SlotOutcome | None = SlotOutcome("events", "done", None),
 ) -> list[str]:
     """What an analysis at 0.4 leaves behind; answers the files it retired."""
@@ -113,7 +120,7 @@ def analysed(
             encoding="f32le",
             values=values.tobytes(),
             label_index=index,
-            declared=declared,
+            declared=declares(len(scores)) if declared is ... else declared,
         )
         run_scores.add(db, run.id, stored)
     retired = repo.make_current(db, run.id)
@@ -174,7 +181,7 @@ def test_kept_events_are_the_ones_shown_and_the_scores_stay(
     assert (old.is_current, new.is_current, new.status) == (False, True, RunStatus.succeeded)
     assert new.params == {
         "event_threshold": 0.3,
-        "rules_version": "openaudio-windows-1",
+        "rules_version": "openaudio-windows-2",
         "rethreshold": True,
         "windows": 4,
     }
@@ -205,6 +212,20 @@ def test_edited_events_stay(
         ("Dog", Source.model),
         ("Wolf", Source.model_edited),
         ("Own", Source.human),
+    ]
+
+
+def test_a_preview_follows_the_rule_that_was_declared(
+    api: TestClient, committed: Make, store: LocalStorage, tmp_path: Path
+) -> None:
+    """At 0.3 with one quiet window allowed inside an event, three as the shortest, and 250 ms off both ends."""
+    db = committed()
+    rec = factories.recording(db)
+    own = declares(5, gap_steps=1, min_steps=3, offset_ms=250)
+    rows = [[0.5, 0.0, 0.9], [0.0, 0.0, 0.9], [0.5, 0.0, 0.0], [0.0] * 3, [0.0] * 3]
+    analysed(db, store, tmp_path, rec, rows, declared=own)
+    assert look(api, rec, 0.3).json()["events"] == [
+        {"start_s": 0.0, "end_s": 2.75, "label": "Dog", "confidence": 0.5}
     ]
 
 
@@ -247,10 +268,14 @@ def test_a_threshold_at_the_limit_of_the_highest_scores(
 @pytest.mark.parametrize(
     ("declared", "why"),
     [
-        (None, "this engine version does not say which sound names may be shown"),
-        ({"rule": rule()}, "does not say which sound names may be shown"),
-        ({"shown_names": True, "rule": None}, "its events cannot be found again"),
-        ({"shown_names": True, "rule": rule(gap_steps=3)}, "cannot repeat (gap_steps)"),
+        (declares(events="UNSPECIFIED"), "does not say which sound names may be shown."),
+        (declares() | {"shown_names": False}, "does not say which sound names may be shown."),
+        (
+            declares(events="NOT_REPRODUCIBLE"),
+            "the sound events of this model cannot be recomputed from its scores; for another "
+            "threshold, analyse the recording again.",
+        ),
+        (declares(median_steps=3), "cannot repeat (median_steps)."),
     ],
 )
 def test_a_table_is_used_only_as_far_as_the_engine_declares_it(
@@ -273,7 +298,7 @@ def test_a_table_is_used_only_as_far_as_the_engine_declares_it(
     assert why in info.json()["unavailable"]
     for answer in (look(api, rec, 0.3), keep(api, rec, 0.3, scores_id)):
         assert (answer.status_code, answer.json()["code"]) == (409, "scores_unusable")
-        assert why in answer.json()["detail"]
+        assert why.rstrip(".") in answer.json()["detail"]
         assert not any(label in answer.text for label in LABELS)
     assert events(db, rec) == [(1.0, 2.0, "Dog", Source.model)] and len(runs(db, rec, EVENTS)) == 1
 

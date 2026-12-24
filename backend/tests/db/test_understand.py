@@ -18,6 +18,7 @@ from app.core.config import get_settings
 from app.db.enums import JobStatus, Layer, ModelTask, RequestedVia, RunStatus, Source
 from app.db.models import AnalysisRun, Annotation, Job, ModelVersion, Recording
 from app.engine._gen import engine_pb2 as pb
+from app.engine.analysis_result import score_declaration
 from app.engine.client import EngineClient
 from app.engine.errors import engine_error
 from app.jobs import flow
@@ -68,23 +69,36 @@ def test_one_job_writes_a_run_for_every_slot(db: Session, ai: FakeEngine, sent: 
     assert "Tagged 1 sound events (mostly Dog)." in (row.summary or "")
 
 
-def test_527_scores_round_trip(db: Session, ai: FakeEngine, media: Path, sent: list) -> None:
-    """The numbers on disk are the bytes the engine sent."""
+@pytest.mark.parametrize(
+    ("events", "why"),
+    [
+        ("UNSPECIFIED", "this engine version does not say which sound names may be shown."),
+        (
+            "NOT_REPRODUCIBLE",
+            "the sound events of this model cannot be recomputed from its scores;",
+        ),
+        ("WINDOW_RULE", None),
+    ],
+)
+def test_527_scores_round_trip(
+    db: Session, ai: FakeEngine, media: Path, sent: list, events: str, why: str | None
+) -> None:
+    """The numbers on disk are the bytes the engine sent, and the slider works when the engine says how."""
     rec = spoken(db)
-    table = event_table(windows=40)
+    table = event_table(windows=40, events=events)
     ai.on("Submit", always(answer(pb.Analysis(slots=[report("events")], scores=[table]))))
     assert run_it(db, job(db, rec, ["events"])).status == JobStatus.succeeded
     [path] = files(media)
     assert path.read_bytes().startswith(table.values) and len(table.values) == 40 * 527 * 4
     stored = run_scores.of_current(db, rec.id, ModelTask.events)
     assert stored is not None and stored.labels == list(table.labels)
-    # Contract 1.12 cannot vouch for the names, so the sensitivity slider is off.
-    assert stored.declared is None
+    assert stored.declared == score_declaration(table)
     info = event_scores.available(db, LocalStorage(media), rec.public_id)
-    assert info.scores_id is None and info.unavailable == (
-        "The sensitivity cannot be changed: this engine version does not say which sound names may "
-        "be shown."
-    )
+    if why is None:
+        assert (info.scores_id, info.unavailable) == (stored.sha256, None)
+    else:
+        assert info.scores_id is None and info.unavailable is not None
+        assert info.unavailable.startswith(f"The sensitivity cannot be changed: {why}")
     starts, values, _ = read_scores(LocalStorage(media), stored)
     assert starts.tolist() == [float(i) for i in range(40)]
     assert values.shape == (40, 527)

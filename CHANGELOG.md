@@ -31,8 +31,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A sensitivity slider for sound events on the timeline, for recordings the audio engine analysed: it previews the
   events of another threshold from the stored scores, without another analysis, and "Keep this" makes them the
   recording's (`/recordings/{id}/event-scores`). Kept events are approximate and stay marked as such (`approximate` in
-  the API); only a new analysis brings back the engine's own. The slider is off, with the reason, unless the engine
-  says how its scores may be used: engine 0.8.0 (contract 1.12) does not yet.
+  the API); only a new analysis brings back the engine's own. The slider follows the rule the engine declares with
+  its scores (contract 1.13). It is off, with the reason, when the engine declares none, or says that a model's events
+  cannot be recomputed from its scores.
 
 ### Changed
 
