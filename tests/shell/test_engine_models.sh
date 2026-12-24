@@ -55,7 +55,8 @@ chmod +x "$tmp/bin/docker"
 project="$tmp/project"
 project_copy "$project"
 cp "$project/.env.example" "$project/.env"
-unset ENGINE_CAPABILITIES ENGINE_MODEL_SETS ENGINE_ACCEPT_LICENCES ENGINE_MODELS_DIR HF_TOKEN
+set_env_value ENGINE_IMAGE example/engine:1 "$project/.env"
+unset ENGINE_CAPABILITIES ENGINE_MODEL_SETS ENGINE_ACCEPT_LICENCES ENGINE_MODELS_DIR ENGINE_IMAGE GPU_DEVICE_ID HF_TOKEN
 
 # states SET=STATE...: what is on disk; a set that is not named is not installed.
 states() {
@@ -145,6 +146,15 @@ run --list
 check_contains "the list has every capability" "  events" "$output"
 check_contains "marks what is always there" "* speakers" "$output"
 check_contains "and shows a restricted licence" "sam, 3.0GB, custom-terms, licence sam@123456789abc pending" "$output"
+set_env_value ENGINE_MODELS_DIR "$TILDE/engine-store" "$project/.env"
+run HOME="$tmp/home" ENGINE_STATUS_EXIT=0 --status
+check "a store in the home folder is made there" "yes no" \
+    "$([[ -d "$tmp/home/engine-store" ]] && echo yes) $([[ -e "$project/~" ]] && echo yes || echo no)"
+set_env_value ENGINE_IMAGE "" "$project/.env"
+run
+check "without an engine image it stops" 1 "$status"
+check_contains "and says so" "no image of the audio engine is published" "$output"
+check "before it runs anything" "" "$(cat "$DOCKER_LOG" | grep -v -e '^info' -e '^compose version' || true)"
 run --no-such-option
 check "an unknown option is refused" 1 "$status"
 finish

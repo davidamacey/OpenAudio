@@ -4,8 +4,8 @@
 #
 # Usage: ./scripts/build-push.sh [options]
 #   --only NAME        backend, gpu, frontend or postgres (repeatable)
-#   --version=X.Y.Z    version tag, besides :latest (default: the VERSION file)
-#   --no-push          build and scan only
+#   --version=X.Y.Z    version tag (default: the VERSION file)
+#   --no-push          build and scan only; :latest is moved by a push alone, never by a build
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -58,9 +58,9 @@ main() {
         local image="$REPOSITORY/openaudio-$name"
         log_header "$image:$version"
         read -ra args <<< "$(build_args "$name")"
-        docker build --tag "$image:$version" --tag "$image:latest" "${args[@]}"
+        docker build --tag "$image:$version" "${args[@]}"
         scripts/release/trivy_gate.sh image "$image:$version"
-        tags+=("$image:$version" "$image:latest")
+        tags+=("$image:$version")
     done
 
     if [[ "$push" != true ]]; then
@@ -70,6 +70,8 @@ main() {
     local tag
     for tag in "${tags[@]}"; do
         docker push "$tag"
+        docker tag "$tag" "${tag%:*}:latest"
+        docker push "${tag%:*}:latest"
     done
     log_success "Pushed: ${tags[*]}"
 }

@@ -173,8 +173,8 @@ pin_images() {
     log_success "IMAGE_TAG=$OPENAUDIO_VERSION, the release of these compose files (was ${current:-unset})"
 }
 
-# The audio engine's image: the one .env.example names, unless ENGINE_IMAGE is given in the environment; while
-# it names none, a build on this machine.
+# The audio engine's image: the one .env.example names (the release writes it there and nowhere else), unless
+# ENGINE_IMAGE is given in the environment; while it names none, a build on this machine.
 pin_engine_image() {
     local pinned current local_build=opentranscribe-engine:dev
     [[ -z "${ENGINE_IMAGE:-}" ]] || return 0
@@ -280,10 +280,11 @@ setup_env() {
     else
         log_info "Keeping the existing .env"
     fi
+    # First: what follows may write ENGINE_IMAGE, by which it knows that the engine is new here.
+    choose_card
     apply_environment
     pin_images
     pin_engine_image
-    choose_card
     apply_mode
     fill_passwords
     fill_access
@@ -294,7 +295,7 @@ setup_env() {
 setup_folders() {
     local store
     store="$(get_env_value MODEL_STORE_DIR)"
-    store="${store:-./model_store}"
+    store="$(host_path "${store:-./model_store}")"
     mkdir -p "$store" samples
     # The containers run as uid 1000 and only the downloader writes to the store.
     if [[ "$(stat -c %u "$store")" != 1000 ]]; then
@@ -310,20 +311,15 @@ setup_folders() {
     ensure_engine_secret
 }
 
-# Compose starts nothing without these.
-require_choices() {
-    [[ -n "$(get_env_value GPU_DEVICE_ID)" ]] \
-        || die "no card chosen: GPU_DEVICE_ID=<number> ./setup-openaudio.sh (nvidia-smi lists them)"
-    [[ -n "$(get_env_value ENGINE_IMAGE)" ]] \
-        || die "no image of the audio engine is published for this version: build one from the OpenTranscribe \
-repository and run ENGINE_IMAGE=<its name> ./setup-openaudio.sh"
-}
-
 # Pull only what is not there. `docker compose pull`, also with `--policy missing`, refreshes a `latest` tag
 # that is present (Compose pkg/compose/pull.go, shouldPullImage), which would replace a local image.
 pull_missing_images() {
     local images image failed=()
     images="$(docker compose config --images)"
+    if ! uses_gpu; then
+        # The engine does not run here, and its image may not even be named.
+        images="$(grep -vxF -e "$NO_ENGINE_IMAGE" -e "$(env_or_file ENGINE_IMAGE)" <<< "$images")"
+    fi
     while read -r image; do
         docker image inspect "$image" > /dev/null 2>&1 || docker pull "$image" || failed+=("$image")
     done < <(sort -u <<< "$images")
@@ -363,7 +359,7 @@ setup_models() {
 }
 
 setup_engine_models() {
-    if ! has_gpu; then
+    if ! uses_gpu; then
         log_info "The audio engine needs an NVIDIA GPU: its models are not installed."
     elif [[ "$NO_MODELS" != true ]] && confirm "Choose and download the models of the audio engine now?"; then
         scripts/engine-models.sh --choose \
@@ -386,11 +382,13 @@ main() {
     if [[ "$ENV_ONLY" == true ]]; then
         return
     fi
-    require_choices
-    if has_gpu; then
+    # Before the downloads: compose starts no engine without these.
+    require_engine_settings
+    if uses_gpu; then
+        require_gpu
         log_success "NVIDIA GPU available (GPU_DEVICE_ID in .env selects the card)"
     else
-        log_warn "No NVIDIA GPU available to Docker: GPU jobs will not run."
+        log_warn "GPU_DEVICE_ID=none: GPU jobs will not run."
     fi
     setup_images
     setup_models

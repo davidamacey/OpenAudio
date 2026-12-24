@@ -81,8 +81,13 @@ A placeholder or empty `POSTGRES_PASSWORD` or `REDIS_PASSWORD` is refused. So is
 `TRANSCRIPTION_PROVIDER=opentranscribe` without the URL and token, and `*` in `CORS_ALLOW_ORIGINS`. The log of
 `backend` names the setting.
 
-`choose a card with ./setup-openaudio.sh` means that `GPU_DEVICE_ID` is empty: set it to a card of
-`nvidia-smi -L`, or to `none`.
+`no card chosen` means that `GPU_DEVICE_ID` is empty: set it to a card of `nvidia-smi -L`, or to `none`.
+`this .env is from before the audio engine` means that setup has to run once, to ask for the card.
+
+## The card cannot be used now
+
+`start` and `restart` stop, and what runs goes on, when `nvidia-smi` fails, Docker does not have the NVIDIA runtime,
+or another program works on the card. Fix that, or choose another card with `GPU_DEVICE_ID=<number> ./setup-openaudio.sh`.
 
 ## The audio engine is not reachable
 
@@ -90,7 +95,7 @@ The Models page gives the reason. The rest of the app works meanwhile, and the e
 
 - It does not run: `./openaudio.sh logs ot-engine`. It needs an NVIDIA card with free memory.
 - It does not accept the secret: `./openaudio.sh restart`, so that both sides read the same file.
-- The secret cannot be read: `secrets/ot_engine_client_openaudio` must belong to user 1000.
+- `start` says that the secret belongs to another user: `sudo chown 1000 secrets/ot_engine_client_openaudio`.
 
 ## The database password no longer matches
 

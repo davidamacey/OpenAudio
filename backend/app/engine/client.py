@@ -6,7 +6,8 @@
 * Every failure is an `EngineError` that names the method. A call the engine refuses for this app is one
   too, never an empty answer.
 * A submitted job goes on in the engine when its stream ends. `run_job` therefore cancels the job when
-  this side leaves, and leaves it alone when the connection broke: the same `job_id` finds it again.
+  this side gives it up, and leaves it alone when the connection broke or this side says `KeepsRunning`:
+  the same `job_id` finds it again.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ from app.engine.cancel import TICK_S, Stream, follow
 from app.engine.config import auth_metadata, grpc_target
 from app.engine.contract import StampedRequest, check_version, stamp
 from app.engine.errors import EngineError, EngineRefused, engine_error, from_job_error, from_rpc
+from app.engine.leave import KeepsRunning
 from app.engine.results import ResultParts
 
 log = logging.getLogger(__name__)
@@ -171,8 +173,8 @@ class EngineClient:
     ) -> pb.JobResult:
         """Run a job to its end, or join the one already there under this `job_id`.
 
-        `on_tick` runs at least once a second; what it or `on_event` raises cancels the job in the engine
-        and is raised here. `on_event` gets the events before the end: accepted, progress and finished
+        `on_tick` runs at least once a second; what it or `on_event` raises cancels the job in the engine,
+        except `KeepsRunning`, and is raised here. `on_event` gets the events before the end: accepted, progress and finished
         analysis slots. After `EngineBusy` or `EngineBroken` the same `job_id` may be sent again
         (`exc.accepted`: the engine had the job); a caller that gives up instead calls `cancel`.
         """
@@ -200,6 +202,8 @@ class EngineClient:
             raise error from exc
         except EngineError as exc:
             exc.accepted = accepted
+            raise
+        except KeepsRunning:
             raise
         except BaseException:
             self._abandon(request.job_id)

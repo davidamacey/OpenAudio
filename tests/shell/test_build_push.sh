@@ -32,6 +32,7 @@ check "and nothing is pushed" 0 "$(grep -c '^push ' "$DOCKER_LOG" || true)"
 run --no-push --only postgres
 check "--only builds one image" 1 "$(grep -c '^build ' "$DOCKER_LOG")"
 check "--no-push pushes nothing" 0 "$(grep -c '^push ' "$DOCKER_LOG" || true)"
+check "and moves no latest, which an instance here may run" "" "$(grep ':latest' "$DOCKER_LOG" || true)"
 
 run --only nope
 check "an unknown image is refused" 1 "$status"

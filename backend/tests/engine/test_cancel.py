@@ -11,6 +11,7 @@ from app.engine._gen import engine_pb2 as pb
 from app.engine.cancel import _AHEAD, follow
 from app.engine.client import EngineClient
 from app.engine.errors import EngineBroken
+from app.engine.leave import KeepsRunning
 from tests.engine.fake_engine import FakeEngine
 
 WAIT_S = 20
@@ -67,6 +68,25 @@ def test_cancel_reaches_the_server_within_two_ticks(
         )
     assert engine.stream_ended.wait(WAIT_S / 2)
     assert engine.cancelled_jobs == ["job-1"]
+    assert readers() == []
+
+
+def test_a_caller_that_is_not_the_one_to_end_the_job_leaves_it_at_work(
+    engine: FakeEngine, client: EngineClient
+) -> None:
+    """Another handler may be waiting for it: a cancel would answer that one, and every later try."""
+    engine.on("Submit", silent(engine))
+
+    def lost(_event: pb.JobEvent) -> None:
+        raise KeepsRunning
+
+    request = pb.SubmitRequest(job_id="job-3")
+    with pytest.raises(KeepsRunning):
+        client.run_job(request, on_tick=lambda: None, on_event=lost, timeout_s=WAIT_S)
+    assert engine.stream_ended.wait(WAIT_S / 2)
+    assert engine.cancelled_jobs == [] and engine.jobs["job-3"].end is None
+    engine.finish("job-3", pb.JobEvent(result=pb.JobResult()))
+    assert client.run_job(request, on_tick=lambda: None, timeout_s=WAIT_S) == pb.JobResult()
     assert readers() == []
 
 
