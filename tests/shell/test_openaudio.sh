@@ -11,7 +11,9 @@ fake_docker "$tmp/bin"
 project="$tmp/project"
 project_copy "$project"
 cp "$project/.env.example" "$project/.env"
-unset COMPOSE_PROJECT_NAME COMPOSE_FILE
+unset COMPOSE_PROJECT_NAME COMPOSE_FILE ENGINE_MODELS_DIR GPU_DEVICE_ID
+mkdir "$project/engine_models"
+echo '{}' > "$project/engine_models/engine-provision.json"
 
 run() {
     : > "$DOCKER_LOG"
@@ -26,13 +28,15 @@ check "clean prunes nothing else" 2 "$(grep -c prune "$DOCKER_LOG")"
 
 run purge
 check "purge removes exactly the named volumes" \
-    "openaudio_pg18_data openaudio_media openaudio_redis8_data" \
+    "openaudio_pg18_data openaudio_media openaudio_redis8_data openaudio_engine_spool" \
     "$(awk '$1 == "volume" && $2 == "rm" { print $3 }' "$DOCKER_LOG" | paste -sd' ')"
 
 export DOCKER_PS="postgres running healthy
 redis running healthy
 backend running healthy
 celery-cpu-worker running healthy
+celery-engine-worker running healthy
+ot-engine running healthy
 celery-gpu-worker running healthy
 celery-query-worker running healthy
 celery-beat running healthy
@@ -65,7 +69,8 @@ check "and never restarts them all at once" "" "$(grep -F "compose restart" "$DO
 check "stop comes before start" "stop up" \
     "$(grep -oE "compose (stop|up)" "$DOCKER_LOG" | awk '{print $2}' | paste -sd' ' -)"
 NO_GPU=1 run restart
-check_contains "restart without a GPU keeps the GPU worker at 0" "--scale celery-gpu-worker=0" "$(cat "$DOCKER_LOG")"
+check_contains "restart without a GPU keeps the GPU worker at 0" "--scale celery-gpu-worker=0 --scale ot-engine=0" \
+    "$(cat "$DOCKER_LOG")"
 
 run no-such-command
 check "an unknown command fails" 1 "$status"
@@ -75,24 +80,57 @@ export DOCKER_PS="postgres running healthy
 redis running healthy
 backend running healthy
 celery-cpu-worker running healthy
+celery-engine-worker running healthy
 celery-query-worker running healthy
 celery-beat running healthy
 flower running healthy
 frontend running healthy"
 NO_GPU=1 run start
-check_contains "start without a GPU runs no GPU worker" "--scale celery-gpu-worker=0" "$(cat "$DOCKER_LOG")"
+check_contains "start without a GPU runs no GPU worker" "--scale celery-gpu-worker=0 --scale ot-engine=0" \
+    "$(cat "$DOCKER_LOG")"
+GPU_DEVICE_ID=none run start
+check_contains "GPU_DEVICE_ID=none does the same on a machine that has one" "--scale celery-gpu-worker=0" "$(cat "$DOCKER_LOG")"
 NO_GPU=1 run health
 check "health succeeds without a GPU" 0 "$status"
 check_contains "and says why the worker is absent" "celery-gpu-worker: not started (no GPU)" "$output"
+check_contains "and why the engine is" "ot-engine: not started (no GPU)" "$output"
 run health
 check "with a GPU the missing worker is a failure" 1 "$status"
 DOCKER_PS="$DOCKER_PS
 celery-gpu-worker exited " NO_GPU=1 run health
 check "a GPU worker that exists and is down is a failure" 1 "$status"
 
+# The audio engine: what start needs for it.
+secret="$project/secrets/ot_engine_client_openaudio"
+check "start makes the engine's secret" 64 "$(tr -dc '0-9a-f' < "$secret" | wc -c)"
+check "which only its owner can read" 600 "$(stat -c %a "$secret")"
+before="$(sha256sum "$secret")"
+run start
+check "a second start keeps it" "$before" "$(sha256sum "$secret")"
+check "it is never printed" "" "$(grep -F "$(< "$secret")" <<< "$output$(cat "$DOCKER_LOG")" || true)"
+check "with a GPU everything is started" "compose up -d --wait --wait-timeout 900" \
+    "$(grep '^compose up' "$DOCKER_LOG" || true)"
+mv "$project/engine_models/engine-provision.json" "$tmp/marker"
+run start
+check "start refuses an engine without any model" 1 "$status"
+check_contains "with the command to run" "./openaudio.sh engine-models" "$output"
+check "and starts nothing" "" "$(grep 'compose up' "$DOCKER_LOG" || true)"
+NO_GPU=1 run start
+check "without a GPU the engine's models are not needed" 0 "$status"
+mv "$tmp/marker" "$project/engine_models/engine-provision.json"
+DOCKER_CONFIG_FAIL=1 run start
+check "a missing setting stops start" 1 "$status"
+check_contains "and names setup" "./setup-openaudio.sh" "$output"
+DOCKER_UP_FAIL=1 run start
+check "start fails when a service does not become healthy" 1 "$status"
+check_contains "and names it" "ot-engine: not created" "$output"
+check_contains "and says what works without the engine" "Without ot-engine alone the app works" "$output"
+
 # The update follows the mode: published images are pulled, a checkout is built.
 run update
-check "update pulls published images" 1 "$(grep -c '^compose pull' "$DOCKER_LOG" || true)"
+check "update pulls published images" 1 "$(grep -c '^compose pull postgres .* frontend$' "$DOCKER_LOG" || true)"
+check "the engine's image only when it is missing" "compose pull --policy missing ot-engine" \
+    "$(grep '^compose pull.*ot-engine' "$DOCKER_LOG" || true)"
 check_contains "it names the release it pulls" "release latest" "$output"
 check_contains "and how to move to a newer one" "installer of the newer release" "$output"
 sed -i 's/^COMPOSE_FILE=.*/COMPOSE_FILE=docker-compose.yml/' "$project/.env"
@@ -109,11 +147,12 @@ run clean
 check "clean filters on the instance" 2 \
     "$(grep -c 'prune -f --filter label=com.docker.compose.project=second$' "$DOCKER_LOG" || true)"
 run purge
-check "purge removes the instance's volumes" "second_pg18_data second_media second_redis8_data" "$(volumes_removed)"
+check "purge removes the instance's volumes" "second_pg18_data second_media second_redis8_data second_engine_spool" \
+    "$(volumes_removed)"
 run db reset
 check "db reset removes the instance's database" "second_pg18_data" "$(volumes_removed)"
 COMPOSE_PROJECT_NAME=third run purge
-check "the shell's name wins over .env, as in compose" "third_pg18_data third_media third_redis8_data" \
+check "the shell's name wins over .env, as in compose" "third_pg18_data third_media third_redis8_data third_engine_spool" \
     "$(volumes_removed)"
 
 # The compose files name everything of an instance after it.

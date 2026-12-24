@@ -19,6 +19,7 @@ def make_client(monkeypatch: pytest.MonkeyPatch, token: str = "") -> TestClient:
             "redis_password": "r1",
             "api_token": token,
             "model_store_dir": "/nonexistent",
+            "gpu_device_id": 1,
         }
     )
     monkeypatch.setattr(
@@ -97,7 +98,7 @@ def test_unknown_operation_is_404_and_bad_params_400(client: TestClient) -> None
 def test_status_feed_matches_open_speakers_shape(client: TestClient) -> None:
     feed = client.get("/v1/status").json()
     assert set(feed) == {"updated_at", "pools", "models"}
-    assert feed["pools"][0] == {"name": "gpu0", "gpu": 0, "limit_mb": 49140, "used_mb": 1200}
+    assert feed["pools"][0] == {"name": "gpu1", "gpu": 1, "limit_mb": 49140, "used_mb": 1200}
     ced = next(m for m in feed["models"] if m["id"] == "mispeech/ced-base")
     assert ced["kind"] == "audio-processing"
     assert ced["state"] == "ready" and ced["busy"] is True and ced["since"] == 5

@@ -30,7 +30,7 @@ paths = ["backend/tests/e2e/**"]
 markers = ["e2e"]
 
 [tier.scripts]
-description = "Model and sample downloaders (scripts/*.py); no network, Docker or GPU."
+description = "Model and sample downloaders (scripts/*.py) and the compose files as `docker compose config` renders them; no network, Docker daemon or GPU."
 runs = ".venv/bin/pytest -m 'not (db or gpu or e2e)' backend/tests tests/scripts integrations/openwebui/tests"
 needs = []
 paths = ["tests/scripts/**"]

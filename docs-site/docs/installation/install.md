@@ -29,13 +29,17 @@ cd OpenAudio
 1. Copies `.env.example` to `.env` and generates the database and Redis passwords and `API_TOKEN`. Only you can
    read the file. It sets `IMAGE_TAG` to the release of the compose files and `ALLOWED_HOSTS` to this machine's
    names.
-2. Asks for the model store folder and, optionally, a Hugging Face token.
-3. Pulls the images that are missing.
-4. Downloads the models. This is tens of gigabytes, and it asks first.
+2. Sets `GPU_DEVICE_ID`. An idle card that is the only one is taken; between several, or for a card in use, it
+   lists them and asks. It never takes a card in use by itself.
+3. Asks for the model store folder and, optionally, a Hugging Face token.
+4. Makes the secret between the app and the audio engine, the file `secrets/ot_engine_client_openaudio`.
+5. Pulls the images that are missing.
+6. Downloads the models. This is tens of gigabytes, and it asks first.
+7. Asks which capabilities of the audio engine to install and downloads their models.
 
 Running setup again keeps your `.env`. It fills in passwords that are still placeholders, `API_TOKEN` and
 `ALLOWED_HOSTS` while they are empty, moves `IMAGE_TAG` to the release of the compose files, and warns about
-settings nothing reads.
+settings nothing reads. The card, the secret and the chosen engine models are kept too.
 
 ## Options
 

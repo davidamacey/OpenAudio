@@ -1,0 +1,185 @@
+"""The audio engine in the compose files, as `docker compose config` renders them with made-up values. That
+command only reads files: it needs no Docker daemon and starts nothing."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+from functools import cache
+from typing import Any
+
+import pytest
+from loading import ROOT
+
+BASE = "docker-compose.yml"
+DEV = f"{BASE}:docker-compose.override.yml"
+PROD = f"{BASE}:docker-compose.prod.yml"
+WEBUI = "docker-compose.openwebui.yml"
+EVERY_SET = [BASE, DEV, PROD, f"{BASE}:{WEBUI}", f"{DEV}:{WEBUI}", f"{PROD}:{WEBUI}"]
+SHOWN_FILE = "ot_engine_client_openaudio"
+VALUES = {
+    "POSTGRES_PASSWORD": "made-up",
+    "REDIS_PASSWORD": "made-up",
+    "OPENWEBUI_NETWORK": "made-up",
+    "ENGINE_IMAGE": "example/ot-engine:1",
+    "GPU_DEVICE_ID": "7",
+}
+
+
+def config(files: str, **changes: str | None) -> subprocess.CompletedProcess[str]:
+    """`docker compose config` with VALUES and `changes` (None: not set) and nothing of this shell or .env."""
+    env = {k: v for k, v in {**VALUES, **changes}.items() if v is not None}
+    env |= {k: os.environ[k] for k in ("PATH", "HOME") if k in os.environ}
+    command = ["docker", "compose", "--env-file", os.devnull, "--profile", "tools"]
+    return subprocess.run(
+        [*command, "config", "--format", "json"],
+        cwd=ROOT,
+        env={**env, "COMPOSE_FILE": files},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+@cache
+def rendered(files: str) -> dict[str, Any]:
+    result = config(files)
+    assert result.returncode == 0, result.stderr
+    project: dict[str, Any] = json.loads(result.stdout)
+    return project
+
+
+def service(files: str, name: str) -> dict[str, Any]:
+    found: dict[str, Any] = rendered(files)["services"][name]
+    return found
+
+
+def mounts(files: str, name: str) -> dict[str, dict[str, Any]]:
+    return {m["target"]: m for m in service(files, name)["volumes"]}
+
+
+def cards(of: dict[str, Any]) -> list[str]:
+    reserved = of.get("deploy", {}).get("resources", {}).get("reservations", {})
+    return [card for device in reserved.get("devices", []) for card in device["device_ids"]]
+
+
+@pytest.mark.parametrize("files", EVERY_SET)
+def test_every_set_of_files_is_valid_and_has_the_engine(files: str) -> None:
+    assert {"ot-engine", "celery-engine-worker"} <= rendered(files)["services"].keys()
+    engine = service(files, "ot-engine")
+    assert engine["image"] == VALUES["ENGINE_IMAGE"] and "build" not in engine
+
+
+@pytest.mark.parametrize("files", EVERY_SET)
+def test_the_engine_has_no_more_rights_than_it_needs(files: str) -> None:
+    engine = service(files, "ot-engine")
+    assert engine["user"] == "1000:1000", "the owner of the media volume"
+    assert engine["read_only"] is True
+    assert engine["cap_drop"] == ["ALL"] and "cap_add" not in engine
+    assert engine["security_opt"] == ["no-new-privileges:true"]
+    assert "ports" not in engine and "privileged" not in engine
+    target, options = engine["tmpfs"][0].split(":")
+    assert (target.strip("/"), options) == ("tmp", "size=64m,noexec,nosuid,nodev")
+    assert engine["stop_grace_period"] == "30s"
+    check = engine["healthcheck"]
+    assert check["test"] == ["CMD", "ot-engine", "healthcheck"]
+    assert (check["interval"], check["timeout"], check["retries"]) == ("15s", "5s", 3)
+    assert (check["start_period"], check["start_interval"]) == ("30s", "2s")
+
+
+@pytest.mark.parametrize("files", EVERY_SET)
+def test_the_engine_reads_the_library_and_cannot_write_it(files: str) -> None:
+    found = mounts(files, "ot-engine")
+    library = found["/scratch/openaudio"]
+    assert (library["source"], library.get("read_only")) == ("media", True)
+    assert found["/models/engine"].get("read_only") is True
+    assert [t for t, m in found.items() if not m.get("read_only")] == ["/var/lib/ot-engine/spool"]
+    env = service(files, "ot-engine")["environment"]
+    assert env["OT_ENGINE__STACK__NAME"] == "openaudio"
+    assert env["OT_ENGINE__SCRATCH__ROOT"] == "/scratch/openaudio"
+    assert env["CUDA_CACHE_PATH"].startswith("/var/lib/ot-engine/spool/")
+    # The app's names of the files are below the same volume (app/engine/source.py).
+    assert service(files, "backend")["environment"]["MEDIA_DIR"] == "/data/media"
+
+
+@pytest.mark.parametrize("files", EVERY_SET)
+def test_the_secret_is_a_file_that_only_its_users_get(files: str) -> None:
+    holders = {
+        name: [s["source"] for s in of["secrets"]]
+        for name, of in rendered(files)["services"].items()
+        if of.get("secrets")
+    }
+    users = ("backend", "celery-cpu-worker", "celery-engine-worker", "ot-engine")
+    assert holders == {name: [SHOWN_FILE] for name in users}
+    assert rendered(files)["secrets"][SHOWN_FILE]["file"].endswith(f"/secrets/{SHOWN_FILE}")
+    path = f"/run/secrets/{SHOWN_FILE}"
+    engine = service(files, "ot-engine")
+    assert engine["environment"]["OT_ENGINE__AUTH__INTERNAL_SECRET_FILE"] == path
+    config_py = (ROOT / "backend/app/core/config.py").read_text(encoding="utf-8")
+    assert f'engine_secret_file: Path = Path("{path}")' in config_py
+    # In a file, never in the environment, which `docker inspect` shows.
+    for name, of in rendered(files)["services"].items():
+        named = [k for k in of.get("environment") or {} if re.search(r"ENGINE.*SECRET", k)]
+        assert named in ([], ["OT_ENGINE__AUTH__INTERNAL_SECRET_FILE"]), name
+
+
+@pytest.mark.parametrize("files", EVERY_SET)
+def test_the_engine_worker_waits_in_threads_without_a_card(files: str) -> None:
+    worker, api = service(files, "celery-engine-worker"), service(files, "backend")
+    command = " ".join(worker["command"])
+    assert "-Q engine " in command and "--pool=threads --concurrency=4" in command
+    assert worker["image"] == api["image"] and cards(worker) == []
+    assert mounts(files, "celery-engine-worker")["/data"]["source"] == "media"
+    assert worker["environment"]["ENGINE_URL"] == "http://ot-engine:8711"
+
+
+def test_nothing_waits_for_the_engine() -> None:
+    """Uploads, playback and labels work without it."""
+    waiting = [
+        n for n, of in rendered(BASE)["services"].items() if "ot-engine" in of.get("depends_on", {})
+    ]
+    assert waiting == []
+
+
+@pytest.mark.parametrize("files", EVERY_SET)
+def test_the_card_is_the_operators_choice(files: str) -> None:
+    chosen = {name: cards(of) for name, of in rendered(files)["services"].items() if cards(of)}
+    assert chosen == {"celery-gpu-worker": ["7"], "ot-engine": ["7"]}
+    for unset in (None, ""):
+        refused = config(files, GPU_DEVICE_ID=unset)
+        assert (
+            refused.returncode != 0 and "choose a card with ./setup-openaudio.sh" in refused.stderr
+        )
+
+
+def test_no_file_chooses_a_card_itself() -> None:
+    """Card 0 of a shared machine may be anybody's."""
+    patterns = ["docker-compose*.yml", "*.sh", ".env.example", "scripts/**/*.sh"]
+    default = re.compile(
+        r"GPU_DEVICE_ID(?::?-|=)\d|device_ids:.*\"\d|CUDA_VISIBLE_DEVICES[=:] *\"?\d"
+    )
+    named = [
+        f"{path.relative_to(ROOT)}: {line.strip()}"
+        for pattern in patterns
+        for path in ROOT.glob(pattern)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        # The usage text shows how a number is given.
+        if default.search(line) and not line.strip().startswith("MODEL_STORE_DIR=/srv/models ")
+    ]
+    assert named == []
+
+
+def test_an_engine_image_has_no_default() -> None:
+    refused = config(BASE, ENGINE_IMAGE=None)
+    assert refused.returncode != 0 and "ENGINE_IMAGE" in refused.stderr
+
+
+def test_the_model_tool_writes_the_store_and_has_no_card() -> None:
+    tool = service(BASE, "engine-models")
+    assert tool["entrypoint"] == ["ot-engine", "models"] and tool["profiles"] == ["tools"]
+    assert mounts(BASE, "engine-models")["/models/engine"].get("read_only") is None
+    assert mounts(BASE, "engine-models").keys() == {"/models/engine"}
+    assert cards(tool) == [] and tool["user"] == service(BASE, "ot-engine")["user"]

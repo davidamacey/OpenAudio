@@ -9,7 +9,8 @@
 #   --out DIR          results: status.tsv (one row per tier) and verdict.txt (names the commit)
 #
 # The stack tiers (stack, e2e, browser) replace the running instance's containers with the images the
-# images tier built. The gpu tier uses GPU_DEVICE_ID (default 0); check that the GPU is free first.
+# images tier built. The gpu, stack and fresh tiers use GPU_DEVICE_ID, from the
+# environment or .env; check that the GPU is free first.
 # The images tier tags each image with the commit. A tier that starts the stack (stack, e2e, browser,
 # gpu, fresh) is `blocked`, not run, unless every image was built from this commit; a red image scan
 # alone does not block it. A red tier is never retried into green. Exit 0 only when every tier asked
@@ -32,7 +33,7 @@ declare -A TIER_CMD=(
     [stack]="./openaudio.sh start && ./openaudio.sh health"
     [e2e]="$DEV -e OPENAUDIO_E2E_URL=http://backend:8080 backend pytest -m e2e -p no:cacheprovider --timeout=900"
     [browser]="cd frontend && BASE_URL=\${BASE_URL:-http://localhost:5473} npm run test:e2e"
-    [gpu]="GPU_DEVICE_ID=\${GPU_DEVICE_ID:-0} $DEV celery-gpu-worker pytest -m gpu -p no:cacheprovider --timeout=900"
+    [gpu]="$DEV celery-gpu-worker pytest -m gpu -p no:cacheprovider --timeout=900"
     [fresh]="scripts/test/fresh_install.sh"
 )
 ORDER=(precommit unit shell frontend images db stack e2e browser gpu fresh)

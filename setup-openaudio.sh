@@ -18,7 +18,9 @@ STANDALONE_FILES=(
     openaudio.sh
     setup-openaudio.sh
     scripts/common.sh
+    scripts/cards.sh
     scripts/download-models.sh
+    scripts/engine-models.sh
     scripts/model_store.py
     scripts/download-samples.py
     models/manifest.yaml
@@ -117,6 +119,8 @@ locate_project() {
         cd "$here"
         # shellcheck source=scripts/common.sh
         source scripts/common.sh
+        # shellcheck source=scripts/cards.sh
+        source scripts/cards.sh
         [[ -z "$MODE" ]] || has_source || need_source
         return
     fi
@@ -139,7 +143,9 @@ locate_project() {
     while read -r id; do
         fetch "models/cards/$id.md" "models/cards/$id.md"
     done < <(awk '$1 == "-" && $2 == "id:" { print $3 }' models/manifest.yaml)
-    chmod +x openaudio.sh setup-openaudio.sh scripts/download-models.sh
+    chmod +x openaudio.sh setup-openaudio.sh scripts/download-models.sh scripts/engine-models.sh
+    # shellcheck source=scripts/cards.sh
+    source scripts/cards.sh
 }
 
 # Every setting .env.example names, also the commented-out optional ones.
@@ -165,6 +171,24 @@ pin_images() {
     [[ "$current" != "$OPENAUDIO_VERSION" ]] || return 0
     set_env_value IMAGE_TAG "$OPENAUDIO_VERSION"
     log_success "IMAGE_TAG=$OPENAUDIO_VERSION, the release of these compose files (was ${current:-unset})"
+}
+
+# The audio engine's image: the one .env.example names, unless ENGINE_IMAGE is given in the environment; while
+# it names none, a build on this machine.
+pin_engine_image() {
+    local pinned current local_build=opentranscribe-engine:dev
+    [[ -z "${ENGINE_IMAGE:-}" ]] || return 0
+    pinned="$(get_env_value ENGINE_IMAGE .env.example)"
+    current="$(get_env_value ENGINE_IMAGE)"
+    if [[ -n "$pinned" ]]; then
+        [[ "$current" != "$pinned" ]] || return 0
+    else
+        [[ -z "$current" ]] || return 0
+        docker image inspect "$local_build" > /dev/null 2>&1 || return 0
+        pinned="$local_build"
+    fi
+    set_env_value ENGINE_IMAGE "$pinned"
+    log_success "ENGINE_IMAGE=$pinned"
 }
 
 # A --dev or --build asked for on the command line; the Open WebUI overlay stays.
@@ -258,6 +282,8 @@ setup_env() {
     fi
     apply_environment
     pin_images
+    pin_engine_image
+    choose_card
     apply_mode
     fill_passwords
     fill_access
@@ -275,6 +301,22 @@ setup_folders() {
         log_warn "$store is not owned by uid 1000; the model downloader may not be able to write there."
     fi
     log_success "Model store: $store"
+    store="$(engine_models_dir)"
+    mkdir -p "$store"
+    if [[ "$(stat -c %u "$store")" != 1000 ]]; then
+        log_warn "$store is not owned by uid 1000; the engine's models cannot be installed there."
+    fi
+    log_success "Models of the audio engine: $store"
+    ensure_engine_secret
+}
+
+# Compose starts nothing without these.
+require_choices() {
+    [[ -n "$(get_env_value GPU_DEVICE_ID)" ]] \
+        || die "no card chosen: GPU_DEVICE_ID=<number> ./setup-openaudio.sh (nvidia-smi lists them)"
+    [[ -n "$(get_env_value ENGINE_IMAGE)" ]] \
+        || die "no image of the audio engine is published for this version: build one from the OpenTranscribe \
+repository and run ENGINE_IMAGE=<its name> ./setup-openaudio.sh"
 }
 
 # Pull only what is not there. `docker compose pull`, also with `--policy missing`, refreshes a `latest` tag
@@ -320,6 +362,17 @@ setup_models() {
     fi
 }
 
+setup_engine_models() {
+    if ! has_gpu; then
+        log_info "The audio engine needs an NVIDIA GPU: its models are not installed."
+    elif [[ "$NO_MODELS" != true ]] && confirm "Choose and download the models of the audio engine now?"; then
+        scripts/engine-models.sh --choose \
+            || log_warn "The engine's models are not all installed. Retry: ./openaudio.sh engine-models"
+    else
+        log_info "Before the first start: ./openaudio.sh engine-models"
+    fi
+}
+
 main() {
     parse_args "$@"
     command -v curl > /dev/null 2>&1 || {
@@ -333,6 +386,7 @@ main() {
     if [[ "$ENV_ONLY" == true ]]; then
         return
     fi
+    require_choices
     if has_gpu; then
         log_success "NVIDIA GPU available (GPU_DEVICE_ID in .env selects the card)"
     else
@@ -340,6 +394,7 @@ main() {
     fi
     setup_images
     setup_models
+    setup_engine_models
     log_header "Done"
     log_info "Start with ./openaudio.sh start (in $PWD)"
 }

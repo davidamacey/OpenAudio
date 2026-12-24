@@ -71,6 +71,17 @@ A placeholder or empty `POSTGRES_PASSWORD` or `REDIS_PASSWORD` is refused. So is
 `TRANSCRIPTION_PROVIDER=opentranscribe` without the URL and token, and `*` in `CORS_ALLOW_ORIGINS`. The log of
 `backend` names the setting.
 
+`choose a card with ./setup-openaudio.sh` means that `GPU_DEVICE_ID` is empty: set it to a card of
+`nvidia-smi -L`, or to `none`.
+
+## The audio engine is not reachable
+
+The Models page gives the reason. The rest of the app works meanwhile, and the engine's jobs wait.
+
+- It does not run: `./openaudio.sh logs ot-engine`. It needs an NVIDIA card with free memory.
+- It does not accept the secret: `./openaudio.sh restart`, so that both sides read the same file.
+- The secret cannot be read: `secrets/ot_engine_client_openaudio` must belong to user 1000.
+
 ## The database password no longer matches
 
 Passwords are stored in the database volume when it is first created. Restore your old `.env`. Do not run

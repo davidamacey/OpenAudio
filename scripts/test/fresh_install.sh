@@ -3,9 +3,11 @@
 # installer (setup-openaudio.sh fed on stdin, files from file://), first start, health, the web page, an
 # upload, a clean, the README's backup and restore, and purge. Once with the GPU, once without (a failing
 # nvidia-smi first on PATH). It uses the images already on this machine (scripts/build-push.sh --no-push
-# builds them) and an existing model store, which it never writes to.
+# builds them), the audio engine's ENGINE_IMAGE, and existing stores of both kinds of models, which it never
+# writes to.
 #
-# usage: MODEL_STORE_DIR=/path/to/models [GPU_DEVICE_ID=N] [FRESH_MODES="gpu nogpu"] [FRESH_KEEP=1] scripts/test/fresh_install.sh
+# usage: MODEL_STORE_DIR=/path/to/models ENGINE_MODELS_DIR=/path/to/engine/models GPU_DEVICE_ID=N \
+#            [ENGINE_IMAGE=name] [FRESH_MODES="gpu nogpu"] [FRESH_KEEP=1] scripts/test/fresh_install.sh
 # FRESH_KEEP=1 keeps a failed instance running for inspection instead of purging it.
 set -euo pipefail
 
@@ -15,8 +17,11 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
     echo "no model store at $MODEL_STORE_DIR" >&2
     exit 2
 }
+: "${ENGINE_MODELS_DIR:?set ENGINE_MODELS_DIR to an existing store of the engine (scripts/engine-models.sh)}"
+export ENGINE_MODELS_DIR
 ROOT="${FRESH_DIR:-$REPO/.claude/tmp/fresh}"
 MODES="${FRESH_MODES:-gpu nogpu}"
+[[ " $MODES " != *" gpu "* ]] || : "${GPU_DEVICE_ID:?set GPU_DEVICE_ID to a free card}"
 WEB_PORT=6473 API_PORT=6474
 API="http://localhost:$API_PORT"
 
@@ -78,13 +83,13 @@ EOF
 }
 
 run_mode() {
-    local mode="$1" dir="$ROOT/$1" project="openaudio-fresh-$1" path="$PATH" gpu="${GPU_DEVICE_ID:-0}"
+    local mode="$1" dir="$ROOT/$1" project="openaudio-fresh-$1" path="$PATH" gpu="${GPU_DEVICE_ID:-}"
     [[ ! -e "$dir" ]] || fail "$dir exists; remove it (and purge its instance) first"
     if [[ "$mode" == nogpu ]]; then
         mkdir -p "$ROOT/fakebin"
         printf '#!/bin/sh\necho "NVIDIA-SMI has failed" >&2\nexit 9\n' > "$ROOT/fakebin/nvidia-smi"
         chmod +x "$ROOT/fakebin/nvidia-smi"
-        path="$ROOT/fakebin:$PATH"
+        path="$ROOT/fakebin:$PATH" gpu=none
     fi
     current="$dir"
 
@@ -104,6 +109,11 @@ run_mode() {
     [[ "$(curl -sf "http://localhost:$WEB_PORT/")" == *OpenAudio* ]] || fail "the web page does not load"
     if [[ "$mode" == nogpu ]]; then
         [[ -z "$(docker compose ps -q celery-gpu-worker)" ]] || fail "a GPU worker started without a GPU"
+        [[ -z "$(docker compose ps -q ot-engine)" ]] || fail "the audio engine started without a GPU"
+    else
+        docker compose exec -T ot-engine ot-engine healthcheck --ready || fail "the audio engine is not ready"
+        [[ "$(curl -sf "$API/health/ready" | json 'd["checks"]["engine"]["detail"]')" == None ]] \
+            || fail "the API does not reach the audio engine, or models are missing"
     fi
 
     step "$mode: upload and clean"
@@ -153,7 +163,9 @@ touch "$marker"
 for mode in $MODES; do
     run_mode "$mode"
 done
-step "model store untouched"
-[[ -z "$(find "$MODEL_STORE_DIR" -newer "$marker" -print -quit)" ]] || fail "something wrote to $MODEL_STORE_DIR"
+step "model stores untouched"
+for store in "$MODEL_STORE_DIR" "$ENGINE_MODELS_DIR"; do
+    [[ -z "$(find "$store" -newer "$marker" -print -quit)" ]] || fail "something wrote to $store"
+done
 rm -rf "$ROOT"
 echo "fresh install: PASS ($MODES)"

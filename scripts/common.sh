@@ -144,9 +144,10 @@ require_docker() {
     docker compose version > /dev/null 2>&1 || die "the 'docker compose' plugin is not installed"
 }
 
-# An NVIDIA card with a working driver, and Docker able to hand it to a container.
+# An NVIDIA card with a working driver, Docker able to hand it to a container, and leave to use it.
 has_gpu() {
-    command -v nvidia-smi > /dev/null 2>&1 \
+    [[ "${GPU_DEVICE_ID:-$(get_env_value GPU_DEVICE_ID)}" != none ]] \
+        && command -v nvidia-smi > /dev/null 2>&1 \
         && nvidia-smi > /dev/null 2>&1 \
         && docker info 2> /dev/null | grep -qi nvidia
 }
@@ -162,4 +163,30 @@ project_name() {
 # COMPOSE_FILE names the overlay of published images; otherwise the images are built from the checkout.
 uses_published_images() {
     [[ "${COMPOSE_FILE:-$(get_env_value COMPOSE_FILE)}" == *docker-compose.prod.yml* ]]
+}
+
+# The folder of the audio engine's models, as compose reads it.
+engine_models_dir() {
+    local dir="${ENGINE_MODELS_DIR:-$(get_env_value ENGINE_MODELS_DIR)}"
+    printf '%s\n' "${dir:-./engine_models}"
+}
+
+# The secret this app shows the audio engine, a file that compose mounts into both. Made once, never printed.
+ENGINE_SECRET_FILE=secrets/ot_engine_client_openaudio
+
+ensure_engine_secret() {
+    local file="$ENGINE_SECRET_FILE"
+    if [[ ! -s "$file" ]]; then
+        (
+            umask 077
+            mkdir -p "$(dirname "$file")"
+            generate_password 32 | tr -d '\n' > "$file.part"
+            mv "$file.part" "$file"
+        )
+        [[ "$(id -u)" != 0 ]] || chown 1000:1000 "$file"
+        log_success "Generated the audio engine's secret ($file)"
+    fi
+    # Compose mounts it with its owner and mode, and the containers run as uid 1000.
+    [[ "$(stat -c %u "$file")" == 1000 ]] \
+        || log_warn "$file is not owned by uid 1000, so the containers cannot read it: sudo chown 1000 $file"
 }

@@ -9,6 +9,7 @@
 # https://docs.docker.com/compose/how-tos/project-name/
 #
 # Model weights come from MODEL_STORE_DIR, mounted read-only; scripts/download-models.sh fills it.
+# The audio engine (`ot-engine`) has a store of its own, ENGINE_MODELS_DIR, which scripts/engine-models.sh fills.
 # Only the variables listed in .env.example are read from .env; each container gets just what it uses.
 
 name: openaudio
@@ -34,7 +35,7 @@ x-env: &env
   JOB_MAX_DELIVERIES: ${JOB_MAX_DELIVERIES:-2}
   BATCH_WAVE_SIZE:
   # The host card, as the status feed reports it; inside the container it is always device 0.
-  GPU_DEVICE_ID: ${GPU_DEVICE_ID:-0}
+  GPU_DEVICE_ID: ${GPU_DEVICE_ID:?choose a card with ./setup-openaudio.sh}
   GPU_MEMORY_LIMIT_GB: ${GPU_MEMORY_LIMIT_GB:-}
   MODEL_IDLE_TIMEOUT: ${MODEL_IDLE_TIMEOUT:-300}
   # No value: passed only when set, so the application's own default applies otherwise.
@@ -56,6 +57,8 @@ x-env: &env
   DB_WORKER_LOCK_TIMEOUT_S:
   # Fixed: the Olaf config in the API image names the same folder.
   FINGERPRINT_DIR: /data/media/fingerprints
+  # The secret is a file, mounted where the engine is called (the API, the CPU and the engine worker).
+  ENGINE_URL: http://ot-engine:8711
   # The model store layout (models/manifest.yaml). Runtime containers never download.
   HF_HOME: /models
   HF_HUB_CACHE: /models/hub
@@ -79,11 +82,13 @@ x-gpu: &gpu
         devices:
           - driver: nvidia
             capabilities: [gpu]
-            device_ids: ["${GPU_DEVICE_ID:-0}"]
+            device_ids: ["${GPU_DEVICE_ID:?choose a card with ./setup-openaudio.sh}"]
 
 x-volumes: &volumes
   - media:/data
   - ${MODEL_STORE_DIR:-./model_store}:/models:ro
+
+x-engine-image: &engine-image ${ENGINE_IMAGE:?name the audio engine image, see .env.example}
 
 # Containers of the API image. `backend` builds it; the others run that same build.
 # The API migrates the database when it starts, so everything that uses the schema waits for it.
@@ -172,6 +177,7 @@ services:
       redis:
         condition: service_healthy
     volumes: *volumes
+    secrets: [ot_engine_client_openaudio]
     ports:
       - "${API_BIND_ADDRESS:-0.0.0.0}:${BACKEND_PORT:-5474}:8080"
     healthcheck:
@@ -194,6 +200,7 @@ services:
       celery -A app.core.celery worker --loglevel=info -Q cpu
       --concurrency=${CPU_WORKER_CONCURRENCY:-4} --max-tasks-per-child=20 --hostname cpu@%h
     volumes: *volumes
+    secrets: [ot_engine_client_openaudio]
     # It calls the text model (TEXT_LLM_URL); this name reaches a server on the host.
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -203,6 +210,70 @@ services:
       timeout: 15s
       retries: 3
       start_period: 40s
+
+  # Jobs of the audio engine: this worker sends them and waits, so threads do and it needs no card.
+  # A threads pool has no time limits; the handlers keep their own.
+  celery-engine-worker:
+    <<: *app
+    container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-celery-engine-worker
+    pull_policy: never
+    command: >
+      celery -A app.core.celery worker --loglevel=info -Q engine
+      --pool=threads --concurrency=4 --hostname engine@%h
+    volumes: *volumes
+    secrets: [ot_engine_client_openaudio]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d engine@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 40s
+
+  # The audio engine of OpenTranscribe. Nothing waits for its health: the app runs without it. No port is
+  # published; user, limits, temporary folder and health times are those of the engine's own compose file.
+  ot-engine:
+    <<: [*service, *gpu]
+    container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-ot-engine
+    image: *engine-image
+    # The owner of the media volume and of the secret file.
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    # Longer than the engine's own drain (25 s): a kill must not reach a process at work on the card.
+    stop_grace_period: 30s
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    environment:
+      OT_ENGINE__STACK__NAME: openaudio
+      OT_ENGINE__GPU__PROFILE: auto
+      OT_ENGINE__SCRATCH__ROOT: /scratch/openaudio
+      OT_ENGINE__AUTH__INTERNAL_SECRET_FILE: /run/secrets/ot_engine_client_openaudio
+      # The one writable volume: the models are read-only here.
+      CUDA_CACHE_PATH: /var/lib/ot-engine/spool/cuda-cache
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+      # Live sessions and playback are OpenTranscribe's: no slot, and nothing kept.
+      OT_ENGINE__LIVE__MAX_STREAMS: "0"
+      OT_ENGINE__LIVE__MAX_REDECODE_SESSIONS__PARAKEET: "0"
+      OT_ENGINE__LIVE__MAX_REDECODE_SESSIONS__WHISPER: "0"
+      OT_ENGINE__PLAYBACK__CACHE_DIR: /tmp/playback
+    volumes:
+      # The library itself, never a copy. The whole volume: a subfolder mount fails before the folder is there.
+      - media:/scratch/openaudio:ro
+      - engine_spool:/var/lib/ot-engine/spool
+      - ${ENGINE_MODELS_DIR:-./engine_models}:/models/engine:ro
+    secrets: [ot_engine_client_openaudio]
+    depends_on:
+      # Created first, so the media volume has the API's folders and their owner.
+      backend:
+        condition: service_started
+    healthcheck:
+      # The engine serves; which of its models are missing is on the Models page.
+      test: ["CMD", "ot-engine", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
 
   celery-gpu-worker:
     <<: [*app, *gpu]
@@ -343,6 +414,30 @@ services:
       - ./scripts:/scripts:ro
       - ./models:/manifest:ro
 
+  # The only writer to the engine's store, run on demand by scripts/engine-models.sh: `models ...` of the
+  # engine's own command line, without a GPU.
+  engine-models:
+    <<: *service
+    image: *engine-image
+    user: "1000:1000"
+    cap_drop: [ALL]
+    profiles: [tools]
+    restart: "no"
+    entrypoint: ["ot-engine", "models"]
+    command: ["list", "--stack", "openaudio"]
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      # Who accepted a licence, for the record the engine keeps; set by the script.
+      OT_OPERATOR:
+      OT_OPERATOR_HOST:
+    volumes:
+      - ${ENGINE_MODELS_DIR:-./engine_models}:/models/engine
+
+secrets:
+  # Random text, made by setup and by `openaudio.sh start` when it is missing. Its owner must be uid 1000.
+  ot_engine_client_openaudio:
+    file: ./secrets/ot_engine_client_openaudio
+
 volumes:
   pg18_data:
     name: ${COMPOSE_PROJECT_NAME:-openaudio}_pg18_data
@@ -350,3 +445,6 @@ volumes:
     name: ${COMPOSE_PROJECT_NAME:-openaudio}_media
   redis_data:
     name: ${COMPOSE_PROJECT_NAME:-openaudio}_redis8_data
+  # Audio the engine is decoding, and what it keeps between starts (compiled kernels).
+  engine_spool:
+    name: ${COMPOSE_PROJECT_NAME:-openaudio}_engine_spool

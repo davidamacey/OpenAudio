@@ -19,12 +19,17 @@ flowchart LR
   R --> W1[celery-cpu-worker]
   R --> W2[celery-gpu-worker]
   R --> W3[celery-query-worker]
+  R --> W4[celery-engine-worker]
+  W4 --> E[ot-engine]
+  A --> E
+  W1 --> E
   S[celery-beat] --> R
   W1 --> P
   W2 --> P
   A --> M[(media volume)]
   W1 --> M
   W2 --> M
+  E -->|read-only| M
   W1 --> X[(model store, read-only)]
   W2 --> X
   W3 --> X
@@ -37,12 +42,15 @@ flowchart LR
 | `celery-cpu-worker` | CPU jobs. |
 | `celery-gpu-worker` | GPU jobs, one at a time. |
 | `celery-query-worker` | Short requests someone waits for, such as embedding a search query. |
+| `celery-engine-worker` | Sends jobs to the audio engine and waits for them, up to four at a time. |
+| `ot-engine` | The audio engine of OpenTranscribe, on the GPU. It reads the media volume and never writes to it. |
 | `celery-beat` | Schedules the clean-up of stale jobs. |
 | `postgres` | Data and vector search. |
 | `redis` | Job queue and results. |
 | `flower` | Task monitor. |
 
-A one-off `model-downloader` container, outside the normal stack, is the only writer of the model store.
+A one-off `model-downloader` container, outside the normal stack, is the only writer of the model store. A one-off
+`engine-models` container is the only writer of the engine's store.
 
 ## Queues
 
@@ -50,6 +58,7 @@ A one-off `model-downloader` container, outside the normal stack, is the only wr
 | --- | --- | --- |
 | `cpu` | CPU worker | Ingest, cleaning, speech detection, trim, split, redact, export, fingerprints, measurements, voice, "Read" questions |
 | `gpu` | GPU worker, concurrency 1 | Speakers, events, emotion, transcription, extraction, language, quality, search embeddings, captions, "Listen" questions |
+| `engine` | Engine worker, 4 threads | Steps the audio engine does: sound events, emotion, language, noise |
 | `query` | Query worker | Text query embedding |
 
 The GPU worker loads a model when first needed and unloads the least recently used ones to stay inside its memory
@@ -78,6 +87,7 @@ worker's job is delivered again, up to `JOB_MAX_DELIVERIES` times.
 | `<project>_pg18_data` | Database |
 | `<project>_media` (mounted at `/data`) | Originals, canonical FLAC, peaks, derived audio, outputs and the fingerprint index |
 | `<project>_redis8_data` | Queue |
+| `<project>_engine_spool` | Audio the engine is decoding, and its compiled GPU kernels |
 | `MODEL_STORE_DIR` (mounted read-only at `/models`) | Model weights |
 
 The runtime containers run with the model hubs offline and never download.

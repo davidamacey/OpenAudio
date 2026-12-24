@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The audio engine runs beside the app: service `ot-engine`, with its own worker `celery-engine-worker`. It reads
+  the recordings from the media volume, read-only, and publishes no port. `./openaudio.sh engine-models` installs
+  its models (`ENGINE_MODELS_DIR`, `ENGINE_CAPABILITIES`, `ENGINE_MODEL_SETS`, `ENGINE_ACCEPT_LICENCES`), licences
+  first. The Models page names the models that are missing; the app works without them.
 - A client for the OpenTranscribe audio engine (`app/engine`): jobs with progress and cancel, separation,
   noise removal, loudness, search text, and the engine's features and models.
 - With that engine set up (`ENGINE_URL`), an analysis asks it for sound events, emotion and language in one job
@@ -25,6 +29,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   recording's (`/recordings/{id}/event-scores`). Kept events are approximate and stay marked as such (`approximate` in
   the API); only a new analysis brings back the engine's own. The slider is off, with the reason, unless the engine
   says how its scores may be used: engine 0.8.0 (contract 1.12) does not yet.
+
+### Changed
+
+- `GPU_DEVICE_ID` has no default and `ENGINE_IMAGE` is new; nothing starts without them. Run
+  `./setup-openaudio.sh` once: it shows the cards with their free memory and never takes one in use by itself.
+- A job that is not running any more stops at its next progress and writes nothing, also when it waits for
+  another try.
 
 ### Removed
 

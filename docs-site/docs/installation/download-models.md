@@ -51,3 +51,26 @@ A model that fails to download does not stop the others.
 
 Model weights are third-party. Their licences differ and some are non-commercial. Read the cards before you use
 the output commercially.
+
+## The audio engine's models
+
+The audio engine, the service `ot-engine`, has a store of its own: `ENGINE_MODELS_DIR` on the host
+(`./engine_models` by default). `./openaudio.sh start` stops with this command while it is empty:
+
+```bash
+./openaudio.sh engine-models
+```
+
+It installs what the engine starts with (transcription, speakers and text search), what `ENGINE_CAPABILITIES`
+and `ENGINE_MODEL_SETS` ask for, and repairs sets that are damaged or of another version. Sizes and free space
+are shown first. Restart the engine afterwards: `./openaudio.sh restart ot-engine`.
+
+| Command | What it does |
+| --- | --- |
+| `./openaudio.sh engine-models --choose` | Ask which capabilities to add, keep the answer in `.env`, then install. |
+| `./openaudio.sh engine-models --list` | List capabilities, model sets, sizes, licences and state. |
+| `./openaudio.sh engine-models --status` | Check the sets of this installation. Exit code 1 if one is not whole. |
+
+Some sets have a licence of their own, for example the ones for separation. It is shown, and you accept it
+before anything is downloaded. Without a terminal, name it in `ENGINE_ACCEPT_LICENCES`. A set whose licence
+restricts its use is marked and is only installed when you ask for it.

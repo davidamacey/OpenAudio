@@ -67,7 +67,8 @@ class Settings(BaseSettings):
     media_dir: Path = Path("/data/media")
     scratch_dir: Path = Path("/data/scratch")
 
-    gpu_device_id: int = 0
+    # For the status feed: the number of the host card, none for a card named otherwise or no card.
+    gpu_device_id: int | None = None
     gpu_memory_limit_gb: float | None = None
     model_idle_timeout: int = 300
     # Load the search model when the worker starts (the query worker), so no search waits for it.
@@ -82,7 +83,7 @@ class Settings(BaseSettings):
     # may do separation and cleaning; empty means the same one.
     engine_url: str = ""
     engine_sound_url: str = ""
-    engine_secret_file: Path = Path("/run/secrets/ot_engine_internal_secret")
+    engine_secret_file: Path = Path("/run/secrets/ot_engine_client_openaudio")
     # Where the engine sees the media volume (/scratch/clients/openaudio in an engine shared with
     # OpenTranscribe).
     engine_files_root: str = "/scratch/openaudio"
@@ -139,6 +140,12 @@ class Settings(BaseSettings):
                 "OPENTRANSCRIBE_API_TOKEN (a service token with media:submit, media:read, media:delete)"
             )
         return self
+
+    @field_validator("gpu_device_id", mode="before")
+    @classmethod
+    def _only_a_card_number(cls, value: object) -> object:
+        """Docker also takes a card's UUID, and setup writes `none` on a machine without one."""
+        return None if isinstance(value, str) and not value.strip().isdigit() else value
 
     @field_validator("gpu_memory_limit_gb", mode="before")
     @classmethod
