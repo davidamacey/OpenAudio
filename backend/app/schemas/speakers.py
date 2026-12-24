@@ -50,6 +50,13 @@ class Matches(BaseModel):
     speakers: list[SpeakerMatch]
 
 
+class Voiceprints(BaseModel):
+    """`recordings_to_analyze`: how many recordings have voiceprints of an older model, which are only
+    compared with each other."""
+
+    recordings_to_analyze: int
+
+
 class Identity(BaseModel):
     id: UUID
     name: str

@@ -18,7 +18,9 @@ export type AlignRequest = {
 
 export type AnalysisSettings = {
   auto_analyze?: boolean;
-  engine_steps_off?: Array<'events' | 'emotion' | 'language' | 'noise'>;
+  engine_steps_off?: Array<
+    'diarization' | 'transcription' | 'events' | 'emotion' | 'language' | 'noise'
+  >;
   options?: AnalyzeOptions;
   steps?: Array<
     | 'vad'
@@ -960,6 +962,10 @@ export type VoiceSummary = {
   jitter_pct?: number | null;
   shimmer_pct?: number | null;
   voiced_fraction: number;
+};
+
+export type Voiceprints = {
+  recordings_to_analyze: number;
 };
 
 export type Word = {

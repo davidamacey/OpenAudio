@@ -95,7 +95,7 @@ def test_transcribers_give_word_times(key: str) -> None:
     for runner in runner_for(key):
         assert isinstance(runner, Transcriber)
         path = sample("diarization/english_speech.wav")
-        out = runner.transcribe(AudioInput(audio.read_mono(path, 16000), path, "en"))
+        out = runner.transcribe(AudioInput(audio.read_mono(path, 16000), "en"))
         words = [w for s in out.segments for w in s.words]
         assert len(words) >= 15
         assert all(w.end_s > w.start_s for w in words)

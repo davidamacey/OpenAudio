@@ -4,7 +4,9 @@ The language step scores 3 s windows of speech every second (SpeechBrain VoxLing
 `language` annotation per stretch of one language. Transcription with no language given then takes
 the single language found as its hint, or, with several, transcribes each stretch with the model
 that knows its language (Parakeet for its 25, Whisper for the rest), the language forced, and merges
-the segments by time with `attrs.language` on each. OpenTranscribe as the provider is unchanged.
+the segments by time with `attrs.language` on each.
+
+Only on an install without the audio engine: with one, both steps are the engine's (`understand`).
 """
 
 from __future__ import annotations
@@ -101,12 +103,7 @@ def _transcribe_whole(ctx: JobContext, key: str, language: str | None) -> tuple[
         ctx.progress(0.05, force=True)
         path = ctx.canonical_path()
         transcript = runner.transcribe(
-            AudioInput(
-                media_audio.read_mono(path, runner.sample_rate),
-                path,
-                language,
-                check=lambda: ctx.progress(0.05, force=True),
-            )
+            AudioInput(media_audio.read_mono(path, runner.sample_rate), language)
         )
         counts: list[int] = []
         finish_run(
@@ -160,7 +157,7 @@ def _transcribe_chunks(ctx: JobContext, chunks: list[Chunk]) -> tuple[Transcript
                     audio = media_audio.read_mono(
                         path, runner.sample_rate, chunk.start_s, chunk.end_s
                     )
-                    out = runner.transcribe(AudioInput(audio, path, chunk.language))
+                    out = runner.transcribe(AudioInput(audio, chunk.language))
                 return _shift(out.segments, chunk.start_s, chunk.language)
 
             _key, found = try_models(keys, attempt)
@@ -188,11 +185,11 @@ def _report(
 
 
 def run_transcription(ctx: JobContext) -> None:
-    """Parakeet (or OpenTranscribe when configured), Whisper turbo when the language or a load
-    failure rules Parakeet out; words get speakers from the diarization turns (A11). With no
-    language given, a current language run supplies the hint or the routing."""
+    """Parakeet, or Whisper turbo when the language or a load failure rules Parakeet out; words get
+    speakers from the diarization turns (A11). With no language given, a current language run supplies
+    the hint or the routing."""
     language = step_options(ctx).language
-    if language is None and ctx.settings.transcription_provider == "local":
+    if language is None:
         spans = _language_spans(ctx)
         found = {s.language for s in spans}
         if len(found) == 1:
@@ -214,7 +211,7 @@ def run_transcription(ctx: JobContext) -> None:
                 return
             language = chunks[0].language
     key, (transcript, words) = try_models(
-        catalog.transcriber_order(ctx.settings, language),
+        catalog.transcriber_order(language),
         lambda k: _transcribe_whole(ctx, k, language),
     )
     _report(ctx, transcript, words, key, {"model": key, "language": language})

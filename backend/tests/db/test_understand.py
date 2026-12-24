@@ -294,7 +294,7 @@ def test_busy_waits_and_runs(db: Session, ai: FakeEngine, sent: list) -> None:
     chain = work.build_analyze_chain(
         db,
         rec.id,
-        ["diarization", "events", "features"],
+        ["vad", "events", "features"],
         AnalyzeOptions(),
         via=RequestedVia.ui,
     )

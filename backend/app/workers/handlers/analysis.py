@@ -4,8 +4,10 @@ database session is closed while a model runs (BE M6)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections import defaultdict
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from importlib.metadata import version
 from typing import Any
 
@@ -24,11 +26,15 @@ from app.ml.runtime import (
     EmotionClassifier,
     EventTagger,
     ModelRunner,
+    Segment,
     Transcript,
     VoiceActivity,
+    Word,
 )
 from app.repositories import analysis as repo
+from app.repositories import speakers as speakers_repo
 from app.schemas.recordings import AnalyzeOptions
+from app.services.speakers import refresh_centroids
 from app.sound import audio as media_audio
 from app.sound import ffmpeg
 from app.storage.base import remove_files
@@ -69,13 +75,19 @@ def model_run(
         raise JobFailed(f"{exc}; run scripts/download-models.sh") from exc
 
 
-def finish_run(ctx: JobContext, run_id: int, write: Callable[[Session], object]) -> None:
-    """Write the results and promote the run in one transaction, then remove the files of the run it
-    replaced (a crash in between leaves a file, never a row without one)."""
+def finish_run(
+    ctx: JobContext,
+    run_id: int,
+    write: Callable[[Session], object],
+    after: Callable[[Session], object] = lambda _db: None,
+) -> None:
+    """Write the results, promote the run and do what depends on that (`after`) in one transaction, then
+    remove the files of the run it replaced (a crash in between leaves a file, never a row without one)."""
     with ctx.session() as db:
         repo.lock_recording(db, ctx.require_recording().id)
         write(db)
         retired = repo.make_current(db, run_id)
+        after(db)
     remove_files(ctx.store, retired)
 
 
@@ -129,18 +141,30 @@ def run_vad(ctx: JobContext) -> None:
     ctx.result = {"regions": len(regions), "speech_s": speech}
 
 
-def write_diarization(db: Session, recording_id: int, run_id: int, result: Diarization) -> int:
+@dataclass(frozen=True)
+class SpeakersWritten:
+    """`ids`: the model's label -> the speaker. `identities`: the people linked to a speaker of this
+    recording before or now, whose centroid is made again once the run is current."""
+
+    ids: dict[str, int]
+    identities: set[int | None]
+
+
+def write_diarization(
+    db: Session, recording_id: int, run_id: int, result: Diarization
+) -> SpeakersWritten:
+    """The speakers and their turns. A speaker without a voiceprint is kept, and no voice search finds him."""
     stats = logic.speaker_stats(result.turns)
+    before = speakers_repo.of_recording(db, recording_id)
+    old_turns = repo.turns_of_current(db, recording_id, Layer.speaker)
     ids: dict[str, int] = {}
     for label in sorted(stats):
-        if label not in result.embeddings:
-            raise JobFailed(f"no voice embedding for {label}; diarization output is incomplete")
         seconds, count = stats[label]
         speaker = Speaker(
             recording_id=recording_id,
             run_id=run_id,
             local_label=label,
-            embedding=result.embeddings[label],
+            embedding=result.embeddings.get(label),
             speech_s=seconds,
             segment_count=count,
         )
@@ -175,10 +199,21 @@ def write_diarization(db: Session, recording_id: int, run_id: int, result: Diari
         for o in result.overlaps
     ]
     repo.add_annotations(db, rows)
-    _move_to_speakers(
-        db, recording_id, [(t.start_s, t.end_s, ids[t.speaker]) for t in result.turns]
-    )
-    return len(ids)
+    turns = [(t.start_s, t.end_s, ids[t.speaker]) for t in result.turns]
+    _keep_names(db, before, logic.same_speakers(old_turns, turns))
+    _move_to_speakers(db, recording_id, turns)
+    return SpeakersWritten(ids, {s.identity_id for s in before})
+
+
+def _keep_names(db: Session, before: Sequence[Speaker], now: Mapping[int, int]) -> None:
+    """A person's name and link go from the speaker of an earlier pass to the one that speaks at the same
+    times now. By time and never by voice: another model's voiceprints are not comparable."""
+    speakers = speakers_repo.by_ids(db, list(now.values()))
+    for old in before:
+        if old.id in now:
+            new = speakers[now[old.id]]
+            new.display_name, new.identity_id = old.display_name, old.identity_id
+    db.flush()
 
 
 def _move_to_speakers(
@@ -212,15 +247,19 @@ def run_diarization(ctx: JobContext) -> None:
         ctx.progress(0.05, force=True)
         result = runner.diarize(_audio(ctx, runner.sample_rate), **params)
         ctx.progress(0.9, force=True)
-        count: list[int] = []
+        written: list[SpeakersWritten] = []
         finish_run(
-            ctx, run_id, lambda db: count.append(write_diarization(db, rec.id, run_id, result))
+            ctx,
+            run_id,
+            lambda db: written.append(write_diarization(db, rec.id, run_id, result)),
+            lambda db: refresh_centroids(db, written[0].identities),
         )
+    count = len(written[0].ids)
     overlap = sum(o.end_s - o.start_s for o in result.overlaps)
-    ctx.summary = f"Found {count[0]} speakers in {len(result.turns)} turns" + (
+    ctx.summary = f"Found {count} speakers in {len(result.turns)} turns" + (
         f", {overlap:.0f} s of overlapping speech." if overlap else "."
     )
-    ctx.result = {"speakers": count[0], "turns": len(result.turns), "overlap_s": overlap}
+    ctx.result = {"speakers": count, "turns": len(result.turns), "overlap_s": overlap}
 
 
 def run_events(ctx: JobContext) -> None:
@@ -320,9 +359,28 @@ def run_emotion(ctx: JobContext) -> None:
     ctx.result = {"segments": len(rows)}
 
 
-def write_transcript(db: Session, recording_id: int, run_id: int, transcript: Transcript) -> int:
-    turns = repo.turns_of_current(db, recording_id, Layer.speaker)
-    seg_speakers = logic.assign_speakers(transcript.segments, turns)
+def write_transcript(
+    db: Session,
+    recording_id: int,
+    run_id: int,
+    transcript: Transcript,
+    speakers: Mapping[str, int] | None = None,
+) -> int:
+    """The segments and their words; answers how many words. `speakers`: the speaker of each label, when the
+    transcript names who said each word. Then only a turn a person made or edited says otherwise. Without
+    it the stored turns say who spoke, by time."""
+    if speakers is None:
+        turns = repo.turns_of_current(db, recording_id, Layer.speaker)
+        who = [
+            (s, logic.assign_speakers(seg.words, turns))
+            for seg, s in zip(
+                transcript.segments,
+                logic.assign_speakers(transcript.segments, turns),
+                strict=True,
+            )
+        ]
+    else:
+        who = _as_told(transcript.segments, speakers, repo.turns_by_hand(db, recording_id))
     rows = [
         {
             "recording_id": recording_id,
@@ -338,12 +396,11 @@ def write_transcript(db: Session, recording_id: int, run_id: int, transcript: Tr
                 "model": transcript.model_key,
             },
         }
-        for seg, spk in zip(transcript.segments, seg_speakers, strict=True)
+        for seg, (spk, _words) in zip(transcript.segments, who, strict=True)
     ]
     ids = repo.add_annotations(db, rows)
     words = 0
-    for ann_id, seg in zip(ids, transcript.segments, strict=True):
-        word_speakers = logic.assign_speakers(seg.words, turns)
+    for ann_id, seg, (_spk, word_speakers) in zip(ids, transcript.segments, who, strict=True):
         for idx, (w, spk) in enumerate(zip(seg.words, word_speakers, strict=True)):
             db.add(
                 TranscriptWord(
@@ -359,6 +416,34 @@ def write_transcript(db: Session, recording_id: int, run_id: int, transcript: Tr
             words += 1
     db.flush()
     return words
+
+
+def _as_told(
+    segments: Sequence[Segment],
+    speakers: Mapping[str, int],
+    by_hand: Sequence[tuple[float, float, int | None]],
+) -> list[tuple[int | None, list[int | None]]]:
+    """The speaker of each segment and of its words by the transcript's own labels, corrected by turns a
+    person made. A segment with such a word is of whoever says most of it."""
+
+    def named(item: Segment | Word) -> int | None:
+        return speakers.get(item.speaker) if item.speaker is not None else None
+
+    out: list[tuple[int | None, list[int | None]]] = []
+    for segment in segments:
+        hand = logic.covering_speakers(segment.words, by_hand)
+        words = [h if h is not None else named(w) for w, h in zip(segment.words, hand, strict=True)]
+        speaker = named(segment)
+        if any(h is not None for h in hand):
+            seconds: dict[int | None, float] = defaultdict(float)
+            for word, said_by in zip(segment.words, words, strict=True):
+                seconds[said_by] += word.end_s - word.start_s
+            speaker = max(seconds, key=lambda k: seconds[k])
+        elif not words:
+            [covered] = logic.covering_speakers([segment], by_hand)
+            speaker = covered if covered is not None else speaker
+        out.append((speaker, words))
+    return out
 
 
 def run_features(ctx: JobContext) -> None:

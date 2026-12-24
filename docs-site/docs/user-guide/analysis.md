@@ -12,8 +12,8 @@ workbench, from the bulk bar in the library, or automatically after upload.
 | Step | What you get | Model | Needs a GPU | In a full analysis |
 | --- | --- | --- | --- | --- |
 | Speech detection | Where somebody is speaking | Silero VAD | no | yes |
-| Speakers | Who speaks when, and overlaps | pyannote community-1 | yes | yes |
-| Transcript | Words with times | Parakeet, Whisper or OpenTranscribe | yes | yes |
+| Speakers | Who speaks when, and overlaps | the audio engine | yes | yes |
+| Transcript | Words with times | Parakeet or Whisper, in the audio engine | yes | yes |
 | Sound events | Music, applause, animals, traffic and more | CED-base | yes | yes |
 | Emotion | An emotion for each speech turn | emotion2vec+ large | yes | yes |
 | Measurements | Loudness, peak, tempo and key | ffmpeg and librosa | no | yes |
@@ -35,8 +35,8 @@ A new run replaces the marks a model made. Marks you edited are kept.
 
 ## With the audio engine
 
-When a server has the audio engine, sound events, emotion, language and background noise run as one job,
-"Sound and voice analysis", which reads the recording once. No
+When a server has the audio engine, speakers, transcript, sound events, emotion, language and background noise run
+as one job, "Sound and voice analysis", which reads the recording once. No
 other model does one of these steps instead. One the engine cannot do is skipped, and the job says why: its model
 is not installed, it is paused or switched off, or this server has no engine. The other steps run all the same.
 When one of them has no result, or only a part of one, a complete earlier result stays and the job says why. A
@@ -54,7 +54,10 @@ the work in the engine.
 ## Speakers
 
 Speaker detection gives "Speaker 1", "Speaker 2" and so on, and marks overlapped speech. See
-[Speakers and people](./speakers.md). You can set a number or range of speakers, from 1 to 50.
+[Speakers and people](./speakers.md).
+
+The audio engine finds the number of speakers itself. It cannot be told one: when you give a number or a range, the
+job says that it was not used.
 
 ## Sound events
 
@@ -87,8 +90,8 @@ Treat it as a hint.
 ## Language
 
 VoxLingua107 names one of 107 languages along the recording. It is less reliable on short, noisy or accented
-speech. With the local transcriber, a transcript run with no language given detects the language first and picks
-the transcriber per language.
+speech. A transcript with no language given runs this step too, so the job can say when a recording has more than
+one language. See [Transcription](./transcription.md#one-language-for-a-recording).
 
 ## Quality scores
 

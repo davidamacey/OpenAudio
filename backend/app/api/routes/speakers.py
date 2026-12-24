@@ -8,7 +8,9 @@ from uuid import UUID
 from fastapi import APIRouter, Query, status
 
 from app.api.deps import Db
+from app.db.enums import RequestedVia
 from app.schemas.common import Count, DeleteIds, Limit, Page
+from app.schemas.jobs import Job
 from app.schemas.speakers import (
     Appearance,
     Identity,
@@ -19,8 +21,9 @@ from app.schemas.speakers import (
     Speaker,
     SpeakerMerge,
     SpeakerUpdate,
+    Voiceprints,
 )
-from app.services import identities, speakers
+from app.services import identities, speakers, voiceprints, work
 
 router = APIRouter(tags=["speakers"])
 
@@ -45,6 +48,17 @@ def speaker_matches(
     db: Db, speaker_id: UUID, limit: Annotated[int, Query(ge=1, le=50)] = 5
 ) -> Matches:
     return speakers.matches(db, speaker_id, limit=limit)
+
+
+@router.get("/voiceprints")
+def outdated_voiceprints(db: Db) -> Voiceprints:
+    return voiceprints.outdated(db)
+
+
+@router.post("/voiceprints/analyze", status_code=status.HTTP_202_ACCEPTED)
+def analyze_voiceprints_again(db: Db) -> Job:
+    """Find the speakers of those recordings again. Transcripts, names, links and hand edits stay."""
+    return work.analyze_voiceprints_again(db, via=RequestedVia.ui)
 
 
 @router.get("/identities")

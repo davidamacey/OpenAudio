@@ -79,6 +79,8 @@ authentication, paging, errors and jobs.
 | POST | `/api/v1/speakers/merge` | Merge Speakers |
 | PATCH | `/api/v1/speakers/{speaker_id}` | Update Speaker |
 | GET | `/api/v1/speakers/{speaker_id}/matches` | Speaker Matches |
+| GET | `/api/v1/voiceprints` | Outdated Voiceprints |
+| POST | `/api/v1/voiceprints/analyze` | Find the speakers of those recordings again. Transcripts, names, links and hand edits stay. |
 
 ## Collections
 

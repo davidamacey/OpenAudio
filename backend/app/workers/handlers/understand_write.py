@@ -1,0 +1,200 @@
+"""The rows of one engine job (`understand`): a run for every step, all in the caller's transaction, and the
+job's words for them."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any, Final
+
+from sqlalchemy.orm import Session
+
+from app.analysis import logic
+from app.db.enums import Layer, ModelTask, Source
+from app.engine.analysis_result import Found, SlotEnd
+from app.engine.reasons import ONE_LANGUAGE, in_words, notice_in_words
+from app.engine.speech_result import Notice
+from app.jobs.params import UnderstandParams
+from app.ml.runtime import Span
+from app.repositories import analysis as repo
+from app.repositories import run_scores
+from app.schemas.recordings import EngineStep
+from app.services.speakers import refresh_centroids
+from app.storage.scores import StoredScores
+from app.workers.context import JobContext
+from app.workers.handlers.analysis import write_diarization, write_transcript
+
+_TASKS: Final[dict[EngineStep, ModelTask]] = {
+    "diarization": ModelTask.diarization,
+    "transcription": ModelTask.transcription,
+    "events": ModelTask.events,
+    "emotion": ModelTask.emotion,
+    "language": ModelTask.language,
+    "noise": ModelTask.noise,
+}
+
+
+@dataclass(frozen=True)
+class Outcome:
+    step: EngineStep
+    end: SlotEnd
+    found: Found | None = None  # None: the step has no result
+    table: StoredScores | None = None  # its scores, once they are a file
+    kept: bool = False  # whether it is the recording's current result now
+
+    def failed(self, reason: str) -> Outcome:
+        end = replace(self.end, state="failed", reason=reason)
+        return Outcome(self.step, end)
+
+
+@dataclass
+class Written:
+    """What a transaction has put down so far; decides which files go, whether it fails or not."""
+
+    new_files: list[str] = field(default_factory=list)
+    unused: list[str] = field(default_factory=list)  # without a row once it is committed
+
+
+def write(
+    db: Session,
+    ctx: JobContext,
+    outcomes: Sequence[Outcome],
+    engine_version: str,
+    params: UnderstandParams,
+    written: Written,
+) -> list[Outcome]:
+    """The rows of every step, in the order of `ENGINE_STEPS`: the transcript and the moods point at the
+    speakers. The recording is locked before anything of it is read, so the turns are those of now and
+    their speakers stay until this is committed."""
+    recording_id = ctx.require_recording().id
+    repo.lock_recording(db, recording_id)
+    speakers: dict[str, int] | None = None  # the engine's label -> who it is, once they are written
+    stored = []
+    for outcome in outcomes:
+        # Before its own run is there. Only a whole result may replace a whole one.
+        keep = outcome.found is not None and (
+            outcome.end.state == "done"
+            or not repo.has_complete_run(db, recording_id, _TASKS[outcome.step])
+        )
+        run_id = _start_run(db, ctx, outcome, engine_version, params)
+        if keep:
+            assert outcome.found is not None
+            if outcome.found.speakers is not None:
+                now = write_diarization(db, recording_id, run_id, outcome.found.speakers)
+                written.unused += repo.make_current(db, run_id)
+                refresh_centroids(db, now.identities)
+                speakers = now.ids
+            elif outcome.found.transcript is not None:
+                write_transcript(db, recording_id, run_id, outcome.found.transcript, speakers)
+                written.unused += repo.make_current(db, run_id)
+            else:
+                _write_slot(db, ctx, outcome, run_id, written)
+        else:
+            repo.fail_run(db, run_id)
+            if outcome.table is not None:
+                written.unused.append(outcome.table.storage_key)
+        stored.append(replace(outcome, kept=keep))
+    return stored
+
+
+def _start_run(
+    db: Session,
+    ctx: JobContext,
+    outcome: Outcome,
+    engine_version: str,
+    params: UnderstandParams,
+) -> int:
+    """The run of one step; the only place that names how the engine ended it."""
+    end, kind = outcome.end, _TASKS[outcome.step]
+    version_id = None
+    if end.model is not None:
+        version_id = repo.model_version_id(
+            db,
+            end.model.id,
+            # Measured without a model: its rules are what can change.
+            end.model.revision or end.model.rules_version,
+            kind,
+            end.model.license,
+            end.model.licence_use or None,
+        )
+    kept = dict(outcome.found.params) if outcome.found is not None else {}
+    if outcome.step == "events":
+        kept["event_threshold"] = params.options.event_threshold
+    if outcome.step == "transcription":
+        kept |= {
+            "asked_language": params.options.language,
+            "vad_threshold": params.options.vad_threshold,
+        }
+    return repo.start_run(
+        db,
+        recording_id=ctx.require_recording().id,
+        job_id=ctx.job_id,
+        kind=kind,
+        model_version_id=version_id,
+        params=kept,
+        outcome=repo.SlotOutcome(end.slot, end.state, end.reason),
+        engine_version=engine_version,
+    ).id
+
+
+def _write_slot(
+    db: Session,
+    ctx: JobContext,
+    outcome: Outcome,
+    run_id: int,
+    written: Written,
+) -> None:
+    assert outcome.found is not None
+    recording_id = ctx.require_recording().id
+    owner = {
+        "recording_id": recording_id,
+        "run_id": run_id,
+        "source": Source.model,
+    }
+    rows: list[dict[str, Any]] = [{**row, **owner} for row in outcome.found.rows]
+    if outcome.step == "emotion":
+        turns = repo.turns_of_current(db, recording_id, Layer.speaker)
+        spans = [Span(row["start_s"], row["end_s"]) for row in rows]
+        for row, speaker_id in zip(rows, logic.assign_speakers(spans, turns), strict=True):
+            row["speaker_id"] = speaker_id
+    repo.add_annotations(db, rows)
+    if outcome.table is not None:
+        run_scores.add(db, run_id, outcome.table)
+    written.unused += repo.make_current(db, run_id)
+
+
+def languages_heard(outcomes: Sequence[Outcome]) -> list[Notice]:
+    """That a transcript in one language is of a recording with several."""
+    found = {o.step: o.found for o in outcomes if o.found is not None}
+    if "transcription" not in found or "language" not in found:
+        return []
+    heard = sorted({row["label"] for row in found["language"].rows})
+    return [Notice(ONE_LANGUAGE, ", ".join(heard))] if len(heard) > 1 else []
+
+
+def describe(
+    outcomes: Sequence[Outcome], notes: Sequence[str], notices: Sequence[Notice]
+) -> tuple[str, dict[str, Any]]:
+    """The job's summary and result. A notice is a sentence in the one and a code in the other."""
+    said = [_sentence(o) for o in outcomes]
+    steps = {
+        o.step: {
+            "state": o.end.state,
+            "reason": o.end.reason,
+            "kept": o.kept,
+            "rows": o.found.count if o.found is not None and o.kept else 0,
+        }
+        for o in outcomes
+    }
+    told = [notice_in_words(n.code, n.detail) for n in notices]
+    result = {"steps": steps, "notices": [{"code": n.code, "detail": n.detail} for n in notices]}
+    return " ".join([*said, *notes, *told]), result
+
+
+def _sentence(o: Outcome) -> str:
+    why = in_words(o.end.reason or "")
+    if o.found is None:
+        return f"No {o.step} result: {why}."
+    if not o.kept:
+        return f"The new {o.step} result is not complete, so the earlier one stays: {why}."
+    return o.found.said if o.end.reason is None else f"{o.found.said} Not complete: {why}."

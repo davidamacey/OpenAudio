@@ -78,10 +78,6 @@ def _dpdfnet(settings: Settings) -> bool:
     return (settings.dpdfnet_dir / "dpdfnet2_48khz_hr.onnx").is_file()
 
 
-def _opentranscribe(settings: Settings) -> bool:
-    return settings.transcription_provider == "opentranscribe"
-
-
 def _module(name: str) -> Callable[[Settings], bool]:
     """Weights or code that ship inside an image's Python packages (no store files)."""
     return lambda _settings: importlib.util.find_spec(name) is not None
@@ -196,18 +192,6 @@ SPECS: tuple[ModelSpec, ...] = (
         ("transcription", "word-timestamps", "multilingual"),
         "Transcription in about 100 languages when Parakeet does not cover the language.",
         20.0,
-    ),
-    ModelSpec(
-        "opentranscribe",
-        ModelTask.transcription,
-        "service",
-        0.0,
-        _opentranscribe,
-        "opentranscribe:OpenTranscribeClient",
-        "remote",
-        ("transcription", "word-timestamps"),
-        "Transcription by the stack's OpenTranscribe service (TRANSCRIPTION_PROVIDER).",
-        0.0,
     ),
     ModelSpec(
         "facebook/sam-audio-small",
@@ -333,12 +317,9 @@ SPECS: tuple[ModelSpec, ...] = (
 BY_KEY = {s.key: s for s in SPECS}
 
 
-def transcriber_order(settings: Settings, language: str | None) -> list[str]:
-    """Which transcribers to try, in order: OpenTranscribe when it is the configured provider;
-    otherwise Parakeet for its 25 European languages, then Whisper turbo (other languages and a
-    Parakeet that fails to load)."""
-    if settings.transcription_provider == "opentranscribe":
-        return ["opentranscribe"]
+def transcriber_order(language: str | None) -> list[str]:
+    """Which transcribers to try, in order: Parakeet for its 25 European languages, then Whisper turbo
+    (other languages and a Parakeet that fails to load)."""
     from app.ml.runners.parakeet import LANGUAGES
 
     whisper = "openai/whisper-large-v3-turbo"

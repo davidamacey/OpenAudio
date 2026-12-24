@@ -17,7 +17,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.db.models import Job, Recording
+from app.db.models import Collection, Identity, Job, Recording
 from app.engine.client import EngineClient
 from app.jobs import claims, flow
 from app.storage.local import LocalStorage
@@ -88,8 +88,8 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[str, str, int]]
 @pytest.fixture
 def committed(engine: Engine) -> Iterator[Callable[[], Session]]:
     """Sessions that really commit, each on its own connection, so two transactions can wait on
-    each other's row locks (and the workers' `session_scope` sees their rows). Jobs and recordings
-    created during the test are deleted after it (dependent rows go with them by cascade)."""
+    each other's row locks (and the workers' `session_scope` sees their rows). Jobs, recordings,
+    people and collections created during the test are deleted after it (dependent rows by cascade)."""
     with engine.connect() as conn:
         started = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
     sessions: list[Session] = []
@@ -107,6 +107,8 @@ def committed(engine: Engine) -> Iterator[Callable[[], Session]]:
         with Session(engine) as cleanup:
             cleanup.execute(delete(Job).where(Job.created_at >= started))
             cleanup.execute(delete(Recording).where(Recording.created_at >= started))
+            cleanup.execute(delete(Identity).where(Identity.created_at >= started))
+            cleanup.execute(delete(Collection).where(Collection.created_at >= started))
             cleanup.commit()
 
 

@@ -2,7 +2,7 @@ import type * as api from './types';
 import { inBatches } from './batches';
 import { http, query } from './client';
 import { allPages } from './paging';
-import type { Appearance, Identity, Matches, Page, Speaker, SpeakerUpdate } from './models';
+import type { Appearance, Identity, Job, Matches, Page, Speaker, SpeakerUpdate } from './models';
 
 export const listSpeakers = async (recordingId: string): Promise<Speaker[]> =>
   (await http.get<api.Speaker[]>(`/recordings/${recordingId}/speakers`)).data;
@@ -20,6 +20,13 @@ export const mergeSpeakers = async (sourceIds: string[], targetId: string): Prom
 /** People, and speakers of other recordings, that sound alike. */
 export const speakerMatches = async (id: string): Promise<Matches> =>
   (await http.get<api.Matches>(`/speakers/${id}/matches`, { params: { limit: 5 } })).data;
+
+/** How many recordings have voiceprints that only match those of the same, older model. */
+export const outdatedVoiceprints = async (): Promise<number> =>
+  (await http.get<api.Voiceprints>('/voiceprints')).data.recordings_to_analyze;
+
+export const analyzeVoiceprintsAgain = async (): Promise<Job> =>
+  (await http.post<api.Job>('/voiceprints/analyze')).data;
 
 export const listIdentities = async (cursor?: string, q?: string): Promise<Page<Identity>> =>
   (

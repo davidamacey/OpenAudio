@@ -28,7 +28,9 @@ from tests.engine.fake_engine import SECRET, FakeEngine, off, serving
 from tests.job_fakes import FakeDb, FakeJobs, scope
 
 ENGINE = "http://ot-engine:8711"
-ALL: frozenset[EngineStep] = frozenset({"events", "emotion", "language", "noise"})
+ALL: frozenset[EngineStep] = frozenset(
+    {"diarization", "transcription", "events", "emotion", "language", "noise"}
+)
 
 
 @pytest.fixture
@@ -75,9 +77,7 @@ def test_the_steps_of_the_engine_are_the_ones_a_setting_may_name() -> None:
 def test_one_child_for_all_engine_steps(build: Any) -> None:
     kids = build([s for s in STEP_ORDER if s != "vad"])
     assert kinds(kids) == [
-        "diarization",
         "understand",
-        "transcription",
         "voice",
         "features",
         "quality",
@@ -85,16 +85,23 @@ def test_one_child_for_all_engine_steps(build: Any) -> None:
         "fingerprint",
         "caption",
     ]
-    assert kids[1].params["steps"] == ["events", "emotion", "language", "noise"]
-    assert kids[1].params["options"]["event_threshold"] == 0.6
+    assert kids[0].params["steps"] == [
+        "diarization",
+        "transcription",
+        "events",
+        "emotion",
+        "language",
+        "noise",
+    ]
+    assert kids[0].params["options"]["event_threshold"] == 0.6
 
 
 def test_no_model_here_does_a_step_of_the_engine(build: Any, saved: AnalysisSettings) -> None:
     """Whatever it lacks or the operator keeps off: its job says so."""
     saved.engine_steps_off = ["events"]
     kids = build(["diarization", "events", "emotion", "language"])
-    assert kinds(kids) == ["diarization", "understand"]
-    assert kids[1].params["steps"] == ["events", "emotion", "language"]
+    assert kinds(kids) == ["understand"]
+    assert kids[0].params["steps"] == ["diarization", "events", "emotion", "language"]
 
 
 def test_with_no_engine_set_up_the_steps_run_here(build: Any) -> None:
@@ -111,17 +118,31 @@ def test_a_step_only_the_engine_does_is_refused_without_it(build: Any) -> None:
     assert refused.value.code == "not_ready"
 
 
-def test_languages_are_told_first_when_the_engine_can(
+def test_languages_are_told_with_a_transcript_when_the_engine_can(
     build: Any, saved: AnalysisSettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(get_settings(), "transcription_provider", "local")
-    assert kinds(build(["transcription"])) == ["vad", "understand", "transcription"]
+    """In the same job: the engine knows where speech is from its own transcript."""
+
+    def steps() -> list[str]:
+        [kid] = build(["transcription"])
+        assert kid.kind == JobKind.understand
+        return kid.params["steps"]
+
+    assert steps() == ["transcription", "language"]
     assert kinds(build(["transcription"], "")) == ["transcription"]
     saved.engine_steps_off = ["language"]
-    assert kinds(build(["transcription"])) == ["transcription"], "asked for by nobody"
+    assert steps() == ["transcription"], "asked for by nobody"
     saved.engine_steps_off = []
     monkeypatch.setattr(get_settings(), "gpu_choice", "none")
-    assert kinds(build(["transcription"])) == ["transcription"], "nothing here can tell"
+    assert steps() == ["transcription"], "nothing here can tell"
+
+
+def test_a_step_here_still_needs_stored_speech(build: Any, saved: AnalysisSettings) -> None:
+    """The transcript of the engine stores no speech regions, and `voice` runs in another job."""
+    saved.engine_steps_off = ["language"]
+    kids = build(["transcription", "voice"])
+    assert kinds(kids) == ["vad", "understand", "voice"]
+    assert kinds(build(["diarization", "voice"])) == ["understand", "voice"]
 
 
 def test_a_tool_request_needs_no_model_here_for_what_the_engine_does() -> None:
@@ -177,21 +198,27 @@ def reasons() -> dict[str, str]:
 
 
 def test_what_is_off_has_the_engines_reason(asked: FakeEngine) -> None:
-    asked.features = ["jobs.analysis.affect", "jobs.analysis.language"]
+    asked.features = ["jobs.analysis.affect", "jobs.analysis.language", "jobs.asr"]
     asked.capabilities = [
         off("events", "not_installed", "ced-base"),
         off("emotion", "paused"),
+        off("speakers", "does_not_fit", "diar"),
         pb.CapabilityStatus(name="spoken_language", state="on"),
         pb.CapabilityStatus(name="noise_level", state="on after restart"),
     ]
-    assert reasons() == {"events": "not_installed", "emotion": "paused", "noise": "after_restart"}
+    assert reasons() == {
+        "diarization": "does_not_fit",
+        "events": "not_installed",
+        "emotion": "paused",
+        "noise": "after_restart",
+    }
 
 
 def test_an_engine_that_lists_no_capabilities_does_not_offer_what_it_has_no_feature_for(
     asked: FakeEngine,
 ) -> None:
-    asked.features = ["jobs.analysis.affect", "jobs.analysis.noise", "jobs.analysis.quality"]
-    assert reasons() == {"events": "not_offered", "language": "not_offered"}
+    asked.features = ["jobs.analysis.affect", "jobs.analysis.noise", "jobs.diarize"]
+    assert reasons() == dict.fromkeys(("transcription", "events", "language"), "not_offered")
 
 
 @pytest.fixture

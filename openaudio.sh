@@ -58,8 +58,17 @@ access_info() {
 }
 
 # Everything a start needs, looked at before anything is stopped, removed or started.
+warn_retired() {
+    local retired
+    retired="$(retired_settings | tr '\n' ' ')"
+    [[ -n "$retired" ]] || return 0
+    log_warn "Settings in .env without any effect: $retired"
+    log_warn "The audio engine transcribes now, not a separate server. ./setup-openaudio.sh removes them."
+}
+
 check_start() {
     require_env
+    warn_retired
     require_engine_settings
     docker compose config -q || die "settings are missing in .env: run ./setup-openaudio.sh"
     ensure_engine_secret

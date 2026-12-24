@@ -26,7 +26,7 @@ counts as none: setup and `start` stop with the reason and change nothing.
 - Who spoke when.
 - Sound events.
 - Emotion.
-- Transcription, also through OpenTranscribe.
+- Transcription.
 - Extract by description.
 - Language of each turn.
 - Quality scores.

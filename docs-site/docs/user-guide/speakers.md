@@ -29,3 +29,12 @@ The **Speakers** page lists people. Create, search, open, merge and delete them 
 > Screenshot pending: the Speakers page.
 
 A voice match is a similarity score from a model. Check it before you rely on it.
+
+## Voices of an older model
+
+Voices are only compared when the same model made their voiceprints. After a change of the speaker model, for example
+to the audio engine, recordings from before are matched with each other but not with new ones.
+
+The **Speakers** page then says how many recordings that is. Press **Analyze again** there to find their speakers
+with the current model. Nothing is analysed until you press it. People, their names and notes, the links to their
+recordings and your own edits stay.

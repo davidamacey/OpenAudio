@@ -57,7 +57,6 @@ download models.
 Text or audio leaves the machine only when you configure it:
 
 - `TEXT_LLM_URL` sends the text of the analysis, never the audio, to the language model server you name.
-- `TRANSCRIPTION_PROVIDER=opentranscribe` uploads the audio to your OpenTranscribe server.
 - Importing from a URL downloads from that address.
 
 ## Report a problem

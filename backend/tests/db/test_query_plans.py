@@ -31,11 +31,13 @@ from app.db.models import (
     RecordingQuestion,
     Speaker,
 )
+from app.repositories import analysis as analysis_repo
 from app.repositories import jobs as jobs_repo
 from app.repositories import labels as labels_repo
 from app.repositories import paging
 from app.repositories import recordings as rec_repo
 from app.repositories import speakers as speakers_repo
+from app.repositories import voiceprints as voiceprints_repo
 from tests.db import factories
 
 pytestmark = pytest.mark.db
@@ -77,6 +79,18 @@ def seeded(db: Session) -> dict[str, Any]:
     recs = [factories.recording(db) for _ in range(30)]
     run = factories.run(db, recs[0], ModelTask.diarization)
     spk = factories.speaker(db, recs[0], run, "SPEAKER_00", factories.unit(1))
+    person = Identity(name=f"person {uuid4()}", verified=False)
+    db.add(person)
+    db.flush()
+    spk.identity_id = person.id
+    # A library's speakers and runs, most of them of nobody.
+    for r in recs[1:]:
+        passes = [
+            factories.run(db, r, kind, like=run) for kind in (ModelTask.diarization, ModelTask.vad)
+        ]
+        for n in range(4):
+            factories.speaker(db, r, passes[0], f"SPEAKER_{n:02d}", factories.unit(n, noise=0.1))
+        passes[0].is_current = passes[1].is_current = True
     for i, r in enumerate(recs[:5]):
         factories.annotation(
             db,
@@ -108,7 +122,7 @@ def seeded(db: Session) -> dict[str, Any]:
     )
     db.flush()
     db.execute(text("ANALYZE"))
-    return {"recs": recs, "spk": spk}
+    return {"recs": recs, "spk": spk, "space": run.model_version_id, "person": person.id}
 
 
 CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
@@ -191,13 +205,43 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
     ),
     "speaker match": (
         "ix_speakers_embedding_vchordrq",
-        lambda db, _s: speakers_repo.nearest_speakers(
-            db, factories.unit(1), exclude_recording=-1, limit=5
+        lambda db, s: speakers_repo.nearest_speakers(
+            db, factories.unit(1), spaces=[s["space"]], exclude_recording=-1, limit=5
         ),
     ),
     "identity match": (
         "ix_identities_centroid_vchordrq",
-        lambda db, _s: speakers_repo.nearest_identities(db, factories.unit(1), 5),
+        lambda db, s: speakers_repo.nearest_identities(
+            db, factories.unit(1), spaces=[s["space"]], limit=5
+        ),
+    ),
+    "voiceprints of a person": (
+        "ix_speakers_identity_id",
+        lambda db, s: speakers_repo.embeddings_of_identity(db, s["person"], spaces=[s["space"]]),
+    ),
+    "newest space of a person": (
+        "ix_speakers_identity_id",
+        lambda db, s: voiceprints_repo.newest_of_identity(db, s["person"]),
+    ),
+    "newest space": (
+        "ix_analysis_runs_current_diarization",
+        lambda db, _s: voiceprints_repo.newest(db, by_engine=True),
+    ),
+    "recordings of an older space, counted": (
+        "ix_analysis_runs_current_diarization",
+        lambda db, s: voiceprints_repo.count_outside(db, [s["space"]]),
+    ),
+    "recordings of an older space": (
+        "ix_analysis_runs_current_diarization",
+        lambda db, s: voiceprints_repo.recordings_outside(db, [s["space"]]),
+    ),
+    "space of speakers": (
+        "pk_speakers",
+        lambda db, s: voiceprints_repo.of_speakers(db, [s["spk"].id]),
+    ),
+    "turns made by hand": (
+        "ix_annotations_recording_layer_start",
+        lambda db, s: analysis_repo.turns_by_hand(db, s["recs"][0].id),
     ),
     "speakers of a recording": (
         "uq_speakers_recording_id",

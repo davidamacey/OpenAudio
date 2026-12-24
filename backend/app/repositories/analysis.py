@@ -32,7 +32,8 @@ from app.db.models import (
 
 @dataclass(frozen=True)
 class SlotOutcome:
-    """How the engine ended one analysis slot, in its own words (`AnalysisSlotReport`)."""
+    """How the engine ended one part of a job: an analysis slot in its own words (`AnalysisSlotReport`), or
+    the speakers or the transcript."""
 
     slot: str
     state: str  # `done`, `partial`, `skipped` or `failed`
@@ -250,6 +251,20 @@ def turns_of_current(
     rows = db.execute(
         select(Annotation.start_s, Annotation.end_s, Annotation.speaker_id)
         .where(Annotation.recording_id == recording_id, Annotation.layer == layer)
+        .order_by(Annotation.start_s, Annotation.id)
+    )
+    return [(float(a), float(b), s) for a, b, s in rows]
+
+
+def turns_by_hand(db: Session, recording_id: int) -> list[tuple[float, float, int | None]]:
+    """Speaker turns a person made or edited. ix_annotations_recording_layer_start."""
+    rows = db.execute(
+        select(Annotation.start_s, Annotation.end_s, Annotation.speaker_id)
+        .where(
+            Annotation.recording_id == recording_id,
+            Annotation.layer == Layer.speaker,
+            Annotation.source != Source.model,
+        )
         .order_by(Annotation.start_s, Annotation.id)
     )
     return [(float(a), float(b), s) for a, b, s in rows]

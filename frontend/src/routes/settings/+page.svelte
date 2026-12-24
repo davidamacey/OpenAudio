@@ -127,8 +127,12 @@ Valve api_key: API_TOKEN in the .env of this server`;
               max="50"
               placeholder="Detect"
               bind:value={speakers}
+              aria-describedby="speakers-hint"
             />
           </label>
+          <p id="speakers-hint" class="text-meta text-fg-3">
+            The audio engine finds the number itself and does not use this one.
+          </p>
           <label class="label">
             Sound event threshold: {events.toFixed(2)}
             <input

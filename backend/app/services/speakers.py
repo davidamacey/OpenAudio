@@ -12,6 +12,7 @@ from app.core.errors import Conflict, Invalid, NotFound
 from app.db.models import Identity, Speaker
 from app.repositories import analysis as analysis_repo
 from app.repositories import speakers as repo
+from app.repositories import voiceprints as voiceprints_repo
 from app.schemas.common import Ref
 from app.schemas.speakers import IdentityMatch, Matches, SpeakerMatch, SpeakerMerge, SpeakerUpdate
 from app.schemas.speakers import Speaker as SpeakerOut
@@ -49,7 +50,15 @@ def get_row(db: Session, speaker_id: UUID, *, for_update: bool = False) -> Speak
 
 
 def refresh_centroid(db: Session, identity: Identity) -> None:
-    identity.centroid = centroid(repo.embeddings_of_identity(db, identity.id))
+    """The mean of the person's voiceprints in the space of the newest one; those of another model stay
+    out, and none are left where nobody of this person has a voiceprint."""
+    space = voiceprints_repo.newest_of_identity(db, identity.id)
+    mean = None
+    if space is not None:
+        comparable = voiceprints_repo.comparable(db, space)
+        mean = centroid(repo.embeddings_of_identity(db, identity.id, spaces=comparable))
+    identity.centroid = mean
+    identity.voice_space_id = space if mean is not None else None
 
 
 def refresh_centroids(db: Session, identity_ids: Iterable[int | None]) -> None:
@@ -86,7 +95,7 @@ def update_speaker(db: Session, speaker_id: UUID, body: SpeakerUpdate) -> Speake
 
 def merge_speakers(db: Session, body: SpeakerMerge) -> SpeakerOut:
     """Move every turn and word of the sources onto the target, then recompute its statistics and
-    voice embedding (speech-weighted) and delete the sources. An analysis that is writing its marks is
+    voice embedding (speech-weighted, of the sources its own model knows) and delete the sources. An analysis that is writing its marks is
     waited for, or reads the speakers that are left."""
     if body.target_id in body.source_ids:
         raise Invalid("a speaker cannot be merged into itself")
@@ -101,7 +110,10 @@ def merge_speakers(db: Session, body: SpeakerMerge) -> SpeakerOut:
     if any(s.recording_id != target.recording_id for s in sources):
         raise Conflict("only speakers of the same recording can be merged")
     group = [target, *sources]
-    with_vectors = [s for s in group if s.embedding is not None]
+    spaces = voiceprints_repo.of_speakers(db, [s.id for s in group])
+    own = spaces.get(target.id)
+    comparable = voiceprints_repo.comparable(db, own) if own is not None else []
+    with_vectors = [s for s in group if s.embedding is not None and spaces.get(s.id) in comparable]
     target.embedding = centroid(
         [list(map(float, s.embedding)) for s in with_vectors if s.embedding is not None],
         [s.speech_s for s in with_vectors],
@@ -118,13 +130,20 @@ def merge_speakers(db: Session, body: SpeakerMerge) -> SpeakerOut:
 
 
 def matches(db: Session, speaker_id: UUID, *, limit: int) -> Matches:
-    """Top N identities and other recordings' speakers by cosine similarity (vchordrq)."""
+    """Top N identities and other recordings' speakers by cosine similarity (vchordrq), among those
+    whose voiceprint may be compared with this one."""
     spk = get_row(db, speaker_id)
-    if spk.embedding is None:
-        raise Conflict("this speaker has no voice embedding; run diarization", code="no_embedding")
+    space = voiceprints_repo.of_speakers(db, [spk.id]).get(spk.id)
+    if spk.embedding is None or space is None:
+        raise Conflict(
+            "this speaker has no voiceprint: too little speech to make one", code="no_embedding"
+        )
     vector = [float(x) for x in spk.embedding]
-    idents = repo.nearest_identities(db, vector, limit)
-    others = repo.nearest_speakers(db, vector, exclude_recording=spk.recording_id, limit=limit)
+    spaces = voiceprints_repo.comparable(db, space)
+    idents = repo.nearest_identities(db, vector, spaces=spaces, limit=limit)
+    others = repo.nearest_speakers(
+        db, vector, spaces=spaces, exclude_recording=spk.recording_id, limit=limit
+    )
     wired = to_wire(db, [s for s, _ in others])
     recs = repo.recording_refs(db, [s.recording_id for s, _ in others])
     return Matches(

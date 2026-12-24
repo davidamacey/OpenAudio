@@ -8,6 +8,7 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Double,
     ForeignKey,
     Index,
@@ -34,10 +35,17 @@ class Identity(IdMixin, PublicIdMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(Text)
     notes: Mapped[str | None] = mapped_column(Text)
     centroid: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    # The model whose voiceprints the centroid is the mean of (`app.analysis.voice_space`). Kept here,
+    # because the speakers it was made of may be analysed again or deleted.
+    voice_space_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("model_versions.id", ondelete="RESTRICT")
+    )
     verified: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
     __table_args__ = (
+        CheckConstraint("(centroid IS NULL) = (voice_space_id IS NULL)", name="centroid_has_space"),
         Index("uq_identities_lower_name", func.lower(text("name")), unique=True),
+        Index("ix_identities_voice_space_id", "voice_space_id"),
         # GET /identities, newest first, cursor (created_at, id).
         Index("ix_identities_created_at_id", text("created_at DESC"), text("id DESC")),
         # Speaker match against identities (cosine).

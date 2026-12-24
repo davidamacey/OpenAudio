@@ -78,8 +78,7 @@ The worker unloads idle models and tries once more. If it still fails:
 ## The app does not start after editing .env
 
 A placeholder or empty `POSTGRES_PASSWORD` or `REDIS_PASSWORD` is refused. So is
-`TRANSCRIPTION_PROVIDER=opentranscribe` without the URL and token, and `*` in `CORS_ALLOW_ORIGINS`. The log of
-`backend` names the setting.
+`*` in `CORS_ALLOW_ORIGINS`. The log of `backend` names the setting.
 
 `no card chosen` means that `GPU_DEVICE_ID` is empty: set it to a card of `nvidia-smi -L`, or to `none`.
 `this .env is from before the audio engine` means that setup has to run once, to ask for the card.

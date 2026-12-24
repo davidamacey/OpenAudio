@@ -36,6 +36,8 @@ SLOTS = (
     "delivery",
     "noise",
 )
+# The speech parts of a job, which end as a slot does. Not in the contract's list: they have no report.
+SPEECH_SLOTS = ("diarization", "transcription")
 SLOT_STATES = ("done", "partial", "skipped", "failed")
 # Codes a newer engine may add to: stored as it sends them, only their form is checked.
 _CODE = "'^[a-z][a-z0-9_-]{0,63}$'"
@@ -84,7 +86,7 @@ class AnalysisRun(IdMixin, TimestampMixin, Base):
         DateTime(timezone=True), server_default=text("now()")
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # What the engine reported of its analysis slot; null for a run made by a Python step.
+    # How the engine ended this part of a job; null for a run made by a Python step.
     slot: Mapped[str | None] = mapped_column(Text)
     slot_state: Mapped[str | None] = mapped_column(Text)
     slot_reason: Mapped[str | None] = mapped_column(Text)
@@ -94,7 +96,7 @@ class AnalysisRun(IdMixin, TimestampMixin, Base):
     search_key: Mapped[str] = mapped_column(Text, server_default=text("''"))
 
     __table_args__ = (
-        CheckConstraint(_one_of("slot", SLOTS), name="slot_known"),
+        CheckConstraint(_one_of("slot", (*SLOTS, *SPEECH_SLOTS)), name="slot_known"),
         CheckConstraint(_one_of("slot_state", SLOT_STATES), name="slot_state_known"),
         CheckConstraint("(slot IS NULL) = (slot_state IS NULL)", name="slot_has_state"),
         CheckConstraint(
@@ -128,6 +130,12 @@ class AnalysisRun(IdMixin, TimestampMixin, Base):
         Index("ix_analysis_runs_recording_id", "recording_id"),
         Index("ix_analysis_runs_job_id", "job_id"),
         Index("ix_analysis_runs_model_version_id", "model_version_id"),
+        # The newest voiceprint space, and the recordings outside it.
+        Index(
+            "ix_analysis_runs_current_diarization",
+            "id",
+            postgresql_where=text("is_current AND kind = 'diarization'"),
+        ),
     )
 
 

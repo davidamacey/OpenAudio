@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db.enums import Layer
 from app.db.models import (
+    AnalysisRun,
     Annotation,
     CollectionRecording,
     Identity,
@@ -79,13 +80,14 @@ def identities_by_ids(db: Session, ids: Sequence[int]) -> dict[int, Identity]:
 
 
 def nearest_identities(
-    db: Session, embedding: list[float], limit: int
+    db: Session, embedding: list[float], *, spaces: Sequence[int], limit: int
 ) -> list[tuple[Identity, float]]:
-    """ix_identities_centroid_vchordrq: ORDER BY centroid <=> :e LIMIT n (cosine distance)."""
+    """ix_identities_centroid_vchordrq: ORDER BY centroid <=> :e LIMIT n (cosine distance), among the
+    centroids of `spaces` (`voiceprints.comparable`)."""
     distance = Identity.centroid.cosine_distance(embedding)
     rows = db.execute(
         select(Identity, distance.label("d"))
-        .where(Identity.centroid.is_not(None))
+        .where(Identity.centroid.is_not(None), Identity.voice_space_id.in_(spaces))
         .order_by(distance)
         .limit(limit)
     )
@@ -93,13 +95,24 @@ def nearest_identities(
 
 
 def nearest_speakers(
-    db: Session, embedding: list[float], *, exclude_recording: int, limit: int
+    db: Session,
+    embedding: list[float],
+    *,
+    spaces: Sequence[int],
+    exclude_recording: int,
+    limit: int,
 ) -> list[tuple[Speaker, float]]:
-    """ix_speakers_embedding_vchordrq: top N other recordings' speakers by cosine."""
+    """ix_speakers_embedding_vchordrq and pk_analysis_runs: top N other recordings' speakers by cosine,
+    among the voiceprints of `spaces` (`voiceprints.comparable`)."""
     distance = Speaker.embedding.cosine_distance(embedding)
     rows = db.execute(
         select(Speaker, distance.label("d"))
-        .where(Speaker.embedding.is_not(None), Speaker.recording_id != exclude_recording)
+        .join(AnalysisRun, AnalysisRun.id == Speaker.run_id)
+        .where(
+            Speaker.embedding.is_not(None),
+            Speaker.recording_id != exclude_recording,
+            AnalysisRun.model_version_id.in_(spaces),
+        )
         .order_by(distance)
         .limit(limit)
     )
@@ -210,10 +223,17 @@ def speakers_of_identity(
     return list(db.scalars(stmt.order_by(Speaker.id).limit(limit + 1)))
 
 
-def embeddings_of_identity(db: Session, identity_id: int) -> list[list[float]]:
+def embeddings_of_identity(
+    db: Session, identity_id: int, *, spaces: Sequence[int]
+) -> list[list[float]]:
+    """ix_speakers_identity_id: the person's voiceprints that may be averaged."""
     rows = db.scalars(
-        select(Speaker.embedding).where(
-            Speaker.identity_id == identity_id, Speaker.embedding.is_not(None)
+        select(Speaker.embedding)
+        .join(AnalysisRun, AnalysisRun.id == Speaker.run_id)
+        .where(
+            Speaker.identity_id == identity_id,
+            Speaker.embedding.is_not(None),
+            AnalysisRun.model_version_id.in_(spaces),
         )
     )
     return [list(map(float, e)) for e in rows if e is not None]

@@ -138,6 +138,34 @@ set_env_value() {
     mv "$tmp" "$file"
 }
 
+# remove_env_value KEY [FILE]: drop every KEY line that get_env_value reads. A comment stays.
+remove_env_value() {
+    local key="$1" file="${2:-.env}" tmp
+    tmp="$(mktemp "${file}.XXXXXX")"
+    KEY="$key" awk '
+        {
+            line = $0
+            sub(/^[ \t]+/, "", line)
+            k = ENVIRON["KEY"]
+            if (substr(line, 1, length(k)) == k && substr(line, length(k) + 1) ~ /^[ \t]*[=:]/) next
+            print
+        }
+    ' "$file" > "$tmp"
+    chmod 600 "$tmp"
+    mv "$tmp" "$file"
+}
+
+# Settings of an earlier version: transcription through a separate server. The audio engine transcribes.
+RETIRED_SETTINGS=(TRANSCRIPTION_PROVIDER OPENTRANSCRIBE_URL OPENTRANSCRIBE_API_TOKEN OPENTRANSCRIBE_TIMEOUT_S)
+
+# retired_settings [FILE]: the names of those that are still there, never a value.
+retired_settings() {
+    local key file="${1:-.env}"
+    for key in "${RETIRED_SETTINGS[@]}"; do
+        ! grep -Eq "^[[:space:]]*${key}[[:space:]]*[=:]" "$file" || printf '%s\n' "$key"
+    done
+}
+
 require_docker() {
     command -v docker > /dev/null 2>&1 || die "docker is not installed: https://docs.docker.com/get-docker/"
     docker info > /dev/null 2>&1 || die "the Docker daemon is not reachable; start it and try again"

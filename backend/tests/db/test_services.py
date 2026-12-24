@@ -190,10 +190,8 @@ def test_speaker_merge_rejects_self_and_recomputes(db: Session) -> None:
 
 def test_the_same_voice_in_another_recording_ranks_its_identity_first(db: Session) -> None:
     rec1, rec2 = factories.recording(db), factories.recording(db)
-    run1, run2 = (
-        factories.run(db, rec1, ModelTask.diarization),
-        factories.run(db, rec2, ModelTask.diarization),
-    )
+    run1 = factories.run(db, rec1, ModelTask.diarization)
+    run2 = factories.run(db, rec2, ModelTask.diarization, like=run1)
     alice1 = factories.speaker(db, rec1, run1, "SPEAKER_00", factories.unit(3, noise=0.05, seed=1))
     bob = factories.speaker(db, rec1, run1, "SPEAKER_01", factories.unit(7))
     alice2 = factories.speaker(db, rec2, run2, "SPEAKER_00", factories.unit(3, noise=0.05, seed=2))

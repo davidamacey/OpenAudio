@@ -11,10 +11,12 @@ import pytest
 
 from app.db.models import Identity, Speaker
 from app.repositories import speakers as repo
+from app.repositories import voiceprints
 from app.schemas.speakers import IdentityCreate, SpeakerMerge
 from app.services import identities, speakers
 
 X, Y = [1.0, 0.0], [0.0, 1.0]
+SPACE = 7  # one model made every voiceprint here
 
 
 def _speaker(pk: int, identity_id: int | None, vector: list[float]) -> Speaker:
@@ -51,8 +53,10 @@ def _world(
     fakes = {
         "by_public_id": by_public_id,
         "by_public_ids": lambda _db, ids: [s for s in rows if s.public_id in ids],
-        "embeddings_of_identity": lambda _db, iid: [
-            list(s.embedding) for s in rows if s.identity_id == iid and s not in deleted
+        "embeddings_of_identity": lambda _db, iid, spaces: [
+            list(s.embedding)
+            for s in rows
+            if s.identity_id == iid and s not in deleted and SPACE in spaces
         ],
         "identities_by_ids": lambda _db, ids: {i: idents[i] for i in ids if i in idents},
         "identity_name_taken": lambda _db, _name: False,
@@ -63,6 +67,9 @@ def _world(
     }
     for name, fake in fakes.items():
         monkeypatch.setattr(repo, name, fake)
+    monkeypatch.setattr(voiceprints, "of_speakers", lambda _db, ids: dict.fromkeys(ids, SPACE))
+    monkeypatch.setattr(voiceprints, "comparable", lambda _db, space: [space])
+    monkeypatch.setattr(voiceprints, "newest_of_identity", lambda *_: SPACE)
     return db
 
 
@@ -78,7 +85,7 @@ def test_new_identity_recomputes_the_one_it_took_speakers_from(
     db = _world(monkeypatch, [moved, kept], idents)
     identities.create_identity(db, IdentityCreate(name="New", speaker_ids=[moved.public_id]))
     assert idents[1].centroid == pytest.approx(Y)
-    assert idents[99].centroid == pytest.approx(X)
+    assert idents[99].centroid == pytest.approx(X) and idents[99].voice_space_id == SPACE
 
 
 def test_merging_speakers_recomputes_the_identities_of_the_sources(
@@ -90,4 +97,4 @@ def test_merging_speakers_recomputes_the_identities_of_the_sources(
     speakers.merge_speakers(
         db, SpeakerMerge(source_ids=[source.public_id], target_id=target.public_id)
     )
-    assert idents[5].centroid is None
+    assert (idents[5].centroid, idents[5].voice_space_id) == (None, None)

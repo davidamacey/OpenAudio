@@ -28,7 +28,7 @@ AnalysisStep = Literal[
     "noise",
 ]
 # Those the audio engine can do (`jobs.params.ENGINE_STEPS`).
-EngineStep = Literal["events", "emotion", "language", "noise"]
+EngineStep = Literal["diarization", "transcription", "events", "emotion", "language", "noise"]
 ANALYSIS_STEPS: tuple[AnalysisStep, ...] = (
     "vad",
     "diarization",
@@ -127,6 +127,9 @@ class Peaks(BaseModel):
 
 
 class AnalyzeOptions(Wire):
+    """The speaker counts are for an install without the audio engine: the engine finds the number of
+    speakers itself, and a job that was given one says that it was not used."""
+
     num_speakers: int | None = Field(default=None, ge=1, le=50)
     min_speakers: int | None = Field(default=None, ge=1, le=50)
     max_speakers: int | None = Field(default=None, ge=1, le=50)

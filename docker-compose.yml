@@ -39,10 +39,6 @@ x-env: &env
   GPU_MEMORY_LIMIT_GB: ${GPU_MEMORY_LIMIT_GB:-}
   MODEL_IDLE_TIMEOUT: ${MODEL_IDLE_TIMEOUT:-300}
   # No value: passed only when set, so the application's own default applies otherwise.
-  TRANSCRIPTION_PROVIDER:
-  OPENTRANSCRIBE_URL:
-  OPENTRANSCRIBE_API_TOKEN:
-  OPENTRANSCRIBE_TIMEOUT_S:
   TEXT_LLM_URL:
   TEXT_LLM_MODEL:
   TEXT_LLM_API_KEY:

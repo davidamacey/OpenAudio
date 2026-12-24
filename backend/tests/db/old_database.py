@@ -14,6 +14,7 @@ from uuid import UUID
 from alembic import command
 from sqlalchemy import Engine, create_engine, text
 
+from app.db.session import get_engine, get_worker_engine
 from tests.db.conftest import alembic_config
 
 
@@ -117,3 +118,6 @@ def database_at(database_url: str, revision: str) -> Iterator[Old]:
         # An emptied database at head, whatever state the test left.
         command.downgrade(cfg, "base")
         command.upgrade(cfg, "head")
+        # The application's connections may hold plans prepared for the tables of before.
+        for application in (get_engine, get_worker_engine):
+            application().dispose()

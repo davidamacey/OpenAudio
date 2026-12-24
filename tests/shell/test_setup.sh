@@ -49,15 +49,14 @@ compose_files() {
 prod="docker-compose.yml:docker-compose.prod.yml"
 dev="docker-compose.yml:docker-compose.override.yml"
 
-run_setup MODEL_STORE_DIR="$tmp/store" GPU_DEVICE_ID=2 OPENTRANSCRIBE_URL=http://transcribe:8080
+run_setup MODEL_STORE_DIR="$tmp/store" GPU_DEVICE_ID=2 TEXT_LLM_URL=http://llm:8000/v1
 env_file="$project/.env"
 password="$(get_env_value POSTGRES_PASSWORD "$env_file")"
 check "a database password is generated" 48 "${#password}"
 check "no placeholder is left" "" "$(grep CHANGE_ME "$env_file" || true)"
 check "settings from the environment are written" "$tmp/store" "$(get_env_value MODEL_STORE_DIR "$env_file")"
 check "the GPU is written" 2 "$(get_env_value GPU_DEVICE_ID "$env_file")"
-check "optional settings can be set too" "http://transcribe:8080" \
-    "$(get_env_value OPENTRANSCRIBE_URL "$env_file")"
+check "optional settings can be set too" "http://llm:8000/v1" "$(get_env_value TEXT_LLM_URL "$env_file")"
 check "the model store is created" yes "$([[ -d "$tmp/store" ]] && echo yes)"
 check "a clone uses the published images" "$prod" "$(compose_files)"
 version="$(< "$ROOT/VERSION")"
@@ -76,7 +75,22 @@ check "a second run keeps the password" "$password" "$(get_env_value POSTGRES_PA
 check "a second run keeps the model store" "$tmp/store" "$(get_env_value MODEL_STORE_DIR "$env_file")"
 check_contains "a variable nothing reads is reported" "RETIRED_SETTING" "$(cat "$tmp/err")"
 check "its value is not printed" "" "$(grep -F 'old-value' "$tmp/err" || true)"
-check "a known optional setting is not reported" "" "$(grep -F 'OPENTRANSCRIBE_URL' "$tmp/err" || true)"
+check "a known optional setting is not reported" "" "$(grep -F 'TEXT_LLM_URL' "$tmp/err" || true)"
+check "and nothing is said of a separate transcription server" "" "$(grep -F 'transcription server' "$tmp/err" || true)"
+
+# A separate transcription server, which an earlier version could use.
+lines="$(wc -l < "$env_file")"
+printf '%s\n' TRANSCRIPTION_PROVIDER=opentranscribe 'OPENTRANSCRIBE_URL = "http://old:8080"' \
+    OPENTRANSCRIBE_API_TOKEN=made-up-token OPENTRANSCRIBE_TIMEOUT_S=60 >> "$env_file"
+run_setup
+check "an old setting is removed" "" "$(grep -E '^(TRANSCRIPTION_PROVIDER|OPENTRANSCRIBE_)' "$env_file" || true)"
+check "and nothing else is" "$lines" "$(wc -l < "$env_file")"
+check_contains "with a notice that names it" \
+    "TRANSCRIPTION_PROVIDER OPENTRANSCRIBE_URL OPENTRANSCRIBE_API_TOKEN OPENTRANSCRIBE_TIMEOUT_S" "$(cat "$tmp/err")"
+check_contains "and says what transcribes now" "audio engine transcribes" "$(cat "$tmp/err")"
+check "without a value" "" "$(grep -E 'made-up-token|old:8080' "$tmp/err" || true)"
+run_setup
+check "and once" "" "$(grep -F 'transcription server' "$tmp/err" || true)"
 check "a second run keeps the API token" "$token" "$(get_env_value API_TOKEN "$env_file")"
 set_env_value IMAGE_TAG latest "$env_file"
 run_setup

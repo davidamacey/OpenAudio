@@ -101,6 +101,65 @@ def assign_speakers(
     return out
 
 
+def covering_speakers(
+    items: Sequence[Timed], turns: Sequence[tuple[float, float, int | None]]
+) -> list[int | None]:
+    """For each span, the speaker of the turn its middle lies in, or None where there is none. Of several
+    the one that starts last."""
+    ordered = sorted((t for t in turns if t[2] is not None), key=lambda t: t[:2])
+    starts = [t[0] for t in ordered]
+    reach = list(accumulate((t[1] for t in ordered), max))
+    out: list[int | None] = []
+    for item in items:
+        middle = (item.start_s + item.end_s) / 2
+        found = None
+        for i in reversed(range(bisect_right(starts, middle))):
+            if reach[i] <= middle:
+                break
+            if ordered[i][1] > middle:
+                found = ordered[i][2]
+                break
+        out.append(found)
+    return out
+
+
+def same_speakers(
+    old: Sequence[tuple[float, float, int | None]], new: Sequence[tuple[float, float, int | None]]
+) -> dict[int, int]:
+    """Old speaker -> new speaker, where two passes over one recording found the same person: each has
+    more time in common with the other than with anybody else, and at least half of what the one who
+    speaks less says."""
+    seconds: dict[int, float] = defaultdict(float)
+    shared: dict[tuple[int, int], float] = defaultdict(float)
+    later = sorted((t for t in new if t[2] is not None), key=lambda t: t[:2])
+    starts = [t[0] for t in later]
+    reach = list(accumulate((t[1] for t in later), max))
+    for start, end, speaker in later:
+        assert speaker is not None
+        seconds[speaker] += end - start
+    of_old: dict[int, float] = defaultdict(float)
+    for start, end, speaker in old:
+        if speaker is None:
+            continue
+        of_old[speaker] += end - start
+        for i in reversed(range(bisect_right(starts, end))):
+            if reach[i] <= start:
+                break
+            t0, t1, other = later[i]
+            if other is not None and (common := overlap(start, end, t0, t1)) > 0:
+                shared[speaker, other] += common
+    best_new: dict[int, int] = {}
+    best_old: dict[int, int] = {}
+    for (a, b), _ in sorted(shared.items(), key=lambda kv: (-kv[1], kv[0])):
+        best_new.setdefault(a, b)
+        best_old.setdefault(b, a)
+    return {
+        a: b
+        for a, b in best_new.items()
+        if best_old[b] == a and shared[a, b] >= min(of_old[a], seconds[b]) / 2
+    }
+
+
 def emotion_spans(
     turns: Sequence[tuple[float, float, int | None]], min_s: float, max_s: float
 ) -> list[tuple[float, float, int | None]]:

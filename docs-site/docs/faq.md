@@ -27,7 +27,7 @@ It depends on the model that made them. Some licences are non-commercial. See [M
 
 ## Can I use my own transcription server?
 
-You can use an [OpenTranscribe](./user-guide/transcription.md#using-opentranscribe) server.
+No. The audio engine [transcribes](./user-guide/transcription.md), in the same job as the rest of the analysis.
 
 ## Can I run two copies?
 
