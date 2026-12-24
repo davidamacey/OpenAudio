@@ -105,7 +105,6 @@ LANGUAGE_KEY = "speechbrain/lang-id-voxlingua107-ecapa"
 CLAP_KEY = "laion/clap2-large-audioxl-s1B"
 MOS_KEY = "distillmos"
 AESTHETICS_KEY = "facebook/audiobox-aesthetics"
-ANTISPOOF_KEYS = ("Speech-Arena-2025/DF_Arena_1B_V_1",)
 VOXTRAL_KEY = "mistralai/Voxtral-Mini-3B-2507"
 LISTEN_KEYS = (VOXTRAL_KEY,)
 TEXT_LLM_KEY = "text-llm"
@@ -281,18 +280,6 @@ SPECS: tuple[ModelSpec, ...] = (
         ("audio-quality", "production-quality"),
         "Production quality, complexity, enjoyment and usefulness of any audio (1 to 10).",
         10.0,
-    ),
-    ModelSpec(
-        ANTISPOOF_KEYS[0],
-        ModelTask.antispoof,
-        "non-commercial (see the model card)",
-        6.0,
-        _hub(ANTISPOOF_KEYS[0]),
-        "antispoof:DfArena",
-        "gpu",
-        ("synthetic-speech-hint", "deepfake-detection"),
-        "A hint that a voice may be synthetic; detectors are often wrong, so it is never proof.",
-        20.0,
     ),
     ModelSpec(
         VOXTRAL_KEY,

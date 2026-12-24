@@ -40,7 +40,6 @@ TASKS = (
     "language",
     "audio_embedding",
     "captioning",
-    "antispoof",
 )
 STATUSES = ("required", "fallback", "support")
 RUNS_ON = ("CPU", "GPU", "data file")

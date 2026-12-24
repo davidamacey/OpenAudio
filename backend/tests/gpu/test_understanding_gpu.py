@@ -2,8 +2,7 @@
 section 6): each loads from the store, gives output of the right shape and range, and stays within
 its declared VRAM. Run: `docker compose exec celery-gpu-worker pytest -m gpu --timeout=900`.
 
-Samples come from scripts/download-samples.py; the synthetic-speech and Thai clips are lane B's
-additions (`synthetic/kokoro_speech.wav`, `language/udhr_th.wav`).
+Samples come from scripts/download-samples.py.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ from app.ml.runtime import (
     AudioLanguageModel,
     LanguageIdentifier,
     QualityScorer,
-    SpoofDetector,
 )
 from app.sound import audio
 from tests.gpu.test_runners_gpu import runner_for
@@ -94,29 +92,6 @@ def test_aesthetics_give_four_axes_in_range() -> None:
         out = runner.score(speech("diarization/english_speech.wav"), speech=True)
         for value in (out.pq, out.pc, out.ce, out.cu):
             assert value is not None and 0.0 <= value <= 10.5
-
-
-@pytest.mark.parametrize("key", catalog.ANTISPOOF_KEYS)
-def test_spoof_scores_rank_the_synthetic_clip_above_real_speech(key: str) -> None:
-    for runner in within_budget(key):
-        assert isinstance(runner, SpoofDetector)
-        step = int(runner.window_s * runner.sample_rate)
-
-        def score(rel: str, detector: SpoofDetector = runner, size: int = step) -> float:
-            return detector.score(speech(rel)[:size]).score
-
-        real = [
-            score(rel)
-            for rel in (
-                "diarization/english_speech.wav",
-                "diarization/german_speech.wav",
-                "diarization/two_speakers.wav",
-            )
-        ]
-        fake = score("synthetic/kokoro_speech.wav")
-        assert all(0.0 <= s <= 1.0 for s in [*real, fake])
-        assert fake > max(real)
-        assert sum(s < 0.8 for s in real) >= 2
 
 
 def test_voxtral_captions_and_counts_speakers() -> None:

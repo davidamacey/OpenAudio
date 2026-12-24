@@ -22,7 +22,7 @@ def test_steps_run_in_order_with_their_dependencies(
     ("asked", "detect", "runs"),
     [
         (["voice"], False, ["vad", "voice"]),
-        (["synthetic", "diarization"], False, ["diarization", "synthetic"]),
+        (["voice", "diarization"], False, ["diarization", "voice"]),
         (["quality", "embed"], False, ["vad", "quality", "embed"]),
         (["transcription"], True, ["vad", "language", "transcription"]),
         (["transcription"], False, ["transcription"]),

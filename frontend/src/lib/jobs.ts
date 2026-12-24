@@ -1,5 +1,4 @@
 import type { Job, JobKind, JobStatus } from './api/models';
-import type { OfferedKind } from './offered';
 
 const DONE: JobStatus[] = ['succeeded', 'failed', 'cancelled', 'skipped'];
 
@@ -23,7 +22,7 @@ export const STATUS_LOOK: Record<JobStatus, { chip: string; label: string }> = {
   skipped: { chip: '', label: 'Skipped' },
 };
 
-export const KIND_LABEL: Record<OfferedKind, string> = {
+export const KIND_LABEL: Record<JobKind, string> = {
   ingest: 'Import',
   url_import: 'URL import',
   analyze: 'Analysis',

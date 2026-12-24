@@ -1,5 +1,5 @@
-"""Pure post-processing for quality scores, the synthetic-voice hint and search results (understanding
-plan 3.4, 3.5). No I/O; unit tested."""
+"""Pure post-processing for quality scores and search results (understanding plan 3.4,
+3.5). No I/O; unit tested."""
 
 from __future__ import annotations
 
@@ -13,14 +13,6 @@ from app.analysis.logic import overlap
 
 SILENT_DBFS = -60.0
 MAX_QUALITY_WINDOWS = 1440
-SYNTHETIC_HINT = (
-    "Possibly synthetic voice (score {score:.2f}). Detectors are often wrong on new voices, phone "
-    "audio and noisy recordings, so treat this as a hint, not proof."
-)
-
-
-def synthetic_hint(score: float) -> str:
-    return SYNTHETIC_HINT.format(score=score)
 
 
 def rms_dbfs(audio: np.ndarray) -> float:
@@ -108,21 +100,6 @@ def bounded(
             ).as_dict()
         )
     return out
-
-
-# ---- synthetic voice ----------------------------------------------------------------------------
-
-
-def speaker_scores(scored: Iterable[tuple[int | None, float, float]]) -> dict[int, float]:
-    """Duration-weighted mean score per speaker from (speaker id, seconds, score)."""
-    sums: dict[int, float] = defaultdict(float)
-    weights: dict[int, float] = defaultdict(float)
-    for speaker, seconds, score in scored:
-        if speaker is None or seconds <= 0:
-            continue
-        sums[speaker] += score * seconds
-        weights[speaker] += seconds
-    return {k: min(1.0, max(0.0, sums[k] / weights[k])) for k in sums}
 
 
 # ---- search -------------------------------------------------------------------------------------

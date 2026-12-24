@@ -16,7 +16,7 @@ is pinned to a revision and checked against its size and checksum.
 
 ## Size
 
-The full set is about 36 GB. [Models](../models/overview.md) lists each model with its size and licence.
+The full set is about 31 GB. [Models](../models/overview.md) lists each model with its size and licence.
 
 ## Gated models
 

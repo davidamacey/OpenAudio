@@ -106,7 +106,6 @@
                 "quality",
                 "embed",
                 "voice",
-                "synthetic",
                 "caption",
                 "fingerprint"
               ],
@@ -181,13 +180,6 @@
             ],
             "title": "Num Speakers"
           },
-          "synthetic_threshold": {
-            "default": 0.8,
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Synthetic Threshold",
-            "type": "number"
-          },
           "vad_threshold": {
             "default": 0.5,
             "maximum": 0.95,
@@ -218,7 +210,6 @@
                 "quality",
                 "embed",
                 "voice",
-                "synthetic",
                 "caption",
                 "fingerprint"
               ],
@@ -2084,7 +2075,6 @@
           "quality",
           "embed",
           "voice",
-          "synthetic",
           "caption",
           "fingerprint",
           "find_clip",
@@ -2348,8 +2338,7 @@
           "transcript",
           "label",
           "language",
-          "caption",
-          "synthetic"
+          "caption"
         ],
         "title": "Layer",
         "type": "string"
@@ -2558,7 +2547,6 @@
           "language",
           "audio_embedding",
           "captioning",
-          "antispoof",
           "fingerprint",
           "voice"
         ],
@@ -2584,7 +2572,6 @@
               "ask",
               "quality",
               "languages",
-              "synthetic",
               "voice",
               "find"
             ],
@@ -3902,17 +3889,6 @@
             "title": "Speech S",
             "type": "number"
           },
-          "synthetic_score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Synthetic Score"
-          },
           "voice_stats": {
             "anyOf": [
               {
@@ -4198,7 +4174,6 @@
               "ask",
               "quality",
               "languages",
-              "synthetic",
               "voice",
               "find"
             ],
@@ -13565,7 +13540,6 @@
                       "ask",
                       "quality",
                       "languages",
-                      "synthetic",
                       "voice",
                       "find"
                     ],

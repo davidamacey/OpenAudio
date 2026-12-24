@@ -1,7 +1,6 @@
 /** How a model task is shown: the job in the reader's words, its icon and its colour. */
 import type { ModelInfo } from '#lib/api/models.js';
 import type { IconName } from '#lib/components/ui/iconRegistry.js';
-import type { OfferedTask } from '#lib/offered.js';
 
 // Which models do a job comes from the server.
 interface ModelJob {
@@ -10,7 +9,7 @@ interface ModelJob {
   tint: string;
 }
 
-export const JOBS: Record<OfferedTask, ModelJob> = {
+export const JOBS: Record<ModelInfo['task'], ModelJob> = {
   enhance: {
     name: 'Noise removal',
     icon: 'wand-sparkles',

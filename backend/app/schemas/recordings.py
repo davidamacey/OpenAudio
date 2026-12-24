@@ -23,7 +23,6 @@ AnalysisStep = Literal[
     "quality",
     "embed",
     "voice",
-    "synthetic",
     "caption",
     "fingerprint",
 ]
@@ -38,7 +37,6 @@ ANALYSIS_STEPS: tuple[AnalysisStep, ...] = (
     "quality",
     "embed",
     "voice",
-    "synthetic",
     "caption",
     "fingerprint",
 )
@@ -131,7 +129,6 @@ class AnalyzeOptions(Wire):
     language: str | None = Field(default=None, min_length=2, max_length=8)
     event_threshold: float = Field(default=0.3, ge=0.0, le=1.0)
     vad_threshold: float = Field(default=0.5, ge=0.05, le=0.95)
-    synthetic_threshold: float = Field(default=0.8, ge=0.0, le=1.0)
 
 
 class AnalyzeRequest(Wire):

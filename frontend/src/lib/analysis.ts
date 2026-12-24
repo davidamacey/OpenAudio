@@ -1,5 +1,4 @@
 import type { AnalysisStep } from './api/models';
-import type { OfferedStep } from './offered';
 
 interface Step {
   value: AnalysisStep;
@@ -31,9 +30,9 @@ const BY_STEP = {
     hint: 'A sentence about what is heard',
     optional: true,
   },
-} satisfies Record<OfferedStep, Omit<Step, 'value'>>;
+} satisfies Record<AnalysisStep, Omit<Step, 'value'>>;
 
-export const STEPS: Step[] = (Object.keys(BY_STEP) as OfferedStep[]).map((value) => ({
+export const STEPS: Step[] = (Object.keys(BY_STEP) as AnalysisStep[]).map((value) => ({
   value,
   ...BY_STEP[value],
 }));

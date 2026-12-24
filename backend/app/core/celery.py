@@ -24,7 +24,6 @@ GPU_KINDS = frozenset(
         JobKind.language,
         JobKind.quality,
         JobKind.embed,
-        JobKind.synthetic,
         JobKind.caption,
         JobKind.ask_audio,
     }

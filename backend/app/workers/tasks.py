@@ -43,7 +43,6 @@ HANDLERS: dict[JobKind, str] = {
     JobKind.language: "language:run_language",
     JobKind.quality: "measures:run_quality",
     JobKind.voice: "measures:run_voice",
-    JobKind.synthetic: "measures:run_synthetic",
     JobKind.embed: "search:run_embed",
     JobKind.fingerprint: "fingerprints:run_fingerprint",
     JobKind.find_clip: "fingerprints:run_find_clip",

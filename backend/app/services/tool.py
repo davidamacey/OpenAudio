@@ -100,12 +100,6 @@ class NoParams(BaseModel):
     pass
 
 
-class SyntheticParams(BaseModel):
-    synthetic_threshold: float = Field(
-        default=0.8, ge=0, le=1, description="Score at which a voice is called possibly synthetic"
-    )
-
-
 class ToolAsk(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     engine: AskEngine = Field(
@@ -140,7 +134,6 @@ def _analyze(steps: list[AnalysisStep]) -> Callable[[Session, BaseModel, int | N
             max_speakers=values.get("max_speakers"),
             language=values.get("language"),
             event_threshold=values.get("threshold", 0.3),
-            synthetic_threshold=values.get("synthetic_threshold", 0.8),
         )
         return build_analyze_chain(db, rec, steps, options, via=VIA, parent=parent)
 
@@ -296,13 +289,6 @@ OPERATIONS |= {
         NoParams,
         ("vad", "language"),
         _analyze(["language"]),
-    ),
-    "synthetic": OpSpec(
-        "Hint whether each voice may be synthetic. Detectors are often wrong on new voices, phone "
-        "audio and noisy recordings, so this is a hint, not proof.",
-        SyntheticParams,
-        ("diarization", "antispoof"),
-        _analyze(["diarization", "synthetic"]),
     ),
     "voice": OpSpec(
         "Measure each speaker's voice: pitch, formants, HNR, jitter and shimmer.",

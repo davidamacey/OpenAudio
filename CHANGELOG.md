@@ -13,6 +13,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Fake-voice detection in the web interface and the documentation: the analysis step, the warning on speakers
   and labels, the timeline lane and the export choice. Old results are no longer shown.
+- **Breaking:** fake-voice detection in the server. The analysis step, job kind and label layer `synthetic`,
+  the option `synthetic_threshold` and the speaker field `synthetic_score` are gone from the API, and the
+  `/v1` operation `synthetic` answers `404 unknown_operation`. DF Arena 1B is no longer downloaded (4.6 GB
+  less); a copy already in the model store is not deleted.
+
+### Upgrading
+
+- Run `./openaudio.sh stop` before `./openaudio.sh update`: the database upgrade rewrites the labels and jobs
+  tables under a lock, which can take minutes in a large library, and `update` alone leaves the old workers
+  running meanwhile.
+- The upgrade deletes the detector's own labels, scores and jobs (also its sentences in the summaries of old
+  analysis jobs), and chat requests for `synthetic`. Labels of that layer that a person made or edited become
+  ordinary labels. Recordings and all other results stay, and old jobs can still be retried, without the
+  removed step. An analysis whose fake-voice step was running fails; retry it.
 
 ### Fixed
 
