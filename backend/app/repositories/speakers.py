@@ -224,12 +224,3 @@ def set_voice_stats(db: Session, stats: dict[int, dict[str, float | None]]) -> N
     """pk_speakers; one UPDATE per speaker of one recording (a handful)."""
     for speaker_id, values in stats.items():
         db.execute(update(Speaker).where(Speaker.id == speaker_id).values(voice_stats=values))
-
-
-def set_synthetic_scores(db: Session, recording_id: int, scores: dict[int, float]) -> None:
-    """Scores for the scored speakers; the recording's other speakers are cleared."""
-    db.execute(
-        update(Speaker).where(Speaker.recording_id == recording_id).values(synthetic_score=None)
-    )
-    for speaker_id, score in scores.items():
-        db.execute(update(Speaker).where(Speaker.id == speaker_id).values(synthetic_score=score))

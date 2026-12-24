@@ -30,7 +30,6 @@ export type AnalysisSettings = {
     | 'quality'
     | 'embed'
     | 'voice'
-    | 'synthetic'
     | 'caption'
     | 'fingerprint'
   >;
@@ -42,7 +41,6 @@ export type AnalyzeOptions = {
   max_speakers?: number | null;
   min_speakers?: number | null;
   num_speakers?: number | null;
-  synthetic_threshold?: number;
   vad_threshold?: number;
 };
 
@@ -59,7 +57,6 @@ export type AnalyzeRequest = {
     | 'quality'
     | 'embed'
     | 'voice'
-    | 'synthetic'
     | 'caption'
     | 'fingerprint'
   >;
@@ -416,7 +413,6 @@ export type JobKind =
   | 'quality'
   | 'embed'
   | 'voice'
-  | 'synthetic'
   | 'caption'
   | 'fingerprint'
   | 'find_clip'
@@ -471,8 +467,7 @@ export type Layer =
   | 'transcript'
   | 'label'
   | 'language'
-  | 'caption'
-  | 'synthetic';
+  | 'caption';
 
 export type Limits = {
   max_bulk_delete: number;
@@ -526,7 +521,6 @@ export type ModelTask =
   | 'language'
   | 'audio_embedding'
   | 'captioning'
-  | 'antispoof'
   | 'fingerprint'
   | 'voice';
 
@@ -547,7 +541,6 @@ export type Operation = {
     | 'ask'
     | 'quality'
     | 'languages'
-    | 'synthetic'
     | 'voice'
     | 'find';
   params: {
@@ -790,7 +783,6 @@ export type Speaker = {
   recording_id: string;
   segment_count: number;
   speech_s: number;
-  synthetic_score?: number | null;
   voice_stats?: {
     [key: string]: number | null;
   } | null;
@@ -860,7 +852,6 @@ export type ToolJob = {
     | 'ask'
     | 'quality'
     | 'languages'
-    | 'synthetic'
     | 'voice'
     | 'find';
   outputs: Array<ToolOutput>;

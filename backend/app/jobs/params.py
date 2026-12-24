@@ -93,7 +93,6 @@ JOB_PARAMS: dict[JobKind, type[BaseModel]] = {
     JobKind.quality: StepParams,
     JobKind.embed: StepParams,
     JobKind.voice: StepParams,
-    JobKind.synthetic: StepParams,
     JobKind.caption: StepParams,
     JobKind.fingerprint: StepParams,
     JobKind.find_clip: FindClipParams,
@@ -116,11 +115,10 @@ STEP_KINDS: dict[str, JobKind] = {
     "quality": JobKind.quality,
     "embed": JobKind.embed,
     "voice": JobKind.voice,
-    "synthetic": JobKind.synthetic,
     "caption": JobKind.caption,
     "fingerprint": JobKind.fingerprint,
 }
-# Steps run in this order whatever order the request lists them in: emotion, voice, synthetic and
+# Steps run in this order whatever order the request lists them in: emotion, voice and
 # transcription read diarization's speaker turns (BE M3); transcription reads the languages; the
 # caption reads everything before it.
 STEP_ORDER: tuple[AnalysisStep, ...] = (
@@ -130,7 +128,6 @@ STEP_ORDER: tuple[AnalysisStep, ...] = (
     "transcription",
     "emotion",
     "voice",
-    "synthetic",
     "events",
     "features",
     "quality",
@@ -139,9 +136,7 @@ STEP_ORDER: tuple[AnalysisStep, ...] = (
     "caption",
 )
 # Steps scored per stretch of speech, which only diarization or speech detection provides.
-NEEDS_SPEECH: frozenset[AnalysisStep] = frozenset(
-    {"emotion", "language", "voice", "synthetic", "quality"}
-)
+NEEDS_SPEECH: frozenset[AnalysisStep] = frozenset({"emotion", "language", "voice", "quality"})
 
 
 def ordered_steps(

@@ -125,11 +125,6 @@ class QualityScores:
     cu: float | None = None
 
 
-@dataclass(frozen=True)
-class SpoofScore:
-    score: float  # 0 = bona fide speech, 1 = synthetic or spoofed
-
-
 # ---- runners -------------------------------------------------------------------------------------
 
 
@@ -236,14 +231,6 @@ class QualityScorer(ModelRunner, Protocol):
     sample_rate: int
 
     def score(self, audio: np.ndarray, *, speech: bool) -> QualityScores: ...
-
-
-@runtime_checkable
-class SpoofDetector(ModelRunner, Protocol):
-    sample_rate: int
-    window_s: float
-
-    def score(self, audio: np.ndarray) -> SpoofScore: ...
 
 
 @runtime_checkable

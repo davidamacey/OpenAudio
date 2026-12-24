@@ -1,7 +1,8 @@
 """The SQL a revision emits, rendered offline (`alembic upgrade --sql`; no database): an index on
 the live `jobs` table is built and dropped CONCURRENTLY, outside the migration's transaction, new
 before old, so no write to `jobs` waits while it is built (PostgreSQL "CREATE INDEX": CONCURRENTLY
-takes no lock that blocks inserts, updates or deletes, and cannot run in a transaction block)."""
+takes no lock that blocks inserts, updates or deletes, and cannot run in a transaction block); and
+the enum types made again without fake-voice detection hold exactly the application's values."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import re
 from alembic import command
 from alembic.config import Config
 
+from app.db.enums import JobKind, Layer, ModelTask
 from tests.db.conftest import ALEMBIC_INI
 
 OFFLINE_URL = "postgresql+psycopg://openaudio@offline/openaudio_test"
@@ -52,3 +54,43 @@ def test_the_downgrade_puts_the_old_index_back_the_same_way() -> None:
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_jobs_parent_job_id ON jobs (parent_job_id)",
         "DROP INDEX CONCURRENTLY IF EXISTS ix_jobs_parent_job_id_id",
     ]
+
+
+REMOVAL = "0003_job_children_order:0004_remove_synthetic"
+RESTORE = "0004_remove_synthetic:0003_job_children_order"
+
+
+def _types_made(statements: list[str]) -> dict[str, list[str]]:
+    made = (re.fullmatch(r"CREATE TYPE (\w+) AS ENUM \((.*)\)", s) for s in statements)
+    return {m[1]: re.findall(r"'(\w+)'", m[2]) for m in made if m}
+
+
+def test_the_types_made_again_hold_the_values_of_the_application() -> None:
+    made = _types_made(_statements("upgrade", REMOVAL))
+    assert made == {
+        "model_task": [m.value for m in ModelTask],
+        "annotation_layer": [m.value for m in Layer],
+        "job_kind": [m.value for m in JobKind],
+    }
+
+
+def test_the_removal_is_one_transaction_that_locks_before_it_changes_rows() -> None:
+    statements = _statements("upgrade", REMOVAL)
+    assert [s for s in statements if s in ("BEGIN", "COMMIT")] == ["BEGIN", "COMMIT"]
+    assert statements[1].startswith("LOCK TABLE ")
+    locked = set(re.findall(r"\w+", statements[1].removeprefix("LOCK TABLE ")))
+    altered = {m[1] for s in statements if (m := re.match(r"ALTER TABLE (\w+) ", s))}
+    assert altered and altered <= locked
+
+
+def test_the_downgrade_puts_back_the_old_values_and_an_empty_column() -> None:
+    statements = _statements("downgrade", RESTORE)
+    made = _types_made(statements)
+    for name, value, enum in (
+        ("model_task", "antispoof", ModelTask),
+        ("annotation_layer", "synthetic", Layer),
+        ("job_kind", "synthetic", JobKind),
+    ):
+        assert value in made[name]
+        assert [v for v in made[name] if v != value] == [m.value for m in enum]
+    assert "ALTER TABLE speakers ADD COLUMN synthetic_score REAL" in statements

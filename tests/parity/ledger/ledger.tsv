@@ -8,3 +8,8 @@ frontend/src/lib/api/bulkDelete.test.ts::gives up on a delete that stays pending
 backend/tests/test_browser_guard.py::test_host_name_not_in_allowed_hosts_is_400	backend/tests/test_browser_guard.py::test_a_public_domain_name_not_in_allowed_hosts_is_400 (a bare machine name now passes: test_lan_names_pass_without_being_listed)
 frontend/src/lib/hints.test.ts::words the synthetic voice hint as the contract does	fake-voice detection removed (owner decision)
 frontend/src/lib/workbench/lanes.test.ts::names languages, and words a synthetic voice as a hint	fake-voice detection removed (owner decision); language and caption lanes: frontend/src/lib/workbench/lanes.test.ts::names languages and shows captions
+backend/tests/test_scoring.py::test_speaker_score_is_the_duration_weighted_mean	fake-voice detection removed (owner decision)
+backend/tests/test_scoring.py::test_the_hint_sentence	fake-voice detection removed (owner decision)
+backend/tests/gpu/test_understanding_gpu.py::test_spoof_scores_rank_the_synthetic_clip_above_real_speech	fake-voice detection removed (owner decision)
+backend/tests/e2e/test_understanding_e2e.py::test_the_synthetic_clip_scores_above_real_speech	fake-voice detection removed (owner decision)
+tests/scripts/test_download_samples.py::test_the_understanding_checks_have_a_synthetic_and_a_thai_sample	tests/scripts/test_download_samples.py::test_the_language_checks_have_a_thai_sample (fake-voice detection removed, and its sample with it)

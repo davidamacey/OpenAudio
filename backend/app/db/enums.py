@@ -44,7 +44,6 @@ class ModelTask(StrEnum):
     language = "language"
     audio_embedding = "audio_embedding"
     captioning = "captioning"
-    antispoof = "antispoof"
     fingerprint = "fingerprint"
     voice = "voice"
 
@@ -65,7 +64,6 @@ class Layer(StrEnum):
     label = "label"
     language = "language"
     caption = "caption"
-    synthetic = "synthetic"
 
 
 class Source(StrEnum):
@@ -98,7 +96,6 @@ class JobKind(StrEnum):
     quality = "quality"
     embed = "embed"
     voice = "voice"
-    synthetic = "synthetic"
     caption = "caption"
     fingerprint = "fingerprint"
     find_clip = "find_clip"

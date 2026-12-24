@@ -1,4 +1,4 @@
-"""Quality aggregation, synthetic speaker scores and search grouping (understanding plan A6, A7, A9)."""
+"""Quality aggregation and search grouping (understanding plan A6, A7)."""
 
 from __future__ import annotations
 
@@ -12,9 +12,7 @@ from app.analysis.scoring import (
     bounded,
     group_hits,
     rms_dbfs,
-    speaker_scores,
     speech_parts,
-    synthetic_hint,
     total_quality,
 )
 
@@ -49,16 +47,6 @@ def test_speech_parts_clip_to_the_window() -> None:
         (15, 16),
         (19, 20),
     ]
-
-
-def test_speaker_score_is_the_duration_weighted_mean() -> None:
-    scores = speaker_scores([(1, 8.0, 0.9), (1, 2.0, 0.4), (2, 5.0, 0.1), (None, 3.0, 1.0)])
-    assert scores == {1: pytest.approx(0.8), 2: pytest.approx(0.1)}
-
-
-def test_the_hint_sentence() -> None:
-    assert synthetic_hint(0.912).startswith("Possibly synthetic voice (score 0.91). Detectors")
-    assert synthetic_hint(0.9).endswith("treat this as a hint, not proof.")
 
 
 def test_silence_is_below_the_floor_and_a_tone_is_not() -> None:

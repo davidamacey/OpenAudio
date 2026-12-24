@@ -1,9 +1,8 @@
 """Understanding plan section 6 rows through the running stack: measures, search, quality, ask,
-duplicates and clips, synthetic hint, language, and the /v1 surface.
+duplicates and clips, language, and the /v1 surface.
 
 Run in the backend container after the GPU grant: `pytest -m e2e --timeout=900`. Fixtures are built
-from scripts/download-samples.py samples with numpy and ffmpeg; the synthetic clip
-(`synthetic/kokoro_speech.wav`) is lane B's addition.
+from scripts/download-samples.py samples with numpy and ffmpeg.
 """
 
 from __future__ import annotations
@@ -267,28 +266,6 @@ def test_duplicates_and_clip_finding(api: Api, tmp_path: Path) -> None:
     assert done["outputs"][0]["format"] == "json"
 
 
-# ---- synthetic hint -----------------------------------------------------------------------------
-
-
-def test_the_synthetic_clip_scores_above_real_speech(api: Api) -> None:
-    scores = {}
-    for rel in (
-        "synthetic/kokoro_speech.wav",
-        "diarization/english_speech.wav",
-        "diarization/german_speech.wav",
-        "diarization/two_speakers.wav",
-    ):
-        rec = api.upload(sample(rel))
-        job = analyze(api, rec["id"], ["diarization", "synthetic"])
-        speakers = api.get(f"/api/v1/recordings/{rec['id']}/speakers")
-        scores[rel] = max(s["synthetic_score"] or 0.0 for s in speakers)
-        if scores[rel] >= 0.8:
-            assert "treat this as a hint, not proof" in job["summary"]
-    fake = scores.pop("synthetic/kokoro_speech.wav")
-    assert fake > max(scores.values())
-    assert sum(s < 0.8 for s in scores.values()) >= 2
-
-
 # ---- language -----------------------------------------------------------------------------------
 
 
@@ -316,7 +293,7 @@ def test_language_per_segment_routes_transcription(api: Api, tmp_path: Path) -> 
 def test_v1_keeps_old_operations_and_adds_the_new(api: Api) -> None:
     ops = {o["id"] for o in api.get("/v1/operations")["operations"]}
     assert {"clean", "separate", "diarize", "transcribe", "tag", "emotion", "label"} <= ops
-    assert {"describe", "ask", "quality", "languages", "synthetic", "voice", "find"} <= ops
+    assert {"describe", "ask", "quality", "languages", "voice", "find"} <= ops
     found = api.get("/v1/search", params={"q": "speech", "limit": 3})
     assert all(
         item["url"].split("?")[0].endswith(item["recording"]["id"]) for item in found["items"]

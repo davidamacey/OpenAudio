@@ -117,7 +117,8 @@ def test_every_card_file_belongs_to_an_entry() -> None:
 def test_every_task_of_the_plan_has_a_required_model() -> None:
     required = {model.task for model in MODELS if model.status == "required"}
 
-    assert required >= {
+    assert required == set(store_module.TASKS)
+    assert required == {
         "enhance",
         "events",
         "diarization",
@@ -129,7 +130,6 @@ def test_every_task_of_the_plan_has_a_required_model() -> None:
         "language",
         "audio_embedding",
         "captioning",
-        "antispoof",
     }
 
 
