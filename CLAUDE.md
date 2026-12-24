@@ -8,6 +8,7 @@ transcription provider), run_openwebui (chat tools call `/v1`).
 ## Commands
 
 - `./setup-openaudio.sh` writes `.env`; `./openaudio.sh start|stop|status|logs|health|models|samples|db`.
+  `./openaudio.sh engine-models [--choose|--list|--status]` fills the audio engine's own store (`ENGINE_MODELS_DIR`).
   Which compose files apply is `COMPOSE_FILE` in `.env` (dev overlay, prod images, Open WebUI network).
 - Ports: web 5473, API 5474, Flower 5475, PostgreSQL 5476, Redis 5477. No accounts; `API_TOKEN` guards `/v1`.
 - Models live in `MODEL_STORE_DIR`, mounted read-only at `/models`; containers run offline. Only
@@ -28,7 +29,7 @@ transcription provider), run_openwebui (chat tools call `/v1`).
 ## Architecture facts
 
 - `backend/app`: `api/` (thin routes) → `services/` → `repositories/` (all SQL). Jobs: `workers/`, queues `cpu`,
-  `gpu` (one GPU worker, one job at a time) and `query` (short requests someone waits for, such as search). Model code only in `app/ml/runners/` behind
+  `gpu` (one GPU worker, one job at a time), `engine` (waits for the audio engine: `workers/engine_job.py`) and `query` (short requests someone waits for, such as search). Model code only in `app/ml/runners/` behind
   `app/ml/runtime.py`; a different serving engine replaces that layer.
 - Models: DPDFNet (denoise, CPU), Silero VAD, pyannote community-1 (who spoke when), CED-base (sound events),
   emotion2vec+, Parakeet and Whisper turbo (words), SAM Audio small/base (extract by description), VoxLingua107 (language per turn), CLAP2 (search by description),

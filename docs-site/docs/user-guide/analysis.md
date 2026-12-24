@@ -36,7 +36,9 @@ A new run replaces the marks a model made. Marks you edited are kept.
 ## With the audio engine
 
 When a server has the audio engine, sound events, emotion, language and background noise run as one job,
-"Sound and voice analysis", which reads the recording once. Steps the engine does not offer run as before.
+"Sound and voice analysis", which reads the recording once. No
+other model does one of these steps instead. One the engine cannot do is skipped, and the job says why: its model
+is not installed, it is paused or switched off, or this server has no engine. The other steps run all the same.
 When one of them has no result, or only a part of one, a complete earlier result stays and the job says why. A
 partial result is used only when there is no complete one. For a recording of more than about two hours, the
 scores of the 20 most likely sounds of every second are kept instead of all 527.
@@ -44,8 +46,8 @@ scores of the 20 most likely sounds of every second are kept instead of all 527.
 You can merge speakers and edit turns while the job runs: the results go to the speakers who are there when it
 ends.
 
-While the engine is busy or cannot be reached, the job waits and tries again, for up to 6 hours. Another model
-does not take over meanwhile. If the engine stops twice while it works on the job, the job fails. If the engine
+While the engine is busy, the job waits and tries again, for up to 6 hours; while it cannot be reached, for up to
+15 minutes. The job shows what it waits for, and when it gives up, the steps after it still run. If the engine stops twice while it works on the job, the job fails. If the engine
 refuses the job, the job fails at once with the reason. Cancelling the job or deleting the recording also stops
 the work in the engine.
 
