@@ -185,6 +185,18 @@ def list_page(
     return list(db.scalars(stmt))
 
 
+def recent_params(db: Session, kind: JobKind, *, among: int = 200) -> list[dict[str, Any]]:
+    """The params of the jobs of this kind among the `among` newest jobs, steps included;
+    ix_jobs_created_at_id."""
+    newest = (
+        select(Job.kind, Job.params)
+        .order_by(Job.created_at.desc(), Job.id.desc())
+        .limit(among)
+        .subquery()
+    )
+    return list(db.scalars(select(newest.c.params).where(newest.c.kind == kind)))
+
+
 def ingest_job_of(db: Session, recording_id: int) -> Job | None:
     """The recording's newest ingest or URL import job; ix_jobs_recording_created_at."""
     return db.scalars(

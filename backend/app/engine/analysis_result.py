@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -19,6 +18,7 @@ from app.analysis.language_routing import smooth, vote
 from app.db.enums import Layer
 from app.engine._gen import engine_pb2 as pb
 from app.engine.analysis_request import TurnWindow
+from app.engine.capability import CODE
 
 _NO_STEP: Final = "no step asks for it yet"
 _OF_THE_ENGINE: Final = "a measurement of the engine's own work"
@@ -57,8 +57,6 @@ _STATES: Final = {
     pb.ANALYSIS_SLOT_STATE_SKIPPED: "skipped",
     pb.ANALYSIS_SLOT_STATE_FAILED: "failed",
 }
-# The form of a reason the database takes (`analysis_runs.slot_reason`).
-_CODE: Final = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 
 
 @dataclass(frozen=True)
@@ -93,7 +91,7 @@ def slot_end(report: pb.AnalysisSlotReport) -> SlotEnd:
     state, reason = _STATES.get(report.state), report.reason
     if state is None:
         state, reason = "failed", MALFORMED
-    elif not _CODE.fullmatch(reason):
+    elif not CODE.fullmatch(reason):
         reason = "internal"
     return SlotEnd(
         slot=report.slot,

@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.db.enums import JobStatus
 from app.db.models import Job, JobOutput, Recording
 from app.repositories import jobs as jobs_repo
 from app.repositories import matches as matches_repo
@@ -68,6 +69,12 @@ def output(row: JobOutput, recording_public: Mapping[int, UUID]) -> wire_jobs.Ou
     )
 
 
+def _waiting(job: Job) -> str | None:
+    """What a queued job waits for, as `engine_job` noted it."""
+    why = job.params.get("waiting_for") if job.status == JobStatus.queued else None
+    return f"Waiting for the audio engine: {why}" if why else None
+
+
 def jobs(db: Session, rows: Sequence[Job]) -> list[wire_jobs.Job]:
     ids = [j.id for j in rows]
     steps = jobs_repo.children_of(db, ids)
@@ -96,6 +103,7 @@ def jobs(db: Session, rows: Sequence[Job]) -> list[wire_jobs.Job]:
                 result=j.result,
                 summary=j.summary,
                 error=j.error,
+                waiting=_waiting(j),
                 requested_via=j.requested_via,
                 created_at=j.created_at,
                 started_at=j.started_at,
@@ -108,6 +116,7 @@ def jobs(db: Session, rows: Sequence[Job]) -> list[wire_jobs.Job]:
                         progress=s.progress,
                         recording_id=recs.get(s.recording_id) if s.recording_id else None,
                         error=s.error,
+                        waiting=_waiting(s),
                     )
                     for s in steps.get(j.id, [])
                 ],

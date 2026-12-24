@@ -67,13 +67,23 @@
           {#if step.status === 'running'}
             <span class="text-fg-3 tabular-nums">{Math.round(step.progress * 100)}%</span>
           {/if}
-          {#if step.error}<span class="truncate text-danger-text">{step.error}</span>{/if}
+          {#if step.waiting}<span class="truncate text-warn-text">{step.waiting}</span>{/if}
+          {#if step.error}
+            <span
+              class="truncate {step.status === 'skipped' ? 'text-fg-3' : 'text-danger-text'}"
+              title={step.error}
+            >
+              {step.error}
+            </span>
+          {/if}
         </li>
       {/each}
     </ol>
   {/if}
   {#if job.error}
     <p class="text-meta break-words text-danger-text">{job.error}</p>
+  {:else if job.waiting}
+    <p class="text-meta break-words text-warn-text">{job.waiting}</p>
   {:else if job.summary}
     <p class="text-meta break-words text-fg-2">{job.summary}</p>
   {/if}

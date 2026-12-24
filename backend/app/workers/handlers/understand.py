@@ -18,7 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.analysis import logic
-from app.db.enums import Layer, ModelTask, Source
+from app.db.enums import JobStatus, Layer, ModelTask, Source
 from app.engine._gen import engine_pb2 as pb
 from app.engine.analysis_request import MAX_WINDOWS, TurnWindow, build_request, turn_windows
 from app.engine.analysis_result import (
@@ -30,17 +30,20 @@ from app.engine.analysis_result import (
     score_declaration,
     slot_ends,
 )
+from app.engine.capability import feature, slots_off
 from app.engine.client import EngineClient, get_client
-from app.engine.reasons import in_words
+from app.engine.reasons import NOT_DEPLOYED, SWITCHED_OFF, UNREACHABLE, in_words
+from app.jobs import flow
 from app.jobs.params import ENGINE_STEPS, NEEDS_SPEECH, UnderstandParams
 from app.ml.runtime import Span
 from app.repositories import analysis as repo
 from app.repositories import run_scores
 from app.schemas.recordings import EngineStep
+from app.services import analysis_defaults
 from app.storage.base import remove_files
 from app.storage.scores import StoredScores, write_scores
 from app.workers.context import JobContext, JobFailed
-from app.workers.engine_job import engine_client
+from app.workers.engine_job import EngineUnreachable, engine_client
 from app.workers.handlers.measures import speech_turns
 
 log = logging.getLogger(__name__)
@@ -49,6 +52,8 @@ log = logging.getLogger(__name__)
 # Both end before the reaper takes the job for lost (`tasks.reap_stale_jobs`).
 DEADLINE_S: Final = 5 * 3600
 ANSWER_S: Final = 300
+# The version of a run that no engine answered; the table asks for one with every slot.
+NO_ENGINE: Final = ""
 WRITING: Final = 0.95  # progress when the engine is done and the rows are not
 
 _TASKS: Final[dict[EngineStep, ModelTask]] = {
@@ -100,8 +105,15 @@ def run_understand(ctx: JobContext) -> None:
     windows = turn_windows(turns)
     if len(windows) == MAX_WINDOWS:
         notes.append(f"Only the {MAX_WINDOWS} longest pieces of speech were asked about.")
-    with engine_client(get_client) as client:
-        outcomes, engine_version = _ask(ctx, client, params, steps, windows)
+    if ctx.settings.has_engine:
+        try:
+            with engine_client(ctx, get_client) as client:
+                outcomes, engine_version = _ask(ctx, client, params, steps, windows)
+        except EngineUnreachable as exc:
+            outcomes, engine_version = _without_engine(steps, "failed", UNREACHABLE), NO_ENGINE
+            notes.append(f"{exc}.")
+    else:
+        outcomes, engine_version = _without_engine(steps, "skipped", NOT_DEPLOYED), NO_ENGINE
     _store(ctx, outcomes, engine_version, params, notes)
     _need_a_result(ctx)
 
@@ -119,8 +131,17 @@ def _stored_before(ctx: JobContext) -> bool:
 
 
 def _need_a_result(ctx: JobContext) -> None:
-    if not any(s["state"] in ("done", "partial") for s in ctx.result["steps"].values()):
-        raise JobFailed(ctx.summary or "no step has a result")
+    states = {s["state"] for s in ctx.result["steps"].values()}
+    if states & {"done", "partial"}:
+        return
+    why = ctx.summary or "no step has a result"
+    if states != {"skipped"}:
+        raise JobFailed(why)
+    # Nothing went wrong: what the steps need is off.
+    with ctx.session() as db:
+        flow.lock_lineage(db, ctx.job_id)
+        job = ctx.lock_running(db)
+        flow.finish(db, job, JobStatus.skipped, error=why, summary=why, result=ctx.result)
 
 
 def _ask(
@@ -134,10 +155,11 @@ def _ask(
     key = rec.original_key or rec.canonical_key
     if key is None:
         raise JobFailed(f"recording {rec.name!r} has no audio file")
-    # Another engine may be there than when the job was made.
-    asked = [s for s in steps if client.offers(f"jobs.analysis.{ENGINE_STEPS[s]}")]
+    capacity = client.capacity()
+    skipped = _skipped(ctx, capacity, steps)
+    asked = [s for s in steps if s not in skipped]
     if not asked:
-        raise JobFailed(f"the engine does not offer {', '.join(steps)}")
+        return [_Outcome(s, skipped[s]) for s in steps], capacity.engine_version
     request = build_request(
         job_id=ctx.public_id,
         recording_id=rec.public_id,
@@ -167,12 +189,31 @@ def _ask(
     outcomes = []
     for step in steps:
         slot = ENGINE_STEPS[step]
-        if step in asked:
-            end = ends.get(slot, SlotEnd(slot, "failed", NO_REPORT))
-        else:
-            end = SlotEnd(slot, "skipped", "not_offered")
+        end = skipped.get(step) or ends.get(slot, SlotEnd(slot, "failed", NO_REPORT))
         outcomes.append(_read(ctx, _Outcome(step, end), result.analysis, windows))
-    return outcomes, result.provenance.engine_version or client.capacity().engine_version
+    return outcomes, result.provenance.engine_version or capacity.engine_version
+
+
+def _without_engine(steps: Sequence[EngineStep], state: str, reason: str) -> list[_Outcome]:
+    return [_Outcome(s, SlotEnd(ENGINE_STEPS[s], state, reason)) for s in steps]
+
+
+def _skipped(
+    ctx: JobContext, capacity: pb.CapacityResponse, steps: Sequence[EngineStep]
+) -> dict[EngineStep, SlotEnd]:
+    """The steps the engine is not asked for, and why: the operator keeps them off, or the engine has no
+    such feature now. No model of this app does them instead."""
+    with ctx.session() as db:
+        kept_off = analysis_defaults.switched_off(db)
+    off = slots_off(capacity)
+    found = {}
+    for step in steps:
+        slot = ENGINE_STEPS[step]
+        if step in kept_off:
+            found[step] = SlotEnd(slot, "skipped", SWITCHED_OFF)
+        elif feature(slot) not in capacity.features:
+            found[step] = SlotEnd(slot, "skipped", off[slot].reason)
+    return found
 
 
 def _read(

@@ -216,12 +216,12 @@ def test_the_fan_out_creates_the_chains_and_starts_one_wave(
         },
         celery_id="fan-out",
     )
-    work.expand_batch(_session(db), batch.id, frozenset())
+    work.expand_batch(_session(db), batch.id)
     chains = fake.kids(batch)
     assert [c.kind for c in chains] == [JobKind.analyze] * 10
     assert all([s.kind for s in fake.kids(c)] == [JobKind.vad] for c in chains)
     assert len(db.sent()) == WAVE and batch.status == JobStatus.running
-    work.expand_batch(_session(db), batch.id, frozenset())
+    work.expand_batch(_session(db), batch.id)
     assert len(fake.kids(batch)) == 10, "a redelivered fan-out adds nothing"
 
 

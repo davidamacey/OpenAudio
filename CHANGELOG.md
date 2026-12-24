@@ -13,12 +13,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A client for the OpenTranscribe audio engine (`app/engine`): jobs with progress and cancel, separation,
   noise removal, loudness, search text, and the engine's features and models.
 - With that engine set up (`ENGINE_URL`), an analysis asks it for sound events, emotion and language in one job
-  that reads the recording once (job kind `understand`, queue `engine`). What the engine does not offer still
-  runs here. The results of all steps are saved together; a step without one, or with a part of one, keeps a
-  complete earlier result, and the job says why. An engine that is busy or cannot be reached is asked again for
-  up to 6 hours, and no other model takes over meanwhile. Setting `engine_steps_off` (API only) keeps steps away
-  from the engine. `/health/ready` and the Models page say when the engine cannot be reached and why, and the
-  server is not ready without a worker for the queue `engine`.
+  that reads the recording once (job kind `understand`, queue `engine`). No model of this app does such a step
+  instead: what the engine lacks is skipped with its reason, and the other steps run. The results of all steps are saved together; a step without one, or with a part of one, keeps a
+  complete earlier result, and the job says why. A busy engine is asked again for up to 6 hours, one that does
+  not answer for 15 minutes, and the job shows what it waits for (`waiting`). An install without a GPU has no
+  engine, so these steps are skipped at once. Setting `engine_steps_off` (API only) switches steps off.
+  The server is not ready without a worker for the queue `engine`.
+- `/health/ready` has a third state, `degraded` (HTTP 200): the server works, and some analysis is off or waits. The
+  check `engine` names the models that a step in use lacks and what does not run, with the engine's reason. A server
+  without a GPU worker is `degraded` too; it was `ok`.
 - Analysis step `noise`, which only the engine does: how far speech is above the background, and loud sounds.
 - Database tables for runs made by that engine: which analysis it was, how it ended and why something is
   missing, the engine's version, what the model's licence allows, and the scores of every window (a file in

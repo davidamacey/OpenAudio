@@ -165,6 +165,10 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
             limit=50,
         ),
     ),
+    "recent jobs of a kind": (
+        "ix_jobs_created_at_id",
+        lambda db, _s: jobs_repo.recent_params(db, JobKind.understand),
+    ),
     "jobs of a recording": (
         "ix_jobs_recording_created_at",
         lambda db, s: jobs_repo.ingest_job_of(db, s["recs"][0].id),

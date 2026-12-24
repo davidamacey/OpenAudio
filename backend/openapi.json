@@ -962,6 +962,7 @@
           "status": {
             "enum": [
               "ok",
+              "degraded",
               "fail"
             ],
             "title": "Status",
@@ -2180,6 +2181,17 @@
               }
             ],
             "title": "Summary"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting"
           }
         },
         "required": [
@@ -2284,6 +2296,17 @@
           },
           "status": {
             "$ref": "#/components/schemas/JobStatus"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting"
           }
         },
         "required": [
@@ -3429,6 +3452,7 @@
           "status": {
             "enum": [
               "ok",
+              "degraded",
               "fail"
             ],
             "title": "Status",

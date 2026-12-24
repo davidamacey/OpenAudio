@@ -11,21 +11,23 @@ from typing import Any, cast, get_args
 import pytest
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.errors import Conflict
-from app.db.enums import RequestedVia
+from app.db.enums import JobKind, JobStatus, RequestedVia
+from app.engine._gen import engine_pb2 as pb
 from app.engine.client import EngineClient
 from app.engine.errors import EngineBroken
 from app.engine.reasons import WHY
 from app.jobs.params import ENGINE_STEPS, STEP_ORDER
 from app.schemas.recordings import AnalyzeOptions, EngineStep
 from app.schemas.system import AnalysisSettings
-from app.services import analysis_defaults, engine_steps, tool, work
+from app.services import analysis_defaults, engine_steps, jobs, tool, work
 from app.workers.context import JobContext
 from app.workers.handlers import ingest
-from tests.engine.fake_engine import SECRET, FakeEngine, serving
+from tests.engine.fake_engine import SECRET, FakeEngine, off, serving
 from tests.job_fakes import FakeDb, FakeJobs, scope
 
+ENGINE = "http://ot-engine:8711"
 ALL: frozenset[EngineStep] = frozenset({"events", "emotion", "language", "noise"})
 
 
@@ -43,14 +45,19 @@ def build(monkeypatch: pytest.MonkeyPatch, saved: AnalysisSettings, tmp_path: Pa
     # No model of this app's own, whatever this machine has.
     monkeypatch.setattr(get_settings(), "model_store_dir", tmp_path)
 
-    def chain(steps: Any, offered: frozenset[EngineStep] = ALL) -> list[Any]:
+    def unasked() -> EngineClient:
+        raise AssertionError("a plan does not depend on what the engine answers now")
+
+    monkeypatch.setattr(engine_steps, "get_client", unasked)
+
+    def chain(steps: Any, engine: str = ENGINE) -> list[Any]:
+        monkeypatch.setattr(get_settings(), "engine_url", engine)
         parent = work.build_analyze_chain(
             cast(Session, FakeDb(fake)),
             1,
             steps,
             AnalyzeOptions(event_threshold=0.6),
             via=RequestedVia.ui,
-            offered=offered,
         )
         return fake.kids(parent)
 
@@ -82,20 +89,16 @@ def test_one_child_for_all_engine_steps(build: Any) -> None:
     assert kids[1].params["options"]["event_threshold"] == 0.6
 
 
-def test_a_step_the_engine_lacks_stays_a_child_of_its_own(build: Any) -> None:
-    kids = build(["diarization", "events", "emotion"], frozenset({"events"}))
-    assert kinds(kids) == ["diarization", "understand", "emotion"]
-    assert kids[1].params["steps"] == ["events"]
-    assert kinds(build(["events"], frozenset())) == ["events"]
-
-
-def test_a_step_switched_off_is_not_asked_of_the_engine(
-    build: Any, saved: AnalysisSettings
-) -> None:
+def test_no_model_here_does_a_step_of_the_engine(build: Any, saved: AnalysisSettings) -> None:
+    """Whatever it lacks or the operator keeps off: its job says so."""
     saved.engine_steps_off = ["events"]
-    kids = build(["diarization", "events", "emotion"])
-    assert kinds(kids) == ["diarization", "understand", "events"]
-    assert kids[1].params["steps"] == ["emotion"]
+    kids = build(["diarization", "events", "emotion", "language"])
+    assert kinds(kids) == ["diarization", "understand"]
+    assert kids[1].params["steps"] == ["events", "emotion", "language"]
+
+
+def test_with_no_engine_set_up_the_steps_run_here(build: Any) -> None:
+    assert kinds(build(["diarization", "events"], "")) == ["diarization", "events"]
 
 
 def test_noise_is_measured_beside_speech_that_was_looked_for(build: Any) -> None:
@@ -104,44 +107,54 @@ def test_noise_is_measured_beside_speech_that_was_looked_for(build: Any) -> None
 
 def test_a_step_only_the_engine_does_is_refused_without_it(build: Any) -> None:
     with pytest.raises(Conflict, match="only the audio engine does noise") as refused:
-        build(["events", "noise"], frozenset())
+        build(["events", "noise"], "")
     assert refused.value.code == "not_ready"
 
 
 def test_languages_are_told_first_when_the_engine_can(
-    build: Any, monkeypatch: pytest.MonkeyPatch
+    build: Any, saved: AnalysisSettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(get_settings(), "transcription_provider", "local")
-    kids = build(["transcription"], frozenset({"language"}))
-    assert kinds(kids) == ["vad", "understand", "transcription"]
-    assert kinds(build(["transcription"], frozenset())) == ["transcription"]
+    assert kinds(build(["transcription"])) == ["vad", "understand", "transcription"]
+    assert kinds(build(["transcription"], "")) == ["transcription"]
+    saved.engine_steps_off = ["language"]
+    assert kinds(build(["transcription"])) == ["transcription"], "asked for by nobody"
+    saved.engine_steps_off = []
+    monkeypatch.setattr(get_settings(), "engine_deployed", False)
+    assert kinds(build(["transcription"])) == ["transcription"], "nothing here can tell"
 
 
 def test_a_tool_request_needs_no_model_here_for_what_the_engine_does() -> None:
     settings = get_settings().model_copy(update={"model_store_dir": Path("/nowhere")})
-    assert tool._tasks_off_reason(settings, ("events",), {}, frozenset({"events"})) is None
-    reason = tool._tasks_off_reason(settings, ("events",), {}, frozenset())
+    assert tool._tasks_off_reason(settings, ("events",), {}, {"events": None}) is None
+    reason = tool._tasks_off_reason(settings, ("events",), {}, {})
     assert reason == "no model in the store for: events"
 
 
-def test_a_tool_request_minds_the_steps_switched_off(
-    monkeypatch: pytest.MonkeyPatch, saved: AnalysisSettings
+def test_a_tool_request_is_told_why_the_engine_would_skip_it(
+    monkeypatch: pytest.MonkeyPatch, saved: AnalysisSettings, asked: FakeEngine
 ) -> None:
-    """The engine offers it, the operator keeps it away, and there is no model here."""
+    """The store of this app is never the answer."""
     settings = get_settings().model_copy(update={"model_store_dir": Path("/nowhere")})
-    monkeypatch.setattr(engine_steps, "offered", lambda: ALL)
     db = cast(Session, None)
 
-    def tag() -> tuple[bool, str | None]:
+    def tag() -> str | None:
+        engine_steps.forget()
+        engine_steps.get_client()._capacity = None
         [found] = [o for o in tool.operations(db, settings).operations if o.id == "tag"]
-        return found.ready, found.reason
+        assert found.ready == (found.reason is None)
+        return found.reason
 
-    assert tag() == (True, None)
-    tool._validate(db, settings, "tag", {}, 0, ALL)
+    assert tag() is None
+    asked.features, asked.capabilities = [], [off("events", "not_installed", "ced-base")]
+    assert tag() == "no events: its model is not installed on the engine"
+    with pytest.raises(Conflict, match="not installed on the engine"):
+        tool._validate(db, settings, "tag", {}, 0, engine_steps.why_off())
     saved.engine_steps_off = ["events"]
-    assert tag() == (False, "no model in the store for: events")
-    with pytest.raises(Conflict, match="no model in the store for: events"):
-        tool._validate(db, settings, "tag", {}, 0, ALL)
+    assert tag() == "no events: it is switched off in the settings"
+    saved.engine_steps_off = []
+    monkeypatch.setattr(get_settings(), "engine_deployed", False)
+    assert tag() == "no events: the audio engine is not deployed on this install"
 
 
 @pytest.fixture
@@ -159,9 +172,26 @@ def asked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[FakeEngin
     engine_steps.forget()
 
 
-def test_what_is_offered_is_what_the_engine_says(asked: FakeEngine) -> None:
+def reasons() -> dict[str, str]:
+    return {step: why.reason for step, why in engine_steps.why_off().items()}
+
+
+def test_what_is_off_has_the_engines_reason(asked: FakeEngine) -> None:
+    asked.features = ["jobs.analysis.affect", "jobs.analysis.language"]
+    asked.capabilities = [
+        off("events", "not_installed", "ced-base"),
+        off("emotion", "paused"),
+        pb.CapabilityStatus(name="spoken_language", state="on"),
+        pb.CapabilityStatus(name="noise_level", state="on after restart"),
+    ]
+    assert reasons() == {"events": "not_installed", "emotion": "paused", "noise": "after_restart"}
+
+
+def test_an_engine_that_lists_no_capabilities_does_not_offer_what_it_has_no_feature_for(
+    asked: FakeEngine,
+) -> None:
     asked.features = ["jobs.analysis.affect", "jobs.analysis.noise", "jobs.analysis.quality"]
-    assert engine_steps.offered() == {"emotion", "noise"}
+    assert reasons() == {"events": "not_offered", "language": "not_offered"}
 
 
 @pytest.fixture
@@ -171,42 +201,40 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return now
 
 
-def test_an_engine_that_never_answered_gets_all_it_could_do(
+def test_an_engine_that_does_not_answer_is_unknown_and_not_replaced(
     asked: FakeEngine, tmp_path: Path
 ) -> None:
-    """A wrong secret stays wrong: the steps must not run here meanwhile, by another model."""
+    """A wrong secret stays wrong: the steps are still the engine's, and nothing is said of them."""
     (tmp_path / "secret").write_text("another-secret")
-    assert engine_steps.offered() == ALL
+    assert engine_steps.on_engine() == ALL and engine_steps.why_off() == {}
     assert "does not accept this app's secret" in str(engine_steps.problem())
 
 
-def test_an_engine_that_stopped_answering_keeps_the_steps_it_offered(
-    asked: FakeEngine, clock: list[float], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_an_old_answer_is_no_answer(asked: FakeEngine, clock: list[float]) -> None:
     asked.features = ["jobs.analysis.affect"]
-    assert engine_steps.offered() == {"emotion"} and engine_steps.problem() is None
+    assert "events" in reasons() and engine_steps.problem() is None
     client = engine_steps.get_client()
     client._capacity = None  # its time is over
     asked.major = 2  # another contract: the client refuses it
-    assert engine_steps.offered() == {"emotion"}
+    assert reasons() == {} and engine_steps.on_engine() == ALL
     assert "contract 2" in str(engine_steps.problem())
-    asked.major, asked.features = 1, ["jobs.analysis.events"]
+    asked.major = 1
     clock[0] += engine_steps.FAILED_FOR_S
-    assert engine_steps.offered() == {"events"} and engine_steps.problem() is None
+    assert "events" in reasons() and engine_steps.problem() is None
 
 
 def test_a_failure_is_not_asked_for_again_at_once(asked: FakeEngine, clock: list[float]) -> None:
     """Each question may wait 5 s for an engine that says nothing."""
     asked.major = 2
     for _ in range(4):
-        engine_steps.offered()
+        engine_steps.why_off()
         engine_steps.problem()
     assert asked.capacity_calls == 1
     clock[0] += 9.9
-    engine_steps.offered()
+    engine_steps.why_off()
     assert asked.capacity_calls == 1
     clock[0] += 0.1
-    engine_steps.offered()
+    engine_steps.why_off()
     assert asked.capacity_calls == 2
 
 
@@ -214,7 +242,7 @@ def test_one_request_waits_for_the_engine_and_the_others_do_not(
     asked: FakeEngine, clock: list[float], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked.features = ["jobs.analysis.affect"]
-    engine_steps.offered()
+    engine_steps.why_off()
     waiting, go = threading.Event(), threading.Event()
 
     def slow() -> EngineClient:
@@ -223,12 +251,12 @@ def test_one_request_waits_for_the_engine_and_the_others_do_not(
         raise EngineBroken("gone")
 
     monkeypatch.setattr(engine_steps, "get_client", slow)
-    first = threading.Thread(target=engine_steps.offered)
+    first = threading.Thread(target=engine_steps.why_off)
     first.start()
     try:
         assert waiting.wait(20)
         waiting.clear()
-        assert engine_steps.offered() == {"emotion"}, "the last answer, without a wait"
+        assert "events" in reasons(), "the last answer, without a wait"
         assert not waiting.is_set()
     finally:
         go.set()
@@ -236,35 +264,79 @@ def test_one_request_waits_for_the_engine_and_the_others_do_not(
     assert engine_steps.problem() == "gone"
 
 
+@pytest.mark.parametrize(
+    ("said", "card", "there"),
+    [
+        (None, "none", False),
+        (None, "1", True),
+        (None, "GPU-3f2a", True),
+        (None, "", True),
+        (False, "1", False),
+        (True, "none", True),
+    ],
+)
+def test_whether_there_is_an_engine_is_known_and_not_guessed(
+    monkeypatch: pytest.MonkeyPatch, said: bool | None, card: str, there: bool
+) -> None:
+    monkeypatch.setenv("GPU_DEVICE_ID", card)
+    monkeypatch.setenv("ENGINE_DEPLOYED", "" if said is None else str(said).lower())
+    assert Settings().has_engine is there
+
+
 def test_without_an_engine_none_is_asked(monkeypatch: pytest.MonkeyPatch) -> None:
     def never() -> EngineClient:
-        raise AssertionError("no engine is set up")
+        raise AssertionError("there is no engine")
 
-    monkeypatch.setattr(get_settings(), "engine_url", "")
     monkeypatch.setattr(engine_steps, "get_client", never)
-    assert engine_steps.offered() == frozenset() and engine_steps.problem() is None
+    monkeypatch.setattr(get_settings(), "engine_url", "")
+    assert engine_steps.on_engine() == frozenset() and engine_steps.why_off() == {}
+    assert engine_steps.problem() is None
+    monkeypatch.setattr(get_settings(), "engine_url", ENGINE)
+    monkeypatch.setattr(get_settings(), "engine_deployed", False)
+    assert set(reasons().values()) == {"not_deployed"} and engine_steps.on_engine() == ALL
+    assert engine_steps.problem() is None
 
 
-def test_an_upload_leaves_out_what_only_the_engine_does_when_there_is_none(
+def test_an_upload_leaves_out_what_nothing_here_does(
     monkeypatch: pytest.MonkeyPatch, saved: AnalysisSettings
 ) -> None:
     """Refusing the saved steps here would fail the import, and with it the recording."""
     fake = FakeJobs().install(monkeypatch)
     ctx = cast(JobContext, SimpleNamespace(session=lambda: scope(FakeDb(fake))))
-    monkeypatch.setattr(engine_steps, "offered", lambda: engine_steps.NONE)
     saved.steps = ["vad", "noise"]
-    ingest._queue_analysis(ctx, 1)
-    assert kinds(list(fake.rows.values())) == ["analyze", "vad"]
-    fake.rows.clear()
-    monkeypatch.setattr(engine_steps, "offered", lambda: ALL)
-    ingest._queue_analysis(ctx, 1)
-    assert kinds(list(fake.rows.values())) == ["analyze", "vad", "understand"]
+
+    def queued(engine: str) -> list[str]:
+        monkeypatch.setattr(get_settings(), "engine_url", engine)
+        fake.rows.clear()
+        ingest._queue_analysis(ctx, 1)
+        return kinds(list(fake.rows.values()))
+
+    assert queued("") == ["analyze", "vad"]
+    assert queued(ENGINE) == ["analyze", "vad", "understand"]
+    saved.engine_steps_off = ["noise"]
+    assert queued(ENGINE) == ["analyze", "vad"]
+
+
+def test_a_retried_step_of_a_model_here_goes_to_the_engine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeJobs().install(monkeypatch)
+    monkeypatch.setattr(jobs.views, "job", lambda _db, job: job)
+    options = AnalyzeOptions(event_threshold=0.6).model_dump()
+    old = fake.new(JobKind.events, status=JobStatus.failed, params={"options": options})
+    new = jobs.retry_job(cast(Session, FakeDb(fake)), old.public_id)
+    assert new.kind == JobKind.events
+    monkeypatch.setattr(get_settings(), "engine_url", ENGINE)
+    new = jobs.retry_job(cast(Session, FakeDb(fake)), old.public_id)
+    assert (new.kind, new.params["steps"]) == (JobKind.understand, ["events"])
+    assert new.params["options"]["event_threshold"] == 0.6
 
 
 def test_every_reason_of_the_contract_has_words_for_the_user() -> None:
     """Listed from the contract by hand; `busy` and `internal` say no more than their code. The last two
-    are this app's own."""
+    lines are this app's own."""
     known = "deadline does_not_fit no_room paused live_open not_in_stack not_installed not_offered"
     known += " licence load_failed no_turns needs_original hits_truncated result_too_large"
-    known += " malformed_result no_report"
+    known += " malformed_result no_report after_restart"
+    known += " switched_off not_deployed unreachable"
     assert set(WHY) == set(known.split())

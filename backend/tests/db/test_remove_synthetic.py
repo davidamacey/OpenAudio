@@ -169,7 +169,7 @@ def test_old_tool_job_and_batch(old: Old, sent: list) -> None:
             again = jobs_service.retry_job(db, old.public_id(batch))
             row = jobs_repo.by_public_id(db, again.id)
             assert row is not None
-            work.expand_batch(db, row.id, frozenset())
+            work.expand_batch(db, row.id)
             db.commit()
             (child,) = jobs_repo.children(db, row.id)
             runs.append(child.params["steps"])
