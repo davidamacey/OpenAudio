@@ -84,16 +84,22 @@ class AnalysisRun(IdMixin, TimestampMixin, Base):
         DateTime(timezone=True), server_default=text("now()")
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # What the engine reported; null for a run made by a Python step.
+    # What the engine reported of its analysis slot; null for a run made by a Python step.
     slot: Mapped[str | None] = mapped_column(Text)
     slot_state: Mapped[str | None] = mapped_column(Text)
     slot_reason: Mapped[str | None] = mapped_column(Text)
+    # Also of an engine run that is no analysis slot, such as a separation.
     engine_version: Mapped[str | None] = mapped_column(Text)
+    # What was searched for, when results of several searches stay side by side; else empty.
+    search_key: Mapped[str] = mapped_column(Text, server_default=text("''"))
 
     __table_args__ = (
         CheckConstraint(_one_of("slot", SLOTS), name="slot_known"),
         CheckConstraint(_one_of("slot_state", SLOT_STATES), name="slot_state_known"),
         CheckConstraint("(slot IS NULL) = (slot_state IS NULL)", name="slot_has_state"),
+        CheckConstraint(
+            "slot IS NULL OR engine_version IS NOT NULL", name="slot_has_engine_version"
+        ),
         # A reason exactly when something is missing. COALESCE: a null check passes.
         CheckConstraint(
             "(slot_reason IS NOT NULL) = COALESCE(slot_state <> 'done', false)",
@@ -109,11 +115,12 @@ class AnalysisRun(IdMixin, TimestampMixin, Base):
             "NOT is_current OR COALESCE(slot_state NOT IN ('skipped', 'failed'), true)",
             name="current_has_result",
         ),
-        # Re-run rule: at most one current run per (recording, kind); also the current-run lookup.
+        # Re-run rule: at most one current run per (recording, kind, search); also the current-run lookup.
         Index(
             "uq_analysis_runs_current",
             "recording_id",
             "kind",
+            "search_key",
             unique=True,
             postgresql_where=text("is_current"),
         ),
@@ -136,9 +143,11 @@ class RunScores(Base):
         primary_key=True,
         autoincrement=False,
     )
-    labels: Mapped[list[str]] = mapped_column(JSONB)  # the file's columns, in order
+    labels: Mapped[list[str]] = mapped_column(JSONB)  # the model's, in its order
     window_s: Mapped[float] = mapped_column(Double)
     rows: Mapped[int] = mapped_column(Integer)
+    # Null: every label of a window. Else the file has only this many, the highest.
+    top_k: Mapped[int | None] = mapped_column(Integer)
     encoding: Mapped[str] = mapped_column(Text)
     storage_key: Mapped[str] = mapped_column(Text)
     sha256: Mapped[str] = mapped_column(String(64))
@@ -146,10 +155,12 @@ class RunScores(Base):
 
     __table_args__ = (
         CheckConstraint("encoding IN ('f16le', 'f32le')", name="encoding"),
-        # Scores row by row, then one 8-byte start per row.
+        CheckConstraint("top_k BETWEEN 1 AND jsonb_array_length(labels)", name="top_k"),
+        # The file's layout: app/storage/scores.py.
         CheckConstraint(
-            "rows >= 0 AND size_bytes = rows::bigint * "
-            "(jsonb_array_length(labels) * CASE encoding WHEN 'f16le' THEN 2 ELSE 4 END + 8)",
+            "rows >= 0 AND size_bytes = rows::bigint * (CASE WHEN top_k IS NULL "
+            "THEN jsonb_array_length(labels) * CASE encoding WHEN 'f16le' THEN 2 ELSE 4 END "
+            "ELSE top_k * (CASE encoding WHEN 'f16le' THEN 2 ELSE 4 END + 2) END + 8)",
             name="size",
         ),
     )

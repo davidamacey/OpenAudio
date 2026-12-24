@@ -126,6 +126,7 @@ def current_analyses(db: Session, recording_ids: Sequence[int]) -> dict[int, lis
             AnalysisRun.is_current,
             AnalysisRun.status == RunStatus.succeeded,
         )
+        .distinct()  # a recording may keep several searches
         .order_by(AnalysisRun.kind)
     )
     for rid, kind in rows:
