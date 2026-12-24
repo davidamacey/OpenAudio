@@ -50,7 +50,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   own language. The job names the languages it heard, so the recording can be split.
 - Voiceprints are only compared, averaged and grouped with those of the same model. People keep their names, notes,
   links and the voice they are known by.
-- A new speaker analysis carries a typed name or a link to a person over to the speaker who talks at the same times.
+- A new speaker analysis carries a typed name, a link to a person and hand-edited marks over to the speaker who talks
+  at the same times. A named or linked speaker without such a one stays in the list with no turns, to merge or to
+  remove (`DELETE /speakers/{id}`), and the job names them (`speaker_not_heard`, `speaker_split` in `notices`).
+- Merged speakers keep the voiceprint of the newest analysis, and a name or link that only one of them had.
+- The upgrade makes every person's stored voice again from the voiceprints of one model. Going back removes the
+  voiceprints the audio engine made: the older version would compare them with others.
 - `GPU_DEVICE_ID` has no default and `ENGINE_IMAGE` is new; `./openaudio.sh start` refuses without them, and the
   commands that read or stop work with an old `.env`. Run `./setup-openaudio.sh` once: it shows the cards with their
   free memory and asks, also when `.env` still has the `0` of an earlier version. It never takes one in use by

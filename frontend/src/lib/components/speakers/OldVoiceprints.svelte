@@ -39,7 +39,8 @@
     </h2>
     <p class="text-body text-fg-2">
       Their voices were stored by an older speaker model and are only matched with each other.
-      People, names, links and your edits stay.
+      People, names, links and your edits stay. A named speaker who is not found again stays in the
+      recording's list, and its job says so.
     </p>
     <button type="button" class="btn" aria-disabled={busy} onclick={analyze}>Analyze again</button>
   </section>

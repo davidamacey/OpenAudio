@@ -6,7 +6,7 @@ previous current run's model-made annotations are deleted, while rows a person m
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -149,6 +149,14 @@ def lock_recording(db: Session, recording_id: int) -> None:
     )
 
 
+def lock_recordings(db: Session, recording_ids: Collection[int]) -> None:
+    """`lock_recording` for several (pk_recordings), in id order: two transactions that want the same ones
+    wait for each other and never both."""
+    if recording_ids:
+        stmt = select(Recording.id).where(Recording.id.in_(recording_ids)).order_by(Recording.id)
+        db.execute(stmt.with_for_update(key_share=True))
+
+
 def make_current(db: Session, run_id: int) -> list[str]:
     """Retire the previous current run of the same (recording, kind, search) and promote this one. Answers the
     storage keys of the retired run's files: the caller removes them after its commit
@@ -187,11 +195,14 @@ def make_current(db: Session, run_id: int) -> list[str]:
             .returning(RunScores.storage_key)
         )
     if run.kind == ModelTask.diarization:
-        # Speakers of any earlier pass that no kept annotation or word still points at.
+        # Speakers of any earlier pass, but not one that a kept annotation or word still points at, and
+        # never one with a name or a link: what a person typed goes when they say so.
         db.execute(
             delete(Speaker).where(
                 Speaker.recording_id == run.recording_id,
                 Speaker.run_id != run.id,
+                Speaker.display_name.is_(None),
+                Speaker.identity_id.is_(None),
                 ~exists().where(Annotation.speaker_id == Speaker.id),
                 ~exists().where(TranscriptWord.speaker_id == Speaker.id),
             )

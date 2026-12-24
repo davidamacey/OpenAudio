@@ -78,9 +78,10 @@ authentication, paging, errors and jobs.
 | GET | `/api/v1/recordings/{recording_id}/speakers` | List Speakers |
 | POST | `/api/v1/speakers/merge` | Merge Speakers |
 | PATCH | `/api/v1/speakers/{speaker_id}` | Update Speaker |
+| DELETE | `/api/v1/speakers/{speaker_id}` | Remove a speaker who has no turn, word or other mark: one the newest analysis did not find, who was kept for the name or the link. |
 | GET | `/api/v1/speakers/{speaker_id}/matches` | Speaker Matches |
 | GET | `/api/v1/voiceprints` | Outdated Voiceprints |
-| POST | `/api/v1/voiceprints/analyze` | Find the speakers of those recordings again. Transcripts, names, links and hand edits stay. |
+| POST | `/api/v1/voiceprints/analyze` | Find the speakers of those recordings again, in one batch at a time. The text of transcripts and hand edits stay. Names and links go to the speaker who talks at the same times; one without such a speaker stays in the recording's list, and that recording's job names them. |
 
 ## Collections
 

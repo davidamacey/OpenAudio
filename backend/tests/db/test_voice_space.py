@@ -29,8 +29,10 @@ from app.schemas.collections import ClusterRequest
 from app.schemas.speakers import IdentityCreate, IdentityMerge, SpeakerMerge, SpeakerUpdate
 from app.schemas.system import AnalysisSettings
 from app.services import analysis_defaults, identities, speakers, voiceprints, work
+from app.services import jobs as jobs_service
+from app.workers.handlers.collections import _by_space
 from tests.db import factories
-from tests.db.understand_job import run_it
+from tests.db.understand_job import meanwhile, run_it
 
 pytestmark = pytest.mark.db
 
@@ -105,14 +107,15 @@ def test_a_listed_pair_is_compared(db: Session, monkeypatch: pytest.MonkeyPatch)
     assert len(speakers.matches(db, old.public_id, limit=5).speakers) == 1
 
 
-def test_merged_speakers_keep_the_voice_of_the_one_that_stays(db: Session) -> None:
+def test_merged_speakers_keep_the_voice_of_the_newest_model(db: Session) -> None:
     rec = factories.recording(db)
     first, second = (factories.run(db, rec, ModelTask.diarization) for _ in range(2))
     kept = factories.speaker(db, rec, first, "SPEAKER_00", factories.unit(0))
     gone = factories.speaker(db, rec, second, "SPEAKER_00", factories.unit(1))
     body = SpeakerMerge(source_ids=[gone.public_id], target_id=kept.public_id)
     speakers.merge_speakers(db, body)
-    assert [float(x) for x in kept.embedding or []] == pytest.approx(factories.unit(0))
+    assert [float(x) for x in kept.embedding or []] == pytest.approx(factories.unit(1))
+    assert kept.run_id == second.id, "and are of its space"
 
 
 def test_merging_people_of_two_models_mixes_nothing(db: Session) -> None:
@@ -239,3 +242,61 @@ def test_they_are_analysed_again_only_when_asked(
     assert old.recording_id in {c.recording_id for c in chains}
     [step] = work.flow.jobs_repo.children(db, chains[0].id)
     assert step.kind == JobKind.understand and step.params["steps"] == ["diarization"]
+
+
+def test_a_second_press_queues_nothing(db: Session, with_engine: None, sent: list) -> None:
+    said(db, 0)
+    first = work.analyze_voiceprints_again(db, via=RequestedVia.ui)
+    row = db.scalars(select(Job).where(Job.public_id == first.id)).one()
+    assert work.analyze_voiceprints_again(db, via=RequestedVia.ui).id == first.id, "queued"
+    work.expand_batch(db, row.id)
+    assert row.status == JobStatus.running
+    assert work.analyze_voiceprints_again(db, via=RequestedVia.ui).id == first.id, "running"
+    row.status = JobStatus.failed
+    db.flush()
+    assert work.analyze_voiceprints_again(db, via=RequestedVia.ui).id != first.id, "it has ended"
+
+
+def test_a_retry_beside_an_open_batch_queues_nothing(
+    db: Session, with_engine: None, sent: list
+) -> None:
+    said(db, 0)
+    first = work.analyze_voiceprints_again(db, via=RequestedVia.ui)
+    db.scalars(select(Job).where(Job.public_id == first.id)).one().status = JobStatus.failed
+    db.flush()
+    second = work.analyze_voiceprints_again(db, via=RequestedVia.ui)
+    assert jobs_service.retry_job(db, first.id).id == second.id
+
+
+def test_two_presses_at_once_queue_one_batch(
+    committed: Callable[[], Session],
+    with_engine: None,
+    sent: list,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db, one = committed(), committed()
+    said(db, 0)
+    db.commit()
+    commit = one.commit
+    monkeypatch.setattr(one, "commit", one.flush)
+    first = work.analyze_voiceprints_again(one, via=RequestedVia.ui)
+    second = []
+
+    def press() -> None:
+        second.append(work.analyze_voiceprints_again(committed(), via=RequestedVia.ui).id)
+
+    with meanwhile(db, press):
+        commit()
+    assert second == [first.id]
+
+
+def test_a_group_has_only_models_compatible_with_each_other(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first is listed with each of the others, and these not with one another."""
+    first, second, third = said(db, 0), said(db, 1), said(db, 2)
+    a, b, c = (db.get_one(ModelVersion, space(db, s)) for s in (first, second, third))
+    names = [(m.model_key, m.revision) for m in (a, b, c)]
+    pairs = (frozenset((names[0], names[1])), frozenset((names[0], names[2])))
+    monkeypatch.setattr(voice_space, "COMPATIBLE_VOICEPRINTS", pairs)
+    assert _by_space(db, [first, second, third]) == [[first, second], [third]]

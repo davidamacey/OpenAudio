@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import struct
 import threading
-import time
 from collections.abc import Callable, Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -12,14 +11,14 @@ from typing import Any
 
 import grpc
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.enums import JobStatus, Layer, ModelTask, RunStatus
 from app.db.models import AnalysisRun, Annotation, Job, Recording, Speaker
 from app.engine._gen import engine_pb2 as pb
 from app.jobs import flow
-from app.ml.runtime import Diarization, Turn
+from app.ml.runtime import Turn
 from app.repositories import analysis as repo
 from app.repositories import run_scores
 from app.schemas.speakers import SpeakerMerge
@@ -28,10 +27,21 @@ from app.storage.local import LocalStorage
 from app.storage.scores import read_scores, write_scores
 from app.workers.context import execute
 from app.workers.handlers import understand
-from app.workers.handlers.analysis import write_diarization
 from app.workers.tasks import load_handler
-from tests.db import factories
-from tests.db.understand_job import DOG, files, heard, job, labels, run_it, runs, spoken, submitted
+from tests.db.understand_job import (
+    DOG,
+    diarize,
+    files,
+    heard,
+    job,
+    labels,
+    lock_waiters,
+    run_it,
+    runs,
+    spoken,
+    submitted,
+    until,
+)
 from tests.engine.analysis_samples import always, answer, event_table, report, scores
 from tests.engine.fake_engine import FakeEngine, refuse
 
@@ -70,33 +80,6 @@ def after(change: Callable[[], object], analysis: pb.Analysis) -> Any:
         yield from answer(analysis)
 
     return script
-
-
-def diarize(session: Session, rec_id: int, *turns: Turn) -> None:
-    """A newer diarization, as its job stores it."""
-    repo.lock_recording(session, rec_id)
-    run = factories.run(session, session.get_one(Recording, rec_id), ModelTask.diarization)
-    voices = {t.speaker: factories.unit(i) for i, t in enumerate(turns)}
-    write_diarization(session, rec_id, run.id, Diarization(list(turns), [], voices))
-    repo.make_current(session, run.id)
-
-
-def lock_waiters(db: Session) -> int:
-    found = db.scalar(
-        text(
-            "SELECT count(*) FROM pg_stat_activity "
-            "WHERE datname = current_database() AND wait_event_type = 'Lock'"
-        )
-    )
-    db.rollback()
-    return int(found or 0)
-
-
-def until(condition: Callable[[], bool], what: str) -> None:
-    deadline = time.monotonic() + 30
-    while not condition():
-        assert time.monotonic() < deadline, what
-        time.sleep(0.01)
 
 
 # --- speakers and turns ---------------------------------------------------------------------------

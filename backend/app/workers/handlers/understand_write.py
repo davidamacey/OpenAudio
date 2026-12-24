@@ -19,10 +19,14 @@ from app.ml.runtime import Span
 from app.repositories import analysis as repo
 from app.repositories import run_scores
 from app.schemas.recordings import EngineStep
-from app.services.speakers import refresh_centroids
 from app.storage.scores import StoredScores
 from app.workers.context import JobContext
-from app.workers.handlers.analysis import write_diarization, write_transcript
+from app.workers.handlers.speech_write import (
+    SPEAKER_BY_WORD,
+    settle_speakers,
+    write_diarization,
+    write_transcript,
+)
 
 _TASKS: Final[dict[EngineStep, ModelTask]] = {
     "diarization": ModelTask.diarization,
@@ -53,6 +57,7 @@ class Written:
 
     new_files: list[str] = field(default_factory=list)
     unused: list[str] = field(default_factory=list)  # without a row once it is committed
+    notices: list[Notice] = field(default_factory=list)
 
 
 def write(
@@ -76,13 +81,14 @@ def write(
             outcome.end.state == "done"
             or not repo.has_complete_run(db, recording_id, _TASKS[outcome.step])
         )
-        run_id = _start_run(db, ctx, outcome, engine_version, params)
+        run_id = _start_run(db, ctx, outcome, engine_version, params, by_word=speakers is not None)
         if keep:
             assert outcome.found is not None
             if outcome.found.speakers is not None:
                 now = write_diarization(db, recording_id, run_id, outcome.found.speakers)
                 written.unused += repo.make_current(db, run_id)
-                refresh_centroids(db, now.identities)
+                settle_speakers(db, now)
+                written.notices += now.notices
                 speakers = now.ids
             elif outcome.found.transcript is not None:
                 write_transcript(db, recording_id, run_id, outcome.found.transcript, speakers)
@@ -103,6 +109,8 @@ def _start_run(
     outcome: Outcome,
     engine_version: str,
     params: UnderstandParams,
+    *,
+    by_word: bool,
 ) -> int:
     """The run of one step; the only place that names how the engine ended it."""
     end, kind = outcome.end, _TASKS[outcome.step]
@@ -124,6 +132,7 @@ def _start_run(
         kept |= {
             "asked_language": params.options.language,
             "vad_threshold": params.options.vad_threshold,
+            SPEAKER_BY_WORD: by_word,
         }
     return repo.start_run(
         db,
@@ -154,8 +163,11 @@ def _write_slot(
     rows: list[dict[str, Any]] = [{**row, **owner} for row in outcome.found.rows]
     if outcome.step == "emotion":
         turns = repo.turns_of_current(db, recording_id, Layer.speaker)
-        spans = [Span(row["start_s"], row["end_s"]) for row in rows]
-        for row, speaker_id in zip(rows, logic.assign_speakers(spans, turns), strict=True):
+        spans = [(Span(row["start_s"], row["end_s"]), ()) for row in rows]
+        who = logic.by_hand_first(
+            spans, logic.by_turns(spans, turns), repo.turns_by_hand(db, recording_id)
+        )
+        for row, (speaker_id, _) in zip(rows, who, strict=True):
             row["speaker_id"] = speaker_id
     repo.add_annotations(db, rows)
     if outcome.table is not None:

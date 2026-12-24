@@ -5,14 +5,25 @@ have them, so a recording without a transcript says why.
 
 `identities.voice_space_id` is the model that made the voiceprints a centroid is the mean of. Voiceprints of
 two models are not comparable, and a centroid alone does not say which it is: its speakers may have been
-analysed again or deleted since. An existing centroid gets the one model of its speakers. Where they have
-more than one, or none is left, the centroid is a mix or unknown and goes; the person, the name, the notes
-and the links stay, and the next change of the person's speakers makes a new one.
+analysed again or deleted since. So no centroid that is there is kept: each is made again from the person's
+voiceprints of one model, the one of the newest analysis among them, and gets that model as its space. That
+also mends a centroid that was a mix. Somebody without a voiceprint gets no centroid and no space; the
+person, the name, the notes and the links stay.
 
 The index finds the recordings whose voiceprints are of another model than the newest.
 
+Locks: everything is one transaction, and the application starts only after it. `analysis_runs`, `identities`
+and `speakers` cannot be written meanwhile, and the first two not be read either (ACCESS EXCLUSIVE): two
+checks read every run and every person, the index reads every run, and every person is written once with
+an entry in the vector index. The time grows with the number of rows. Measured with 100,000 runs, 100,000
+voiceprints and 10,000 people on a server with a fast disk: 4 seconds, and the same for the downgrade.
+
 Downgrade: a finished speech run stays as a run without a slot, one that did not run goes, and the older
-application's settings lose the two names it does not know.
+application's settings lose the two names it does not know. The older application compares every voiceprint
+with every other, so those the engine made are removed, and a centroid of such a space is made again from
+the person's voiceprints that are left, or goes. What does not come back, also after another upgrade: the
+engine's voiceprints (analyse those recordings again), and the centroids of before this revision, of which
+some were a mix. Speakers, names, notes, links, turns and transcripts stay.
 
 Revision ID: 0007_engine_speech
 Revises: 0006_score_declaration
@@ -40,16 +51,33 @@ ANALYSIS_SLOTS = (
 )
 SPEECH = ("diarization", "transcription")
 
-ONE_SPACE = """
-UPDATE identities i SET voice_space_id = known.space
-  FROM (SELECT s.identity_id, min(r.model_version_id) AS space
-          FROM speakers s JOIN analysis_runs r ON r.id = s.run_id
-         WHERE s.identity_id IS NOT NULL AND s.embedding IS NOT NULL
-         GROUP BY s.identity_id
-        HAVING count(DISTINCT r.model_version_id) = 1) known
- WHERE known.identity_id = i.id AND i.centroid IS NOT NULL
+# Each person's centroid and its space, from the voiceprints of one model: the one of the newest analysis.
+CENTROIDS = """
+UPDATE identities i SET centroid = known.centroid, voice_space_id = known.space
+  FROM (WITH voices AS (
+          SELECT s.identity_id, s.run_id, r.model_version_id AS space, l2_normalize(s.embedding) AS voice
+            FROM speakers s JOIN analysis_runs r ON r.id = s.run_id
+           WHERE s.identity_id IS NOT NULL AND s.embedding IS NOT NULL
+        ), newest AS (
+          SELECT DISTINCT ON (identity_id) identity_id, space
+            FROM voices ORDER BY identity_id, run_id DESC
+        )
+        SELECT p.id, m.space, m.centroid
+          FROM identities p
+          LEFT JOIN (SELECT v.identity_id, v.space, l2_normalize(avg(v.voice)) AS centroid
+                       FROM voices v JOIN newest n USING (identity_id, space)
+                      GROUP BY v.identity_id, v.space) m ON m.identity_id = p.id) known
+ WHERE known.id = i.id
 """
-NO_SPACE = "UPDATE identities SET centroid = NULL WHERE voice_space_id IS NULL"
+
+DOWN_VOICES = (
+    """
+    UPDATE speakers s SET embedding = NULL FROM analysis_runs r
+     WHERE r.id = s.run_id AND s.embedding IS NOT NULL
+       AND r.engine_version IS NOT NULL AND r.kind = 'diarization'
+    """,
+    CENTROIDS,
+)
 
 DOWN_ROWS = (
     """
@@ -88,8 +116,7 @@ def upgrade() -> None:
         ["id"],
         ondelete="RESTRICT",
     )
-    op.execute(ONE_SPACE)
-    op.execute(NO_SPACE)
+    op.execute(CENTROIDS)
     op.create_check_constraint(
         op.f("ck_identities_centroid_has_space"),
         "identities",
@@ -105,6 +132,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    for statement in DOWN_VOICES:
+        op.execute(statement)
     op.drop_index(op.f("ix_analysis_runs_current_diarization"), table_name="analysis_runs")
     op.drop_index(op.f("ix_identities_voice_space_id"), table_name="identities")
     op.drop_constraint(op.f("ck_identities_centroid_has_space"), "identities", type_="check")

@@ -220,7 +220,7 @@ def test_every_notice_of_the_engine_has_words() -> None:
     )
     known += " lid_low_confidence lid_recheck parakeet_not_served only_family_installed"
     known += " language_not_checked vocabulary_not_applied language_forced"
-    known += " speaker_count_not_used one_language_per_file"
+    known += " speaker_count_not_used one_language_per_file speaker_not_heard speaker_split"
     assert set(reasons.NOTICES) == set(known.split())
     assert "engine says a_new_one (x)" in reasons.notice_in_words("a_new_one", "x")
 

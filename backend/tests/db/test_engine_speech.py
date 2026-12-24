@@ -192,7 +192,7 @@ def test_hand_edits_survive_a_new_transcript(db: Session, speech: FakeEngine, se
 
 
 def test_names_and_links_survive_the_new_space(db: Session, speech: FakeEngine, sent: list) -> None:
-    """The speakers of the older model go. Who they are, the name somebody typed and the notes stay."""
+    """The voices of the older model go. Who they are, the name somebody typed and the notes stay."""
     rec = spoken(db)
     old = {
         s.local_label: s for s in db.scalars(select(Speaker).where(Speaker.recording_id == rec.id))
@@ -204,14 +204,15 @@ def test_names_and_links_survive_the_new_space(db: Session, speech: FakeEngine, 
     old[ALICE].local_label = "SPEAKER_07"
     old[ALICE].identity_id, old[ALICE].embedding = alice.id, voice(9)
     old[BOB].display_name = "Bob from sales"
-    speakers_service.refresh_centroid(db, alice)
-    before, gone = alice.voice_space_id, {s.id for s in old.values()}
+    speakers_service.refresh_centroids(db, [alice.id])
+    before, was = alice.voice_space_id, {s.id for s in old.values()}
     db.commit()
     assert ask(db, rec, ["diarization"]).status == JobStatus.succeeded
     now = {
         s.local_label: s for s in db.scalars(select(Speaker).where(Speaker.recording_id == rec.id))
     }
-    assert not gone & {s.id for s in now.values()}
+    assert was == {s.id for s in now.values()}, "the same two people"
+    assert old[ALICE].id == now[ALICE].id, "by when they talk and not by label"
     assert now[ALICE].identity_id == alice.id and now[ALICE].display_name is None
     assert now[BOB].display_name == "Bob from sales" and now[BOB].identity_id is None
     db.refresh(alice)
@@ -234,8 +235,11 @@ def test_a_name_does_not_go_to_somebody_who_speaks_at_other_times(
     elsewhere = [pb.DiarizeRecord(start_s=20, end_s=30, speaker=ALICE)]
     speech.on("Submit", always(result_events(spoken_result(diarize_records=elsewhere))))
     assert ask(db, rec, ["diarization"]).status == JobStatus.succeeded
-    [only] = db.scalars(select(Speaker).where(Speaker.recording_id == rec.id))
-    assert only.display_name is None
+    names = {
+        s.display_name: s.segment_count
+        for s in db.scalars(select(Speaker).where(Speaker.recording_id == rec.id))
+    }
+    assert names == {None: 1, f"was {ALICE}": 0, f"was {BOB}": 0}
 
 
 # --- what the job says ----------------------------------------------------------------------------

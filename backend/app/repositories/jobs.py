@@ -185,6 +185,26 @@ def list_page(
     return list(db.scalars(stmt))
 
 
+_ONE_BATCH = 0x6F616261  # "oaba"
+
+
+def the_open_batch(db: Session, recordings: str) -> Job | None:
+    """ix_jobs_status_created_at: the batch over this choice of recordings (`BatchParams.recordings`) that has
+    not ended. Until this transaction ends nobody else gets an answer (an advisory lock, for there is no row
+    to lock when there is none), so the caller may start one when there is none."""
+    db.execute(select(func.pg_advisory_xact_lock(_ONE_BATCH)))
+    return db.scalars(
+        select(Job)
+        .where(
+            Job.status.in_([s for s in JobStatus if s not in TERMINAL_STATUSES]),
+            Job.kind == JobKind.batch,
+            Job.params["recordings"].astext == recordings,
+        )
+        .order_by(Job.status, Job.created_at)
+        .limit(1)
+    ).first()
+
+
 def recent_params(db: Session, kind: JobKind, *, among: int = 200) -> list[dict[str, Any]]:
     """The params of the jobs of this kind among the `among` newest jobs, steps included;
     ix_jobs_created_at_id."""

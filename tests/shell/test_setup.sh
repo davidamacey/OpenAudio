@@ -81,14 +81,15 @@ check "and nothing is said of a separate transcription server" "" "$(grep -F 'tr
 # A separate transcription server, which an earlier version could use.
 lines="$(wc -l < "$env_file")"
 printf '%s\n' TRANSCRIPTION_PROVIDER=opentranscribe 'OPENTRANSCRIBE_URL = "http://old:8080"' \
-    OPENTRANSCRIBE_API_TOKEN=made-up-token OPENTRANSCRIBE_TIMEOUT_S=60 >> "$env_file"
+    'export OPENTRANSCRIBE_API_TOKEN=made-up-token' OPENTRANSCRIBE_TIMEOUT_S=60 >> "$env_file"
 run_setup
-check "an old setting is removed" "" "$(grep -E '^(TRANSCRIPTION_PROVIDER|OPENTRANSCRIBE_)' "$env_file" || true)"
+check "an old setting is removed" "" "$(grep -E '^(export )?(TRANSCRIPTION_PROVIDER|OPENTRANSCRIBE_)' "$env_file" || true)"
 check "and nothing else is" "$lines" "$(wc -l < "$env_file")"
 check_contains "with a notice that names it" \
     "TRANSCRIPTION_PROVIDER OPENTRANSCRIBE_URL OPENTRANSCRIBE_API_TOKEN OPENTRANSCRIBE_TIMEOUT_S" "$(cat "$tmp/err")"
 check_contains "and says what transcribes now" "audio engine transcribes" "$(cat "$tmp/err")"
 check "without a value" "" "$(grep -E 'made-up-token|old:8080' "$tmp/err" || true)"
+check "and no copy of the old file is left beside it" "" "$(find "$project" -maxdepth 1 -name '.env.*' ! -name .env.example)"
 run_setup
 check "and once" "" "$(grep -F 'transcription server' "$tmp/err" || true)"
 check "a second run keeps the API token" "$token" "$(get_env_value API_TOKEN "$env_file")"

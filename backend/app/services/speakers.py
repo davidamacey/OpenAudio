@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.analysis.vectors import centroid
 from app.core.errors import Conflict, Invalid, NotFound
-from app.db.models import Identity, Speaker
+from app.db.models import Speaker
 from app.repositories import analysis as analysis_repo
 from app.repositories import speakers as repo
 from app.repositories import voiceprints as voiceprints_repo
@@ -49,23 +49,25 @@ def get_row(db: Session, speaker_id: UUID, *, for_update: bool = False) -> Speak
     return spk
 
 
-def refresh_centroid(db: Session, identity: Identity) -> None:
-    """The mean of the person's voiceprints in the space of the newest one; those of another model stay
-    out, and none are left where nobody of this person has a voiceprint."""
-    space = voiceprints_repo.newest_of_identity(db, identity.id)
-    mean = None
-    if space is not None:
-        comparable = voiceprints_repo.comparable(db, space)
-        mean = centroid(repo.embeddings_of_identity(db, identity.id, spaces=comparable))
-    identity.centroid = mean
-    identity.voice_space_id = space if mean is not None else None
+def lock_speakers(
+    db: Session, recording_ids: Collection[int], *, and_people: Collection[int] = ()
+) -> set[int]:
+    """Before speakers or their links are read to be changed: the recordings, then the people linked in them
+    and `and_people`, each in id order. Whoever changes a speaker, a job's write too, starts here or has the
+    recording already, and merging or deleting people locks them before it moves their speakers: so two of
+    these wait one after the other, and what is read next is what the other side left. Answers which
+    of the people are there."""
+    analysis_repo.lock_recordings(db, recording_ids)
+    return repo.lock_identities(db, {*repo.people_of(db, recording_ids), *and_people})
 
 
 def refresh_centroids(db: Session, identity_ids: Iterable[int | None]) -> None:
-    """For every identity that gained or lost speakers; `None` (no identity) is skipped."""
-    ids = sorted({i for i in identity_ids if i is not None})
-    for identity in repo.identities_by_ids(db, ids).values():
-        refresh_centroid(db, identity)
+    """For every identity that gained or lost speakers; `None` (no identity) is skipped. The people are
+    locked before their voiceprints are read: a centroid made from what another transaction is just
+    replacing would be written under the space of the new one."""
+    db.flush()
+    if ids := repo.lock_identities(db, {i for i in identity_ids if i is not None}):
+        voiceprints_repo.write_centroids(db, sorted(ids))
 
 
 def list_speakers(db: Session, recording_id: UUID) -> list[SpeakerOut]:
@@ -74,59 +76,97 @@ def list_speakers(db: Session, recording_id: UUID) -> list[SpeakerOut]:
 
 
 def update_speaker(db: Session, speaker_id: UUID, body: SpeakerUpdate) -> SpeakerOut:
-    spk = get_row(db, speaker_id, for_update=True)
+    """An analysis that is writing its speakers is waited for: it carries over the names it has read."""
     fields = body.model_fields_set
+    link = None
+    if "identity_id" in fields and body.identity_id is not None:
+        found = repo.identity_by_public_id(db, body.identity_id)
+        link = found.id if found is not None else None
+        if link is None:
+            raise NotFound("identity not found")
+    people = lock_speakers(db, [_recording_of(db, speaker_id)], and_people=[link] if link else [])
+    if link is not None and link not in people:
+        raise NotFound("identity not found")
+    spk = get_row(db, speaker_id, for_update=True)
     if "display_name" in fields:
         spk.display_name = body.display_name.strip() if body.display_name else None
     if "identity_id" in fields:
-        old = spk.identity_id
-        if body.identity_id is None:
-            spk.identity_id = None
-        else:
-            ident = repo.identity_by_public_id(db, body.identity_id, for_update=True)
-            if ident is None:
-                raise NotFound("identity not found")
-            spk.identity_id = ident.id
-        db.flush()
-        refresh_centroids(db, [old, spk.identity_id])
+        old, spk.identity_id = spk.identity_id, link
+        refresh_centroids(db, [old, link])
     db.commit()
     return to_wire(db, [spk])[0]
 
 
-def merge_speakers(db: Session, body: SpeakerMerge) -> SpeakerOut:
-    """Move every turn and word of the sources onto the target, then recompute its statistics and
-    voice embedding (speech-weighted, of the sources its own model knows) and delete the sources. An analysis that is writing its marks is
-    waited for, or reads the speakers that are left."""
-    if body.target_id in body.source_ids:
-        raise Invalid("a speaker cannot be merged into itself")
-    recording_id = repo.recording_of(db, body.target_id)
+def _recording_of(db: Session, speaker_id: UUID) -> int:
+    recording_id = repo.recording_of(db, speaker_id)
     if recording_id is None:
         raise NotFound("speaker not found")
-    analysis_repo.lock_recording(db, recording_id)
+    return recording_id
+
+
+def merge_speakers(db: Session, body: SpeakerMerge) -> SpeakerOut:
+    """Move every turn and word of the sources onto the target, then recompute its statistics and delete the
+    sources. An analysis that is writing its marks is waited for, or reads the speakers that are left.
+
+    The target keeps its name and link, or gets those of the first source that has any. Of the voices the
+    newest analysis has the word: the target becomes a speaker of that one, with the speech-weighted mean of
+    the voiceprints that may stand beside it."""
+    if body.target_id in body.source_ids:
+        raise Invalid("a speaker cannot be merged into itself")
+    lock_speakers(db, [_recording_of(db, body.target_id)])
     target = get_row(db, body.target_id, for_update=True)
-    sources = repo.by_public_ids(db, list(dict.fromkeys(body.source_ids)))
-    if len(sources) != len(set(body.source_ids)):
+    asked = list(dict.fromkeys(body.source_ids))
+    sources = sorted(repo.by_public_ids(db, asked), key=lambda s: asked.index(s.public_id))
+    if len(sources) != len(asked):
         raise NotFound("some speakers were not found")
     if any(s.recording_id != target.recording_id for s in sources):
         raise Conflict("only speakers of the same recording can be merged")
     group = [target, *sources]
-    spaces = voiceprints_repo.of_speakers(db, [s.id for s in group])
-    own = spaces.get(target.id)
-    comparable = voiceprints_repo.comparable(db, own) if own is not None else []
-    with_vectors = [s for s in group if s.embedding is not None and spaces.get(s.id) in comparable]
-    target.embedding = centroid(
-        [list(map(float, s.embedding)) for s in with_vectors if s.embedding is not None],
-        [s.speech_s for s in with_vectors],
-    )
     identity_ids = [s.identity_id for s in group]
+    giver = next((s for s in group if s.display_name or s.identity_id), target)
+    target.display_name, target.identity_id = giver.display_name, giver.identity_id
+    # The target first among equals.
+    newest = max(group, key=lambda s: (s.embedding is not None, s.run_id, s is target))
+    voice = _mean_voice(db, newest, group)
+    made_by = (newest.run_id, newest.local_label, newest.voice_stats)
     repo.reassign_annotations(db, [s.id for s in sources], target.id)
     for s in sources:
         db.delete(s)
-    db.flush()
+    db.flush()  # the label is free in that analysis once its speaker is gone
+    target.run_id, target.local_label, target.voice_stats = made_by
+    target.embedding = voice
     target.speech_s, target.segment_count = repo.turn_stats(db, target.id)
     refresh_centroids(db, identity_ids)
     db.commit()
     return to_wire(db, [target])[0]
+
+
+def _mean_voice(db: Session, newest: Speaker, group: Sequence[Speaker]) -> list[float] | None:
+    """Speech-weighted, of those in the space of `newest` or one listed as compatible."""
+    spaces = voiceprints_repo.of_speakers(db, [s.id for s in group])
+    own = spaces.get(newest.id)
+    comparable = voiceprints_repo.comparable(db, own) if own is not None else []
+    alike = [
+        (list(map(float, s.embedding)), s.speech_s)
+        for s in group
+        if s.embedding is not None and spaces.get(s.id) in comparable
+    ]
+    return centroid([v for v, _ in alike], [w for _, w in alike])
+
+
+def delete_speaker(db: Session, speaker_id: UUID) -> None:
+    """One the newest analysis did not hear, who was kept for the name or the link. Somebody with a turn, a
+    word or another mark is merged instead, so nothing is left without a speaker."""
+    lock_speakers(db, [_recording_of(db, speaker_id)])
+    spk = get_row(db, speaker_id, for_update=True)
+    if repo.is_marked(db, spk.id):
+        raise Conflict(
+            "this speaker still has turns, words or other marks: merge them into another speaker",
+            code="speaker_in_use",
+        )
+    db.delete(spk)
+    refresh_centroids(db, [spk.identity_id])
+    db.commit()
 
 
 def matches(db: Session, speaker_id: UUID, *, limit: int) -> Matches:

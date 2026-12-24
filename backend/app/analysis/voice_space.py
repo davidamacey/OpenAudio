@@ -19,6 +19,11 @@ Space = tuple[str, str]  # a model's key and revision, as in `model_versions`
 COMPATIBLE_VOICEPRINTS: Final[Collection[frozenset[Space]]] = ()
 
 
+def listed() -> set[Space]:
+    """Every space that is compatible with another."""
+    return {space for pair in COMPATIBLE_VOICEPRINTS for space in pair}
+
+
 def partners(space: Space) -> set[Space]:
     """The other spaces whose voiceprints may stand beside those of `space`."""
     return {other for pair in COMPATIBLE_VOICEPRINTS if space in pair for other in pair} - {space}

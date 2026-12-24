@@ -310,7 +310,9 @@ def _store(ctx: JobContext, answer: _Answer, params: UnderstandParams) -> None:
                 written.unused += written.new_files
             else:
                 stored = write(db, ctx, ready, answer.engine_version, params, written)
-                ctx.summary, ctx.result = describe(stored, answer.notes, answer.notices)
+                ctx.summary, ctx.result = describe(
+                    stored, answer.notes, [*answer.notices, *written.notices]
+                )
                 job.summary, job.result = ctx.summary, ctx.result
     except BaseException as exc:
         committed = _was_committed(ctx, transaction)

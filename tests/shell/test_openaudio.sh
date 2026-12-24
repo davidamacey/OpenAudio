@@ -119,7 +119,7 @@ check "it is never printed" "" "$(grep -F "$(< "$secret")" <<< "$output$(cat "$D
 check "with a GPU everything is started" "compose up -d --wait --wait-timeout 900" \
     "$(grep '^compose up' "$DOCKER_LOG" || true)"
 check "a start says nothing of settings that are not there" "" "$(grep -F 'without any effect' <<< "$output" || true)"
-echo "OPENTRANSCRIBE_API_TOKEN=made-up-token" >> "$project/.env"
+echo "export OPENTRANSCRIBE_API_TOKEN=made-up-token" >> "$project/.env"
 run start
 check "a start with a setting of the old transcription server works" 0 "$status"
 check_contains "and warns that it does nothing" "without any effect: OPENTRANSCRIBE_API_TOKEN" "$output"

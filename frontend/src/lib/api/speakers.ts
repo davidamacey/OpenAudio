@@ -17,6 +17,11 @@ export const mergeSpeakers = async (sourceIds: string[], targetId: string): Prom
   } satisfies api.SpeakerMerge);
 };
 
+/** Only one without turns, words or other marks. */
+export const deleteSpeaker = async (id: string): Promise<void> => {
+  await http.delete(`/speakers/${id}`);
+};
+
 /** People, and speakers of other recordings, that sound alike. */
 export const speakerMatches = async (id: string): Promise<Matches> =>
   (await http.get<api.Matches>(`/speakers/${id}/matches`, { params: { limit: 5 } })).data;

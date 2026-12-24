@@ -13543,6 +13543,101 @@
       }
     },
     "/api/v1/speakers/{speaker_id}": {
+      "delete": {
+        "description": "Remove a speaker who has no turn, word or other mark: one the newest analysis did not find, who was\nkept for the name or the link.",
+        "operationId": "delete_speaker_api_v1_speakers__speaker_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "speaker_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Speaker Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Delete Speaker",
+        "tags": [
+          "speakers"
+        ]
+      },
       "patch": {
         "operationId": "update_speaker_api_v1_speakers__speaker_id__patch",
         "parameters": [
@@ -13954,7 +14049,7 @@
     },
     "/api/v1/voiceprints/analyze": {
       "post": {
-        "description": "Find the speakers of those recordings again. Transcripts, names, links and hand edits stay.",
+        "description": "Find the speakers of those recordings again, in one batch at a time. The text of transcripts and hand\nedits stay. Names and links go to the speaker who talks at the same times; one without such a speaker\nstays in the recording's list, and that recording's job names them.",
         "operationId": "analyze_voiceprints_again_api_v1_voiceprints_analyze_post",
         "responses": {
           "202": {

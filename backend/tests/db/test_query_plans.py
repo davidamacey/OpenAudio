@@ -49,7 +49,7 @@ def captured(db: Session) -> Iterator[list[tuple[str, Any]]]:
     conn = db.connection()
 
     def grab(_conn: Any, _cursor: Any, statement: str, params: Any, _ctx: Any, _many: bool) -> None:
-        if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+        if statement.lstrip().upper().startswith(("SELECT", "WITH", "UPDATE")):
             seen.append((statement, params))
 
     event.listen(conn, "before_cursor_execute", grab)
@@ -62,7 +62,7 @@ def captured(db: Session) -> Iterator[list[tuple[str, Any]]]:
 def plan_of(db: Session, call: Callable[[], object]) -> str:
     with captured(db) as seen:
         call()
-    assert seen, "the repository function ran no SELECT"
+    assert seen, "the repository function ran no query"
     statement, params = seen[-1]
     raw = db.connection().connection.dbapi_connection
     assert raw is not None
@@ -215,13 +215,41 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
             db, factories.unit(1), spaces=[s["space"]], limit=5
         ),
     ),
-    "voiceprints of a person": (
+    "centroids of people": (
         "ix_speakers_identity_id",
-        lambda db, s: speakers_repo.embeddings_of_identity(db, s["person"], spaces=[s["space"]]),
+        lambda db, s: voiceprints_repo.write_centroids(db, [s["person"]]),
     ),
-    "newest space of a person": (
-        "ix_speakers_identity_id",
-        lambda db, s: voiceprints_repo.newest_of_identity(db, s["person"]),
+    "people to lock": (
+        "pk_identities",
+        lambda db, s: speakers_repo.lock_identities(db, [s["person"], 0]),
+    ),
+    "people of recordings": (
+        "uq_speakers_recording_id",
+        lambda db, s: speakers_repo.people_of(db, [s["recs"][0].id]),
+    ),
+    "recordings of speakers": (
+        "uq_speakers_public_id",
+        lambda db, s: speakers_repo.recordings_of(db, [s["spk"].public_id]),
+    ),
+    "recordings to lock": (
+        "pk_recordings",
+        lambda db, s: analysis_repo.lock_recordings(db, [r.id for r in s["recs"][:2]]),
+    ),
+    "marks of a speaker": (
+        "ix_annotations_speaker_id",
+        lambda db, s: speakers_repo.is_marked(db, s["spk"].id),
+    ),
+    "words of a speaker": (
+        "ix_transcript_words_speaker_id",
+        lambda db, s: speakers_repo.is_marked(db, s["spk"].id),
+    ),
+    "turns of kept speakers": (
+        "ix_annotations_speaker_id",
+        lambda db, s: speakers_repo.count_turns_again(db, s["recs"][1].id, except_run=0),
+    ),
+    "the open batch": (
+        "ix_jobs_status_created_at",
+        lambda db, _s: jobs_repo.the_open_batch(db, "old_voiceprints"),
     ),
     "newest space": (
         "ix_analysis_runs_current_diarization",

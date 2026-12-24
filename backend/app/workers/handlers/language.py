@@ -29,9 +29,9 @@ from app.workers.handlers.analysis import (
     model_run,
     step_options,
     try_models,
-    write_transcript,
 )
 from app.workers.handlers.measures import speech_turns
+from app.workers.handlers.speech_write import write_transcript
 
 PARAKEET = "nvidia/parakeet-tdt-0.6b-v3"
 WHISPER = "openai/whisper-large-v3-turbo"

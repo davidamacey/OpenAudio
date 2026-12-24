@@ -33,7 +33,7 @@ from app.schemas.recordings import IngestAccepted
 from app.schemas.speakers import IdentityCreate, SpeakerMerge
 from app.services import collections, identities, ingest, labels, recordings, speakers
 from app.storage.local import LocalStorage
-from app.workers.handlers.analysis import write_diarization
+from app.workers.handlers.speech_write import write_diarization
 from tests.db import factories
 
 pytestmark = pytest.mark.db
@@ -305,6 +305,7 @@ def test_taking_a_speaker_away_moves_the_old_identity_centroid(db: Session) -> N
     assert list(map(float, row.centroid)) == pytest.approx(factories.unit(1), abs=1e-5)
 
     c = factories.speaker(db, rec, run, "SPEAKER_02", factories.unit(2))
+    c.display_name = "Carol"  # else she would get the link
     speakers.merge_speakers(db, SpeakerMerge(source_ids=[b.public_id], target_id=c.public_id))
     db.refresh(row)
     assert row.centroid is None

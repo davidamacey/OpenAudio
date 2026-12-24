@@ -47,7 +47,9 @@ recording there and transcribe the parts.
 The engine names the speaker of every word, and that is what is stored. A turn you made or changed yourself
 decides for the words in it.
 
-Running speaker detection alone, later, moves the words you have to the new speakers by their times.
+Running speaker detection alone, later, keeps that: a word stays with the speaker the engine named for it, and your
+own turns still decide. Only words in a turn of a speaker who is new go to that one, by their times. A transcript of
+another model has no speaker per word, so there the times decide.
 
 A server without the audio engine set up (`ENGINE_URL` empty) uses the models in the app's own store, on the GPU
 worker.

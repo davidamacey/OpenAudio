@@ -25,6 +25,7 @@ from app.jobs.params import (
     ordered_steps,
 )
 from app.ml import catalog
+from app.repositories import jobs as jobs_repo
 from app.repositories import recordings as rec_repo
 from app.schemas.jobs import Job as JobOut
 from app.schemas.recordings import (
@@ -233,8 +234,8 @@ def batch(db: Session, body: BatchRequest, *, via: RequestedVia) -> JobOut:
 
 
 def analyze_voiceprints_again(db: Session, *, via: RequestedVia) -> JobOut:
-    """Queue the speakers of every recording whose voiceprints are of an older model. Transcripts, names,
-    links and hand edits stay."""
+    """Queue the speakers of every recording whose voiceprints are of an older model. What of a person's
+    stays, and how, is in `speech_write`. While such a batch is queued or runs, this answers with that one."""
     if not voiceprints.outdated(db).recordings_to_analyze:
         raise Conflict("no recording has voiceprints of an older model", code="nothing_to_do")
     params = BatchParams(
@@ -255,7 +256,12 @@ def _operation_params(operation: str, params: dict[str, Any]) -> BaseModel:
 
 def queue_batch(db: Session, params: BatchParams, *, via: RequestedVia) -> Job:
     """The batch parent and its fan-out task (sent at commit). The batch request, its retry and
-    the backfill command all start a batch here."""
+    the backfill command all start a batch here. Of the one over old voiceprints there is one at a time:
+    it takes every recording there is to do, so a second would do them again."""
+    if params.recordings == "old_voiceprints" and (
+        running := jobs_repo.the_open_batch(db, params.recordings)
+    ):
+        return running
     parent = flow.create(db, JobKind.batch, params, via=via)
     flow.enqueue_fan_out(db, parent)
     return parent

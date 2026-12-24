@@ -138,14 +138,14 @@ set_env_value() {
     mv "$tmp" "$file"
 }
 
-# remove_env_value KEY [FILE]: drop every KEY line that get_env_value reads. A comment stays.
+# remove_env_value KEY [FILE]: drop every KEY line, also after `export`, which Compose allows. A comment stays.
 remove_env_value() {
     local key="$1" file="${2:-.env}" tmp
     tmp="$(mktemp "${file}.XXXXXX")"
     KEY="$key" awk '
         {
             line = $0
-            sub(/^[ \t]+/, "", line)
+            sub(/^[ \t]*(export[ \t]+)?/, "", line)
             k = ENVIRON["KEY"]
             if (substr(line, 1, length(k)) == k && substr(line, length(k) + 1) ~ /^[ \t]*[=:]/) next
             print
@@ -162,7 +162,7 @@ RETIRED_SETTINGS=(TRANSCRIPTION_PROVIDER OPENTRANSCRIBE_URL OPENTRANSCRIBE_API_T
 retired_settings() {
     local key file="${1:-.env}"
     for key in "${RETIRED_SETTINGS[@]}"; do
-        ! grep -Eq "^[[:space:]]*${key}[[:space:]]*[=:]" "$file" || printf '%s\n' "$key"
+        ! grep -Eq "^[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*[=:]" "$file" || printf '%s\n' "$key"
     done
 }
 
