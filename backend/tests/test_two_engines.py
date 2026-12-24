@@ -22,7 +22,7 @@ from app.engine.errors import EngineBroken
 from app.engine.reasons import WHY
 from app.engine.routing import sound_route
 from app.schemas.system import Check, Readiness
-from app.services import engine_models, engine_steps, system
+from app.services import engine_models, engine_steps, sound_tools, system
 from app.storage.base import Storage
 from tests.engine.fake_engine import SECRET, FakeEngine, off, serving
 
@@ -131,6 +131,35 @@ def test_no_fallback_to_the_first_engine(two: Two, monkeypatch: pytest.MonkeyPat
         sound_route("separation", sound_clients(), EngineClient.capacity)
     assert two.main.capacity_calls == 0, "not even asked"
     assert engine_steps.problem() is None, "the other one is not blamed"
+
+
+def test_the_page_is_told_what_the_engine_that_separates_can_do(
+    two: Two, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`GET /sound-tools`: that engine also looks for the places of a sound, so the other's model is no help."""
+
+    def find_spans() -> list[str]:
+        fresh()
+        return list(sound_tools.tools().separation.find_spans)
+
+    finder = pb.CapabilityStatus(name="sound_spans", state="on")
+    two.main.features += [SEPARATE, "jobs.analysis.sound_spans"]
+    two.main.capabilities = [finder]
+    assert find_spans() == ["auto", "off"]
+    two.sound.features.append("jobs.analysis.sound_spans")
+    two.sound.capabilities = [finder]
+    assert find_spans() == ["auto", "off", "on"]
+    two.sound.capabilities = [off("sound_spans", "not_installed")]
+    assert find_spans() == ["auto", "off"]
+    two.sound.features = [DENOISE]
+    assert find_spans() == ["auto", "off", "on"], "the first one separates now"
+    two.sound.capabilities = [off("noise_removal", "load_failed")]
+    fresh()
+    told = sound_tools.tools()
+    assert (told.enhance.ready, told.separation.ready) == (False, True)
+    assert told.enhance.reason == "no noise removal: its model could not be loaded"
+    gone(monkeypatch, "engine_sound_url")
+    assert find_spans() == ["auto", "off"], "not known, and not the first one's answer"
 
 
 def test_the_sound_engine_works_without_the_first(

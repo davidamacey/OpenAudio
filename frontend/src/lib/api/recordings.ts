@@ -16,7 +16,7 @@ import type {
   Recording,
   RecordingStatus,
   RedactRequest,
-  SeparateRequest,
+  Separation,
   SplitRequest,
   TrimRequest,
 } from './models';
@@ -177,7 +177,7 @@ export const analyze = (id: string, steps: AnalysisStep[]) =>
   } satisfies api.AnalyzeRequest);
 export const clean = (id: string, body: CleanRequest) =>
   work<api.Job>(`/recordings/${id}/clean`, body);
-export const separate = (id: string, body: SeparateRequest) =>
+export const separate = (id: string, body: Separation) =>
   work<api.Job>(`/recordings/${id}/separate`, body);
 export const trimSilence = (id: string, body: TrimRequest) =>
   work<api.Job>(`/recordings/${id}/trim`, body);

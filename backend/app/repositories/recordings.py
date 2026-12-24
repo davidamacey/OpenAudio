@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Collection as Some
 from collections.abc import Sequence
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import Select, and_, delete, func, literal, or_, select
@@ -11,7 +13,14 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db.enums import Derivation, ModelTask, RecordingStatus, RunStatus
-from app.db.models import AnalysisRun, Collection, CollectionRecording, Recording
+from app.db.models import (
+    AnalysisRun,
+    Collection,
+    CollectionRecording,
+    Job,
+    ModelVersion,
+    Recording,
+)
 from app.repositories.paging import cursor_row, escape_like
 
 
@@ -132,6 +141,46 @@ def current_analyses(db: Session, recording_ids: Sequence[int]) -> dict[int, lis
     for rid, kind in rows:
         out[rid].append(kind)
     return out
+
+
+class MakingRun(NamedTuple):
+    """The run that made a recording, with its model."""
+
+    kind: ModelTask
+    params: dict[str, Any]
+    job_id: UUID | None
+    model: str
+    revision: str
+    licence: str | None
+    licence_use: str | None
+
+
+def making_runs(db: Session, run_ids: Some[int]) -> dict[int, MakingRun]:
+    """pk_analysis_runs, pk_model_versions and pk_jobs, by `Recording.derived_by_run_id`; one query for a
+    page. The job may be gone."""
+    if not run_ids:
+        return {}
+    rows = db.execute(
+        select(
+            AnalysisRun.id,
+            AnalysisRun.kind,
+            AnalysisRun.params,
+            Job.public_id,
+            ModelVersion.model_key,
+            ModelVersion.revision,
+            ModelVersion.licence,
+            ModelVersion.licence_use,
+        )
+        .join(ModelVersion, ModelVersion.id == AnalysisRun.model_version_id)
+        .outerjoin(Job, Job.id == AnalysisRun.job_id)
+        .where(AnalysisRun.id.in_(set(run_ids)))
+    )
+    return {
+        r.id: MakingRun(
+            r.kind, r.params, r.public_id, r.model_key, r.revision, r.licence, r.licence_use
+        )
+        for r in rows
+    }
 
 
 def parent_public_ids(db: Session, parent_ids: Sequence[int]) -> dict[int, UUID]:

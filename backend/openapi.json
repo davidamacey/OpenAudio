@@ -2689,6 +2689,71 @@
         "title": "Limits",
         "type": "object"
       },
+      "MadeBy": {
+        "description": "The model that made a recording from another one.",
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shared by the results of one job",
+            "title": "Job Id"
+          },
+          "licence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence"
+          },
+          "licence_use": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the licence allows, as the audio engine's code",
+            "title": "Licence Use"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "separated": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Separated"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "model",
+          "revision"
+        ],
+        "title": "MadeBy",
+        "type": "object"
+      },
       "MatchKind": {
         "enum": [
           "duplicate",
@@ -3668,6 +3733,16 @@
             "title": "Id",
             "type": "string"
           },
+          "made_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MadeBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -4103,15 +4178,18 @@
           "seed": {
             "anyOf": [
               {
-                "exclusiveMaximum": 1.8446744073709552e+19,
                 "minimum": 0.0,
                 "type": "integer"
+              },
+              {
+                "pattern": "^[0-9]{1,20}$",
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The same seed gives the same result again",
+            "description": "The same seed gives the same result again. A number, or its digits as text",
             "title": "Seed"
           },
           "sound_spans": {
@@ -4140,6 +4218,143 @@
           "prompt"
         ],
         "title": "SeparateRequest",
+        "type": "object"
+      },
+      "Separated": {
+        "description": "What a separation was asked for, with the preset and the seed that ran.",
+        "properties": {
+          "end_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End S"
+          },
+          "find_spans": {
+            "enum": [
+              "auto",
+              "off",
+              "on"
+            ],
+            "title": "Find Spans",
+            "type": "string"
+          },
+          "keep_residual": {
+            "title": "Keep Residual",
+            "type": "boolean"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fast",
+                  "balanced",
+                  "best"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Digits: a number in a browser is exact only up to 2^53",
+            "title": "Seed"
+          },
+          "sound_spans": {
+            "items": {
+              "$ref": "#/components/schemas/TimeRange"
+            },
+            "title": "Sound Spans",
+            "type": "array"
+          },
+          "start_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start S"
+          },
+          "watermark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The code in the audio, if it has one",
+            "title": "Watermark"
+          }
+        },
+        "required": [
+          "prompt",
+          "sound_spans",
+          "find_spans",
+          "keep_residual"
+        ],
+        "title": "Separated",
+        "type": "object"
+      },
+      "SeparationTool": {
+        "properties": {
+          "find_spans": {
+            "description": "The values of `find_spans` that this engine serves; `on` only with a model for it",
+            "items": {
+              "enum": [
+                "auto",
+                "off",
+                "on"
+              ],
+              "type": "string"
+            },
+            "title": "Find Spans",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ready",
+          "find_spans"
+        ],
+        "title": "SeparationTool",
         "type": "object"
       },
       "SimilarRequest": {
@@ -4174,6 +4389,47 @@
           "end_s"
         ],
         "title": "SimilarRequest",
+        "type": "object"
+      },
+      "SoundTool": {
+        "description": "Whether the audio engine can do this now. When it cannot, `reason` is a sentence for the user.",
+        "properties": {
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ready"
+        ],
+        "title": "SoundTool",
+        "type": "object"
+      },
+      "SoundTools": {
+        "properties": {
+          "enhance": {
+            "$ref": "#/components/schemas/SoundTool"
+          },
+          "separation": {
+            "$ref": "#/components/schemas/SeparationTool"
+          }
+        },
+        "required": [
+          "enhance",
+          "separation"
+        ],
+        "title": "SoundTools",
         "type": "object"
       },
       "Source": {
@@ -13745,6 +14001,98 @@
         "summary": "Put Settings",
         "tags": [
           "system"
+        ]
+      }
+    },
+    "/api/v1/sound-tools": {
+      "get": {
+        "description": "Whether noise removal and separation can be done now, and why not.",
+        "operationId": "sound_tools_now_api_v1_sound_tools_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoundTools"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Sound Tools Now",
+        "tags": [
+          "work"
         ]
       }
     },

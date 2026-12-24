@@ -23,7 +23,7 @@ from app.core.config import get_settings
 from app.core.errors import Conflict
 from app.db.enums import JobKind
 from app.engine._gen import engine_pb2 as pb
-from app.engine.capability import SOUND, SlotOff, slots_off
+from app.engine.capability import SOUND, SlotOff, finder_off, slots_off
 from app.engine.client import get_client, get_sound_client
 from app.engine.errors import EngineError
 from app.engine.reasons import NOT_DEPLOYED, off_in_words
@@ -138,6 +138,18 @@ def why_sound_off() -> Mapping[str, SlotOff]:
         if route.off is not None:
             off[task] = route.off
     return off
+
+
+def finds_sound_spans() -> bool:
+    """Whether separation can look for the places of a sound itself, as the engine that would separate
+    advertises it: that one looks, whatever the other can do. No while that is not known."""
+    if not (engines := _engines().values()):
+        return False
+    try:
+        route = sound_route("separation", engines, _Asked.known)
+    except EngineError:
+        return False
+    return not finder_off(route.capacity)
 
 
 def require_sound(kind: JobKind) -> None:

@@ -52,6 +52,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   its scores (contract 1.13). It is off, with the reason, when the engine declares none, or says that a model's events
   cannot be recomputed from its scores.
 
+- The Extract tab has the places where the sound is, a seed, and typed start and end times beside dragging. Results are
+  compared with the original and the rest by ear, without a gap and at about the same loudness, and show the
+  model, its licence, the settings and the watermark.
+- `GET /api/v1/sound-tools` says whether noise removal and separation can be done now, and why not. The Clean and Extract
+  tabs and the batch dialog show the reason and switch the action off, instead of failing on a click.
+- A recording made by a model says how (`made_by`). `seed` of a separation may be sent as digits in a string, because
+  a browser rounds numbers above 2^53.
+
 ### Changed
 
 - With the audio engine, the transcript, the speakers and their voiceprints come from it, in the same job as the rest

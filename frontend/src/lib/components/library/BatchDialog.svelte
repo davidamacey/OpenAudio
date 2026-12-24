@@ -1,14 +1,17 @@
 <!-- Clean or analyze several recordings as one batch job with its own progress. -->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { ALL_STEPS } from '#lib/analysis.js';
   import type { AnalysisStep, BatchOperation, CleanSettings, Job } from '#lib/api/models.js';
   import { runBatch } from '#lib/api/recordings.js';
   import { plural } from '#lib/format.js';
   import { startJob } from '#lib/jobActions.js';
+  import { soundToolsStore } from '#lib/stores/soundTools.svelte.js';
   import CleanOptions from '../CleanOptions.svelte';
   import JobProgress from '../JobProgress.svelte';
   import Modal from '../Modal.svelte';
   import StepPicker from '../StepPicker.svelte';
+  import SoundToolOff from '../workbench/SoundToolOff.svelte';
 
   let {
     operation,
@@ -25,8 +28,11 @@
   let job = $state<Job | null>(null);
   let busy = $state(false);
 
-  const nothing = $derived(operation === 'analyze' && !steps.length);
+  const off = $derived(operation === 'clean' ? soundToolsStore.off('enhance') : '');
+  const nothing = $derived(!!off || (operation === 'analyze' && !steps.length));
   const verb = $derived(operation === 'clean' ? 'Clean' : 'Analyze');
+
+  onMount(() => void soundToolsStore.refresh());
 
   async function run() {
     if (busy || nothing) return;
@@ -58,6 +64,9 @@
         void run();
       }}
     >
+      {#if off}
+        <SoundToolOff id="batch-off" name="Cleaning" reason={off} />
+      {/if}
       {#if operation === 'clean'}
         <p class="text-body text-fg-2">
           Each recording gets a cleaned copy. The originals stay as they are.

@@ -280,6 +280,10 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
         "ix_annotations_recording_layer_start",
         lambda db, s: analysis_repo.turns_by_hand(db, s["recs"][0].id),
     ),
+    "the runs that made recordings": (
+        "pk_analysis_runs",
+        lambda db, s: rec_repo.making_runs(db, [s["spk"].run_id]),
+    ),
     "speakers of a recording": (
         "uq_speakers_recording_id",
         lambda db, s: speakers_repo.of_recording(db, s["recs"][0].id),
@@ -299,6 +303,15 @@ def test_query_uses_its_index(
     plan = plan_of(db, lambda: call(db, seeded))
     assert "Seq Scan" not in plan, f"{name}: sequential scan in {plan}"
     assert index in plan, f"{name}: expected {index} in the plan, got {plan}"
+
+
+def test_how_a_page_of_recordings_was_made_is_one_query(
+    db: Session, seeded: dict[str, Any]
+) -> None:
+    ids = [factories.run(db, r, ModelTask.separation).id for r in seeded["recs"]]
+    with captured(db) as seen:
+        found = rec_repo.making_runs(db, ids)
+    assert set(found) == set(ids) and len(seen) == 1
 
 
 def test_stale_job_reaper_uses_the_status_index(db: Session) -> None:
