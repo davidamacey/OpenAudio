@@ -75,6 +75,7 @@ Migrations have no statement or lock timeout.
 | `GPU_DEVICE_ID` | empty | Host card the GPU worker and the audio engine use: its number or UUID from `nvidia-smi -L`, or `none`. Setup shows the cards and asks. `start` refuses while it is empty. |
 | `ENGINE_GPU_DEVICE_ID` | empty | The audio engine's own card. Empty means `GPU_DEVICE_ID`. |
 | `LISTEN_GPU_DEVICE_ID` | empty | The GPU worker's own card, on which Voxtral hears audio questions. Empty means `GPU_DEVICE_ID`. |
+| `ENGINE_SOUND_GPU_DEVICE_ID` | empty | Card of a second audio engine, for noise removal and extraction only. Empty means one engine. Change it with setup. See [A second engine](../installation/gpu-cards.md#a-second-engine). |
 | `LISTEN_LAYOUT` | empty | Where Voxtral runs; setup writes it. See [Which card does what](../installation/gpu-cards.md). |
 | `GPU_SHARE_CARD` | empty | `true`: start although another program works on that card. Setup writes it when you take a card in use. |
 | `GPU_MEMORY_LIMIT_GB` | empty | Cap on the GPU worker's memory. Empty means no cap. Setup writes it for a shared card. |

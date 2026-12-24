@@ -11,6 +11,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   runs: on its own card, on the engine's with a fixed 11 GB kept for it (`GPU_MEMORY_LIMIT_GB` and
   `ENGINE_RESERVED_EXTERNAL_MB`, both or neither), or not at all (`LISTEN_LAYOUT`). Where it is off, also
   without a GPU, "Listen" questions and captions are refused with the reason instead of queued.
+- A second audio engine, for noise removal and extraction only, on a card of its own: `ENGINE_SOUND_GPU_DEVICE_ID` with
+  setup, which adds `docker-compose.engine-sound.yml`. It has its own secret and working files. Each engine says what it
+  serves and gets only that; work of an engine that is down waits for it and never moves to the other. One card for
+  both is refused. The Models page shows each engine with its card, `/health/ready` has a check `sound engine`, and
+  `docs/engine.md` explains the layouts and every reason code.
 - The audio engine runs beside the app: service `ot-engine`, with its own worker `celery-engine-worker`. It reads
   the recordings from the media volume, read-only, and publishes no port. `./openaudio.sh engine-models` installs
   its models (`ENGINE_MODELS_DIR`, `ENGINE_CAPABILITIES`, `ENGINE_MODEL_SETS`, `ENGINE_ACCEPT_LICENCES`), licences
@@ -122,6 +127,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `/health/ready` answers 200 for `degraded`, as documented. It answered 503, so a server that was only limited, for
+  example one without a GPU, counted as down.
 - Finding a recording's current results reads only the current ones, not every earlier run of the recording.
 - A search that timed out no longer leaves its query to the query worker, which takes one at a time:
   the worker skips a query not started within `SEARCH_TIMEOUT_S`, so under load the searches behind it
