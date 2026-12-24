@@ -139,6 +139,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- That the engine could not install or convert a model because its model folder is read-only is said in the check
+  `engine` on the Models page, and its refusal to remove one has the same sentence.
 - `/health/ready` answers 200 for `degraded`, as documented. It answered 503, so a server that was only limited, for
   example one without a GPU, counted as down.
 - Finding a recording's current results reads only the current ones, not every earlier run of the recording.

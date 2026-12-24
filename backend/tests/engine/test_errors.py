@@ -16,6 +16,7 @@ from app.engine.errors import (
     EngineBusy,
     EngineError,
     EngineRefused,
+    engine_error,
     from_job_error,
 )
 from tests.engine.fake_engine import FakeEngine, refuse
@@ -131,6 +132,18 @@ def test_a_job_error_that_is_not_retryable_is_an_answer(code: str) -> None:
     assert type(error) is EngineRefused and error.status == code
 
 
+def test_a_read_only_model_store_is_said_in_plain_words() -> None:
+    """The engine's answer to an uninstall."""
+    error = engine_error(
+        "FAILED_PRECONDITION", reason="MODEL_STORE_NOT_WRITABLE", detail="/models/engine/x: EROFS"
+    )
+    assert type(error) is EngineRefused
+    assert str(error) == (
+        "the engine's model folder is read-only, so models cannot be installed, removed or converted "
+        "from here"
+    )
+
+
 def test_every_reason_of_the_contract_has_a_group() -> None:
     """A reason a new contract brings needs a decision, not the status' default by accident."""
     from app.engine import errors
@@ -142,7 +155,6 @@ def test_every_reason_of_the_contract_has_a_group() -> None:
         "INSTALL_IN_PROGRESS",
         "MODEL_IN_USE",
         "MODEL_REQUIRED",
-        "MODEL_STORE_NOT_WRITABLE",
         "PRECISION_UNSUPPORTED",
         "UNDECLARED_CLOCK",
     }

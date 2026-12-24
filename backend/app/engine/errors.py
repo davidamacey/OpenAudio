@@ -82,6 +82,8 @@ _REFUSED_STATUSES: Final = frozenset(
         "OUT_OF_RANGE",
     }
 )
+# Also what an install or a change of precision says that failed on it, which has a code of its own.
+STORE_READ_ONLY: Final = "the engine's model folder is read-only, so models cannot be installed, removed or converted from here"
 _BY_REASON: Final[dict[str, str]] = {
     "UNKNOWN_FEATURE": "the engine does not have a feature this needs",
     "MODEL_REVISION": "the engine has another revision of this model",
@@ -92,6 +94,7 @@ _BY_REASON: Final[dict[str, str]] = {
     "MODEL_NOT_OFFERED": "the engine is not set up to offer this model",
     "LICENCE_NOT_ACCEPTED": "the licence of this model has not been accepted on the engine",
     "MODEL_NOT_INSTALLED": "this model is not installed on the engine",
+    "MODEL_STORE_NOT_WRITABLE": STORE_READ_ONLY,
     "EXCEEDS_VRAM_BUDGET": "this can never fit into the memory the engine may use on its card",
     "RESULT_TOO_LARGE": "the result would be larger than the engine returns; ask for less",
 }

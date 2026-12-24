@@ -48,6 +48,8 @@ Run these in the installation folder.
   to 15 minutes.
 - `degraded: models not installed`, with their names: run the command it shows. An optional model is named when a
   step in use needs it: one of the saved steps, or one asked for lately.
+- `the engine's model folder is read-only`: somebody asked the engine itself to install or convert a model.
+  It cannot: only `./openaudio.sh engine-models` writes there. The models it has run as before.
 - `engine not ready`, with a model or step and the engine's reason, such as paused or being verified.
 
 An install with [a second engine](../installation/gpu-cards.md#a-second-engine) has the check `sound engine` too. When

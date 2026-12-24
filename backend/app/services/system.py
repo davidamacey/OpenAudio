@@ -132,9 +132,12 @@ def _check_engine(settings: Settings) -> Check:
     if problem is not None:
         return Check(status="degraded", detail=f"degraded: engine not reachable: {problem}")
     lacking = engine_models.problem(_steps_in_use())
-    return (
-        Check(status="degraded", detail=f"degraded: {lacking}") if lacking else Check(status="ok")
-    )
+    failed = engine_models.failed_change()
+    if lacking:
+        return Check(
+            status="degraded", detail="; ".join(filter(None, [f"degraded: {lacking}", failed]))
+        )
+    return Check(status="ok", detail=failed)
 
 
 def _check_sound_engine() -> Check:

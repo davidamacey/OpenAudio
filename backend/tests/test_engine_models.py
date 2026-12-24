@@ -163,3 +163,37 @@ def test_a_step_in_use_that_the_engine_does_not_offer_is_said(engine: FakeEngine
         "degraded: engine not ready: ced-base (it is paused on the engine), "
         "noise (the engine does not offer it)"
     )
+
+
+READ_ONLY = "the engine's model folder is read-only, so models cannot be installed, removed or converted from here"
+
+
+def install_failed(why: str) -> pb.ModelInstallJob:
+    return pb.ModelInstallJob(
+        phase=pb.MODEL_INSTALL_PHASE_FAILED,
+        failure=pb.ModelInstallFailure.Value(f"MODEL_INSTALL_FAILURE_{why}"),
+        message="/models/engine/diar: Read-only file system (os error 30)",
+    )
+
+
+def test_an_install_that_failed_on_a_read_only_store_says_so(engine: FakeEngine) -> None:
+    engine.model_sets = [model("diar", MISSING, job=install_failed("NOT_WRITABLE"))]
+    assert detail(engine) == (
+        "degraded: models not installed: diar; run ./openaudio.sh engine-models; " + READ_ONLY
+    )
+
+
+def test_a_precision_change_that_failed_there_leaves_the_engine_whole(engine: FakeEngine) -> None:
+    """The model runs as before: nothing is degraded, and the reason is on the page all the same."""
+    engine.model_sets = [
+        model("whisper-native", job=install_failed("NOT_WRITABLE")),
+        model("diar", job=install_failed("NOT_WRITABLE")),
+    ]
+    assert detail(engine) == READ_ONLY
+    assert system._check_engine(get_settings()).status == "ok"
+
+
+def test_another_failure_does_not_blame_the_folder(engine: FakeEngine) -> None:
+    """By the engine's code: its text is for the log."""
+    engine.model_sets = [model("diar", job=install_failed("DOWNLOAD"))]
+    assert detail(engine) is None
