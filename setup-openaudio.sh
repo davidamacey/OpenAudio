@@ -247,6 +247,17 @@ fill_access() {
     fi
 }
 
+remove_retired() {
+    local key retired=()
+    mapfile -t retired < <(retired_settings)
+    ((${#retired[@]})) || return 0
+    for key in "${retired[@]}"; do
+        remove_env_value "$key"
+    done
+    log_warn "Removed from .env: ${retired[*]}. The audio engine transcribes now, in the same job as the rest"
+    log_warn "of the analysis; no separate transcription server is used."
+}
+
 report_unused() {
     local unused
     unused="$(comm -23 \
@@ -289,6 +300,7 @@ setup_env() {
     fill_passwords
     fill_access
     ask_settings
+    remove_retired
     report_unused
 }
 

@@ -1,5 +1,5 @@
-"""Several analysis steps in one engine job (`understand`): the engine reads the recording once, and
-everything it found is written in one transaction, one run per step.
+"""Several analysis steps in one engine job (`understand`), speakers and transcript among them: the engine
+reads the recording once, and everything it found is written in one transaction, one run per step.
 
 No database session is open while the engine works, which can take hours: speakers may be merged, turns
 edited and the job cancelled meanwhile, so what is written is worked out again under the locks of the job
@@ -12,39 +12,43 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Final
+from typing import Final
 
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
 
-from app.analysis import logic
-from app.db.enums import JobStatus, Layer, ModelTask, Source
+from app.db.enums import JobStatus
 from app.engine._gen import engine_pb2 as pb
 from app.engine.analysis_request import MAX_WINDOWS, TurnWindow, build_request, turn_windows
 from app.engine.analysis_result import (
     MALFORMED,
     NO_REPORT,
-    Found,
     SlotEnd,
     read_slot,
     score_declaration,
     slot_ends,
 )
-from app.engine.capability import feature, slots_off
+from app.engine.capability import SPEECH, feature, slots_off
 from app.engine.client import EngineClient, get_client
-from app.engine.reasons import NOT_DEPLOYED, SWITCHED_OFF, UNREACHABLE, in_words
+from app.engine.reasons import NO_TURNS, NOT_DEPLOYED, SPEAKER_COUNT, SWITCHED_OFF, UNREACHABLE
+from app.engine.speech_result import Notice, notices, read_speakers, read_transcript, speech_spans
+from app.engine.speech_result import done as speech_done
 from app.jobs import flow
 from app.jobs.params import ENGINE_STEPS, NEEDS_SPEECH, UnderstandParams
-from app.ml.runtime import Span
 from app.repositories import analysis as repo
-from app.repositories import run_scores
 from app.schemas.recordings import EngineStep
 from app.services import analysis_defaults
 from app.storage.base import remove_files
-from app.storage.scores import StoredScores, write_scores
+from app.storage.scores import write_scores
 from app.workers.context import JobContext, JobFailed
 from app.workers.engine_job import EngineUnreachable, engine_client, wait_is_over
 from app.workers.handlers.measures import speech_turns
+from app.workers.handlers.understand_write import (
+    Outcome,
+    Written,
+    describe,
+    languages_heard,
+    write,
+)
 
 log = logging.getLogger(__name__)
 
@@ -55,66 +59,42 @@ ANSWER_S: Final = 300
 # The version of a run that no engine answered; the table asks for one with every slot.
 NO_ENGINE: Final = ""
 WRITING: Final = 0.95  # progress when the engine is done and the rows are not
-
-_TASKS: Final[dict[EngineStep, ModelTask]] = {
-    "events": ModelTask.events,
-    "emotion": ModelTask.emotion,
-    "language": ModelTask.language,
-    "noise": ModelTask.noise,
+_STAGE: Final[dict[EngineStep, int]] = {
+    "diarization": pb.PROGRESS_STAGE_DIARIZE,
+    "transcription": pb.PROGRESS_STAGE_TRANSCRIBE,
 }
-
-
-@dataclass(frozen=True)
-class _Outcome:
-    step: EngineStep
-    end: SlotEnd
-    found: Found | None = None  # None: the slot has no result
-    table: StoredScores | None = None  # its scores, once they are a file
-    kept: bool = False  # whether it is the recording's current result now
-
-    def failed(self, reason: str) -> _Outcome:
-        end = replace(self.end, state="failed", reason=reason)
-        return _Outcome(self.step, end)
-
-
-@dataclass
-class _Written:
-    """What a transaction has put down so far; decides which files go, whether it fails or not."""
-
-    new_files: list[str] = field(default_factory=list)
-    unused: list[str] = field(default_factory=list)  # without a row once it is committed
 
 
 def run_understand(ctx: JobContext) -> None:
     if _stored_before(ctx):
         return
     params = UnderstandParams.model_validate(ctx.params)
+    asked: list[EngineStep] = [s for s in ENGINE_STEPS if s in params.steps]
     turns, looked = speech_turns(ctx)
-    blind = [s for s in params.steps if s in NEEDS_SPEECH]
-    if blind and not looked and not turns:
-        raise JobFailed(
-            f"{', '.join(blind)}: run speaker or speech detection first, to know where speech is"
-        )
-    # A recording without speech still has a background.
-    silent = [] if turns else [s for s in blind if s != "noise"]
-    notes = [f"No speech in this recording, so nothing for {s}." for s in silent]
-    steps = [s for s in params.steps if s not in silent]
-    if not steps:
-        ctx.summary, ctx.result = " ".join(notes), {"steps": {}}
+    notes: list[str] = []
+    if not SPEECH.keys() & set(asked):
+        blind = [s for s in asked if s in NEEDS_SPEECH]
+        if blind and not looked and not turns:
+            raise JobFailed(
+                f"{', '.join(blind)}: run speaker or speech detection first, to know where speech is"
+            )
+        # A recording without speech still has a background.
+        silent = [] if turns else [s for s in blind if s != "noise"]
+        notes = [f"No speech in this recording, so nothing for {s}." for s in silent]
+        asked = [s for s in asked if s not in silent]
+    if not asked:
+        ctx.summary, ctx.result = " ".join(notes), {"steps": {}, "notices": []}
         return
-    windows = turn_windows(turns)
-    if len(windows) == MAX_WINDOWS:
-        notes.append(f"Only the {MAX_WINDOWS} longest pieces of speech were asked about.")
     if ctx.settings.has_engine:
         try:
             with engine_client(ctx, get_client) as client:
-                outcomes, engine_version = _ask(ctx, client, params, steps, windows)
+                answer = _ask(ctx, client, params, asked, turns, looked)
         except EngineUnreachable as exc:
-            outcomes, engine_version = _without_engine(steps, "failed", UNREACHABLE), NO_ENGINE
-            notes.append(f"{exc}.")
+            answer = _Answer(_without_engine(asked, "failed", UNREACHABLE), notes=[f"{exc}."])
     else:
-        outcomes, engine_version = _without_engine(steps, "skipped", NOT_DEPLOYED), NO_ENGINE
-    _store(ctx, outcomes, engine_version, params, notes)
+        answer = _Answer(_without_engine(asked, "skipped", NOT_DEPLOYED))
+    answer.notes[:0] = notes
+    _store(ctx, answer, params)
     _need_a_result(ctx)
 
 
@@ -144,22 +124,43 @@ def _need_a_result(ctx: JobContext) -> None:
         flow.finish(db, job, JobStatus.skipped, error=why, summary=why, result=ctx.result)
 
 
+@dataclass(frozen=True)
+class _Answer:
+    """What came of one question: the end of every step, and what the user is told beside it."""
+
+    outcomes: list[Outcome]
+    engine_version: str = NO_ENGINE
+    notes: list[str] = field(default_factory=list)
+    notices: list[Notice] = field(default_factory=list)
+
+
 def _ask(
     ctx: JobContext,
     client: EngineClient,
     params: UnderstandParams,
     steps: Sequence[EngineStep],
-    windows: Sequence[TurnWindow],
-) -> tuple[list[_Outcome], str]:
+    turns: Sequence[tuple[float, float, int | None]],
+    looked: bool,
+) -> _Answer:
+    """`turns`: the speech stored already; `looked`: whether any step has looked for it."""
     rec = ctx.require_recording()
     key = rec.original_key or rec.canonical_key
     if key is None:
         raise JobFailed(f"recording {rec.name!r} has no audio file")
     capacity = client.capacity()
     skipped = _skipped(ctx, capacity, steps)
+    # Speakers found in this job are the ones its other steps speak of, not those stored before. A
+    # transcript tells where speech is and not whose, so stored turns are better.
+    finds = SPEECH.keys() & (set(steps) - skipped.keys())
+    windows = [] if "diarization" in finds else turn_windows(turns)
+    if not finds and not windows:
+        for step in set(steps) & NEEDS_SPEECH - skipped.keys():
+            # A recording known to have no speech still has a background.
+            if step != "noise" or not looked:
+                skipped[step] = SlotEnd(ENGINE_STEPS[step], "skipped", NO_TURNS)
     asked = [s for s in steps if s not in skipped]
     if not asked:
-        return [_Outcome(s, skipped[s]) for s in steps], capacity.engine_version
+        return _Answer([Outcome(s, skipped[s]) for s in steps], capacity.engine_version)
     request = build_request(
         job_id=ctx.public_id,
         recording_id=rec.public_id,
@@ -169,35 +170,82 @@ def _ask(
         windows=windows,
         options=params.options,
         deadline_s=DEADLINE_S,
+        offered=capacity.features,
     )
-    done = 0.0
+    progress = _Progress(asked)
 
     def on_event(event: pb.JobEvent) -> None:
-        nonlocal done
         if event.HasField("accepted"):
             wait_is_over(ctx)
-        # The other stages count from 0 again.
-        if event.progress.stage == pb.PROGRESS_STAGE_ANALYSE:
-            done = max(done, min(WRITING, event.progress.fraction))
+        if event.HasField("progress"):
+            progress.at(event.progress)
 
     result = client.run_job(
         request,
-        on_tick=lambda: ctx.progress(done),
+        on_tick=lambda: ctx.progress(progress.done),
         timeout_s=DEADLINE_S + ANSWER_S,
         on_event=on_event,
     )
     ctx.progress(WRITING, force=True)
     ends = slot_ends(result.analysis)
+    # The engine's own turns, when it was told of none.
+    windows = windows or turn_windows(speech_spans(result))
     outcomes = []
     for step in steps:
         slot = ENGINE_STEPS[step]
-        end = skipped.get(step) or ends.get(slot, SlotEnd(slot, "failed", NO_REPORT))
-        outcomes.append(_read(ctx, _Outcome(step, end), result.analysis, windows))
-    return outcomes, result.provenance.engine_version or capacity.engine_version
+        if step in skipped:
+            outcomes.append(Outcome(step, skipped[step]))
+        elif step in SPEECH:
+            outcomes.append(_read_speech(ctx, step, result, by_speaker="diarization" in asked))
+        else:
+            end = ends.get(slot, SlotEnd(slot, "failed", NO_REPORT))
+            outcomes.append(_read(ctx, Outcome(step, end), result.analysis, windows))
+    notes = []
+    if len(request.analysis.windows) == MAX_WINDOWS:
+        notes.append(f"Only the {MAX_WINDOWS} longest pieces of speech were asked about.")
+    return _Answer(
+        outcomes,
+        result.provenance.engine_version or capacity.engine_version,
+        notes,
+        _notices(params, outcomes, result.provenance),
+    )
 
 
-def _without_engine(steps: Sequence[EngineStep], state: str, reason: str) -> list[_Outcome]:
-    return [_Outcome(s, SlotEnd(ENGINE_STEPS[s], state, reason)) for s in steps]
+def _notices(
+    params: UnderstandParams, outcomes: Sequence[Outcome], provenance: pb.Provenance
+) -> list[Notice]:
+    """What the job did other than asked, of the steps that have a result."""
+    done = {o.step for o in outcomes if o.found is not None}
+    said: list[Notice] = []
+    options = params.options
+    if "diarization" in done and (
+        options.num_speakers or options.min_speakers or options.max_speakers
+    ):
+        said.append(Notice(SPEAKER_COUNT))
+    if "transcription" in done:
+        said += notices(provenance)
+    return said + languages_heard(outcomes)
+
+
+class _Progress:
+    """How far the job is. Each of its stages counts from 0, and speech and sounds may run at once."""
+
+    def __init__(self, steps: Sequence[EngineStep]) -> None:
+        stages = {_STAGE.get(step, pb.PROGRESS_STAGE_ANALYSE) for step in steps}
+        self._stages: dict[int, float] = dict.fromkeys(stages, 0.0)
+
+    def at(self, progress: pb.Progress) -> None:
+        if progress.stage in self._stages:
+            before = self._stages[progress.stage]
+            self._stages[progress.stage] = max(before, min(1.0, progress.fraction))
+
+    @property
+    def done(self) -> float:
+        return WRITING * sum(self._stages.values()) / len(self._stages)
+
+
+def _without_engine(steps: Sequence[EngineStep], state: str, reason: str) -> list[Outcome]:
+    return [Outcome(s, SlotEnd(ENGINE_STEPS[s], state, reason)) for s in steps]
 
 
 def _skipped(
@@ -219,8 +267,8 @@ def _skipped(
 
 
 def _read(
-    ctx: JobContext, outcome: _Outcome, analysis: pb.Analysis, windows: Sequence[TurnWindow]
-) -> _Outcome:
+    ctx: JobContext, outcome: Outcome, analysis: pb.Analysis, windows: Sequence[TurnWindow]
+) -> Outcome:
     if not outcome.end.has_result:
         return outcome
     try:
@@ -230,19 +278,30 @@ def _read(
         return outcome.failed(MALFORMED)
 
 
-def _store(
-    ctx: JobContext,
-    outcomes: Sequence[_Outcome],
-    engine_version: str,
-    params: UnderstandParams,
-    notes: Sequence[str],
-) -> None:
-    """Every slot in one transaction, and the job's words for it: the score files first, the files it
+def _read_speech(
+    ctx: JobContext, step: EngineStep, result: pb.JobResult, *, by_speaker: bool
+) -> Outcome:
+    slot = ENGINE_STEPS[step]
+    try:
+        end = speech_done(slot, result.provenance)
+        found = (
+            read_speakers(result)
+            if step == "diarization"
+            else read_transcript(result, by_speaker=by_speaker)
+        )
+        return Outcome(step, end, found)
+    except ValueError as exc:
+        log.warning("job %s: the result for %s is malformed: %s", ctx.public_id, step, exc)
+        return Outcome(step, SlotEnd(slot, "failed", MALFORMED))
+
+
+def _store(ctx: JobContext, answer: _Answer, params: UnderstandParams) -> None:
+    """Every step in one transaction, and the job's words for it: the score files first, the files it
     replaced last."""
-    written = _Written()
+    written = Written()
     transaction: str | None = None
     try:
-        ready = [_with_table(ctx, o, written) for o in outcomes]
+        ready = [_with_table(ctx, o, written) for o in answer.outcomes]
         with ctx.session() as db:
             transaction = repo.transaction_id(db)
             job = ctx.lock_running(db)
@@ -250,8 +309,10 @@ def _store(
                 ctx.summary, ctx.result = job.summary, job.result
                 written.unused += written.new_files
             else:
-                stored = _write(db, ctx, ready, engine_version, params, written)
-                ctx.summary, ctx.result = _describe(stored, notes)
+                stored = write(db, ctx, ready, answer.engine_version, params, written)
+                ctx.summary, ctx.result = describe(
+                    stored, answer.notes, [*answer.notices, *written.notices]
+                )
                 job.summary, job.result = ctx.summary, ctx.result
     except BaseException as exc:
         committed = _was_committed(ctx, transaction)
@@ -263,7 +324,7 @@ def _store(
     remove_files(ctx.store, written.unused)
 
 
-def _with_table(ctx: JobContext, outcome: _Outcome, written: _Written) -> _Outcome:
+def _with_table(ctx: JobContext, outcome: Outcome, written: Written) -> Outcome:
     """The outcome with its scores in a file; as failed when their table is not whole."""
     table = outcome.found.scores if outcome.found is not None else None
     if table is None:
@@ -288,97 +349,6 @@ def _with_table(ctx: JobContext, outcome: _Outcome, written: _Written) -> _Outco
     return replace(outcome, table=stored)
 
 
-def _write(
-    db: Session,
-    ctx: JobContext,
-    outcomes: Sequence[_Outcome],
-    engine_version: str,
-    params: UnderstandParams,
-    written: _Written,
-) -> list[_Outcome]:
-    """The rows of every slot. The recording is locked before anything of it is read, so the turns are
-    those of now and their speakers stay until this is committed."""
-    recording_id = ctx.require_recording().id
-    repo.lock_recording(db, recording_id)
-    turns = repo.turns_of_current(db, recording_id, Layer.speaker)
-    stored = []
-    for outcome in outcomes:
-        # Before its own run is there. Only a whole result may replace a whole one.
-        keep = outcome.found is not None and (
-            outcome.end.state == "done"
-            or not repo.has_complete_run(db, recording_id, _TASKS[outcome.step])
-        )
-        run_id = _start_run(db, ctx, outcome, engine_version, params)
-        if keep:
-            _write_slot(db, ctx, outcome, run_id, turns, written)
-        else:
-            repo.fail_run(db, run_id)
-            if outcome.table is not None:
-                written.unused.append(outcome.table.storage_key)
-        stored.append(replace(outcome, kept=keep))
-    return stored
-
-
-def _start_run(
-    db: Session,
-    ctx: JobContext,
-    outcome: _Outcome,
-    engine_version: str,
-    params: UnderstandParams,
-) -> int:
-    """The run of one slot; the only place that names how the engine ended it."""
-    end, kind = outcome.end, _TASKS[outcome.step]
-    version_id = None
-    if end.model is not None:
-        version_id = repo.model_version_id(
-            db,
-            end.model.id,
-            # Measured without a model: its rules are what can change.
-            end.model.revision or end.model.rules_version,
-            kind,
-            end.model.license,
-            end.model.licence_use or None,
-        )
-    kept = dict(outcome.found.params) if outcome.found is not None else {}
-    if outcome.step == "events":
-        kept["event_threshold"] = params.options.event_threshold
-    return repo.start_run(
-        db,
-        recording_id=ctx.require_recording().id,
-        job_id=ctx.job_id,
-        kind=kind,
-        model_version_id=version_id,
-        params=kept,
-        outcome=repo.SlotOutcome(end.slot, end.state, end.reason),
-        engine_version=engine_version,
-    ).id
-
-
-def _write_slot(
-    db: Session,
-    ctx: JobContext,
-    outcome: _Outcome,
-    run_id: int,
-    turns: Sequence[tuple[float, float, int | None]],
-    written: _Written,
-) -> None:
-    assert outcome.found is not None
-    owner = {
-        "recording_id": ctx.require_recording().id,
-        "run_id": run_id,
-        "source": Source.model,
-    }
-    rows: list[dict[str, Any]] = [{**row, **owner} for row in outcome.found.rows]
-    if outcome.step == "emotion":
-        spans = [Span(row["start_s"], row["end_s"]) for row in rows]
-        for row, speaker_id in zip(rows, logic.assign_speakers(spans, turns), strict=True):
-            row["speaker_id"] = speaker_id
-    repo.add_annotations(db, rows)
-    if outcome.table is not None:
-        run_scores.add(db, run_id, outcome.table)
-    written.unused += repo.make_current(db, run_id)
-
-
 def _was_committed(ctx: JobContext, transaction: str | None) -> bool | None:
     """Whether the transaction is in the database: a connection lost during the commit leaves that open.
     None when it cannot be told; the files then stay, because a file without a row costs space and a row
@@ -391,27 +361,3 @@ def _was_committed(ctx: JobContext, transaction: str | None) -> bool | None:
     except SQLAlchemyError:
         log.exception("job %s: whether its results are stored is unknown", ctx.public_id)
         return None
-
-
-def _describe(outcomes: Sequence[_Outcome], notes: Sequence[str]) -> tuple[str, dict[str, Any]]:
-    """The job's summary and result."""
-    said = [_sentence(o) for o in outcomes]
-    steps = {
-        o.step: {
-            "state": o.end.state,
-            "reason": o.end.reason,
-            "kept": o.kept,
-            "rows": len(o.found.rows) if o.found is not None and o.kept else 0,
-        }
-        for o in outcomes
-    }
-    return " ".join([*said, *notes]), {"steps": steps}
-
-
-def _sentence(o: _Outcome) -> str:
-    why = in_words(o.end.reason or "")
-    if o.found is None:
-        return f"No {o.step} result: {why}."
-    if not o.kept:
-        return f"The new {o.step} result is not complete, so the earlier one stays: {why}."
-    return o.found.said if o.end.reason is None else f"{o.found.said} Not complete: {why}."

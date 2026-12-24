@@ -8,10 +8,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 from urllib.parse import quote
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # Values that setup scripts and old examples used. A deployment that still carries one was never set up.
@@ -74,11 +74,6 @@ class Settings(BaseSettings):
     # Load the search model when the worker starts (the query worker), so no search waits for it.
     query_preload: bool = False
 
-    transcription_provider: Literal["local", "opentranscribe"] = "local"
-    opentranscribe_url: str = ""
-    opentranscribe_api_token: str = ""
-    opentranscribe_timeout_s: int = 4 * 3600
-
     # GPU_DEVICE_ID as the launcher reads it: `none` starts neither the GPU worker nor the audio engine.
     gpu_choice: str = Field(default="", validation_alias="GPU_DEVICE_ID")
 
@@ -132,17 +127,6 @@ class Settings(BaseSettings):
         if _is_placeholder(value):
             raise ValueError("is empty or a placeholder; run setup-openaudio.sh to generate one")
         return value
-
-    @model_validator(mode="after")
-    def _opentranscribe_configured(self) -> Settings:
-        if self.transcription_provider == "opentranscribe" and not (
-            self.opentranscribe_url and self.opentranscribe_api_token
-        ):
-            raise ValueError(
-                "TRANSCRIPTION_PROVIDER=opentranscribe needs OPENTRANSCRIBE_URL and "
-                "OPENTRANSCRIBE_API_TOKEN (a service token with media:submit, media:read, media:delete)"
-            )
-        return self
 
     @field_validator("gpu_device_id", mode="before")
     @classmethod

@@ -25,6 +25,7 @@ from app.jobs.params import (
     ordered_steps,
 )
 from app.ml import catalog
+from app.repositories import jobs as jobs_repo
 from app.repositories import recordings as rec_repo
 from app.schemas.jobs import Job as JobOut
 from app.schemas.recordings import (
@@ -39,7 +40,7 @@ from app.schemas.recordings import (
     SplitRequest,
     TrimRequest,
 )
-from app.services import analysis_defaults, engine_steps, views
+from app.services import analysis_defaults, engine_steps, views, voiceprints
 from app.services.recordings import get_row, require_ready
 
 READY_PAGE = 500
@@ -74,15 +75,16 @@ def build_analyze_chains(
     via: RequestedVia,
     parent: Job | None = None,
 ) -> list[Job]:
-    """Per recording, a parent `analyze` job and its children, in dependency order (diarization
-    before the steps that read its turns): one bulk insert for the chains and one for their steps.
-    The steps of the audio engine (`engine_steps.on_engine`) are one child together, which reads the
-    recording once and says of each step it cannot do why; every other step is a child of its own. Nothing is sent until `flow.start_children` and a commit. Transcription with
-    no language given is preceded by language identification when something may tell it, so each
-    stretch goes to the transcriber that knows its language."""
+    """Per recording, a parent `analyze` job and its children, in dependency order (who speaks before
+    what reads the turns): one bulk insert for the chains and one for their steps. The steps of the audio
+    engine (`engine_steps.on_engine`), speakers and transcript among them, are one child together, which
+    reads the recording once and says of each step it cannot do why; every other step is a child of its
+    own. Nothing is sent until `flow.start_children` and a commit. Transcription with no language given
+    gets language identification too when something may tell it: the engine transcribes a file in one
+    language, and the language of each stretch says where that may be wrong."""
     on_engine = engine_steps.on_engine()
     detect = "transcription" in steps and options.language is None and _can_detect(db, on_engine)
-    ordered = ordered_steps(steps, detect_language=detect)
+    ordered = ordered_steps(steps, detect_language=detect, on_engine=on_engine)
     alone = [s for s in ordered if engine_only(s) and not on_engine]
     if alone:
         raise Conflict(
@@ -121,10 +123,10 @@ def build_analyze_chains(
 def _children(
     ordered: Sequence[AnalysisStep], options: AnalyzeOptions, on_engine: Collection[EngineStep]
 ) -> list[tuple[JobKind, BaseModel]]:
-    """Kind and params of each child. The engine's comes right after the steps that find the
+    """Kind and params of each child. The engine's comes right after the steps here that find the
     speech, whose turns it reads, and before all that read what it writes."""
     alone = StepParams(options=options)
-    first = [s for s in ordered if s in ("vad", "diarization")]
+    first = [s for s in ordered if s in ("vad", "diarization") and s not in on_engine]
     together = [s for s in ENGINE_STEPS if s in ordered and s in on_engine]
     rest = [s for s in ordered if s not in first and s not in together]
     engine: list[tuple[JobKind, BaseModel]] = []
@@ -139,8 +141,6 @@ def _children(
 
 def _can_detect(db: Session, on_engine: Collection[EngineStep]) -> bool:
     settings = get_settings()
-    if settings.transcription_provider != "local":
-        return False
     if on_engine:
         return settings.has_engine and "language" not in analysis_defaults.switched_off(db)
     return catalog.BY_KEY[catalog.LANGUAGE_KEY].present(settings)
@@ -233,6 +233,19 @@ def batch(db: Session, body: BatchRequest, *, via: RequestedVia) -> JobOut:
     return views.job(db, parent)
 
 
+def analyze_voiceprints_again(db: Session, *, via: RequestedVia) -> JobOut:
+    """Queue the speakers of every recording whose voiceprints are of an older model. What of a person's
+    stays, and how, is in `speech_write`. While such a batch is queued or runs, this answers with that one."""
+    if not voiceprints.outdated(db).recordings_to_analyze:
+        raise Conflict("no recording has voiceprints of an older model", code="nothing_to_do")
+    params = BatchParams(
+        operation="analyze", params={"steps": ["diarization"]}, recordings="old_voiceprints"
+    )
+    parent = queue_batch(db, params, via=via)
+    db.commit()
+    return views.job(db, parent)
+
+
 def _operation_params(operation: str, params: dict[str, Any]) -> BaseModel:
     _kind, model = BATCH_KINDS[operation]
     try:
@@ -243,7 +256,12 @@ def _operation_params(operation: str, params: dict[str, Any]) -> BaseModel:
 
 def queue_batch(db: Session, params: BatchParams, *, via: RequestedVia) -> Job:
     """The batch parent and its fan-out task (sent at commit). The batch request, its retry and
-    the backfill command all start a batch here."""
+    the backfill command all start a batch here. Of the one over old voiceprints there is one at a time:
+    it takes every recording there is to do, so a second would do them again."""
+    if params.recordings == "old_voiceprints" and (
+        running := jobs_repo.the_open_batch(db, params.recordings)
+    ):
+        return running
     parent = flow.create(db, JobKind.batch, params, via=via)
     flow.enqueue_fan_out(db, parent)
     return parent
@@ -259,6 +277,8 @@ def batch_recordings(db: Session, params: BatchParams) -> list[int]:
             if r.status == RecordingStatus.ready
         }
         return [found[p] for p in params.recording_ids if found.get(p) in ready]
+    if params.recordings == "old_voiceprints":
+        return voiceprints.recordings_to_analyze(db)
     ids: list[int] = []
     after = 0
     while page := rec_repo.ready_page(

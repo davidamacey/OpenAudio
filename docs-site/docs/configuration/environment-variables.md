@@ -55,15 +55,6 @@ Analysis defaults, such as speaker counts and thresholds, are not here. Set them
 
 Migrations have no statement or lock timeout.
 
-## Transcription
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `TRANSCRIPTION_PROVIDER` | `local` | `local` or `opentranscribe`. |
-| `OPENTRANSCRIBE_URL` | empty | Needed for `opentranscribe`. |
-| `OPENTRANSCRIBE_API_TOKEN` | empty | Needed for `opentranscribe`: a service token with `media:submit`, `media:read`, `media:delete`. |
-| `OPENTRANSCRIBE_TIMEOUT_S` | `14400` | Longest wait for one OpenTranscribe job. |
-
 ## Questions and search
 
 | Variable | Default | Meaning |

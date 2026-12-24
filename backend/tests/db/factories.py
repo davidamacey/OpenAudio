@@ -36,18 +36,26 @@ def recording(db: Session, **kw: Any) -> Recording:
 
 
 def run(
-    db: Session, rec: Recording, kind: ModelTask = ModelTask.vad, key: str = "test-model"
+    db: Session,
+    rec: Recording,
+    kind: ModelTask = ModelTask.vad,
+    key: str = "test-model",
+    like: AnalysisRun | None = None,
 ) -> AnalysisRun:
+    """By a model of its own, or by the one of `like`: only then may their voiceprints be compared."""
     # Unlike recordings, model versions outlive a test that commits: a counter alone would find the ones
     # of an earlier run of the suite.
     name = f"{key}-{next(_seq)}-{uuid4().hex[:8]}"
-    mv = ModelVersion(model_key=name, revision="r1", task=kind, licence="test")
-    db.add(mv)
-    db.flush()
+    model_version_id = like.model_version_id if like is not None else None
+    if model_version_id is None:
+        mv = ModelVersion(model_key=name, revision="r1", task=kind, licence="test")
+        db.add(mv)
+        db.flush()
+        model_version_id = mv.id
     r = AnalysisRun(
         recording_id=rec.id,
         kind=kind,
-        model_version_id=mv.id,
+        model_version_id=model_version_id,
         params={},
         status=RunStatus.running,
         is_current=False,

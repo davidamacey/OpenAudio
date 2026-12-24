@@ -6,7 +6,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
-from itertools import accumulate
+from itertools import accumulate, islice
 from typing import Protocol
 
 from app.ml.runtime import EventTag, Span, Turn, Word
@@ -99,6 +99,117 @@ def assign_speakers(
                 nearest = (gap, speaker)
         out.append(best[1] if best[0] > 0 else nearest[1])
     return out
+
+
+def covering_speakers(
+    items: Sequence[Timed], turns: Sequence[tuple[float, float, int | None]]
+) -> list[int | None]:
+    """For each span, the speaker of the turn its middle lies in, or None where there is none. Of several
+    the one that starts last."""
+    ordered = sorted((t for t in turns if t[2] is not None), key=lambda t: t[:2])
+    starts = [t[0] for t in ordered]
+    reach = list(accumulate((t[1] for t in ordered), max))
+    out: list[int | None] = []
+    for item in items:
+        middle = (item.start_s + item.end_s) / 2
+        found = None
+        for i in reversed(range(bisect_right(starts, middle))):
+            if reach[i] <= middle:
+                break
+            if ordered[i][1] > middle:
+                found = ordered[i][2]
+                break
+        out.append(found)
+    return out
+
+
+Spoken = Sequence[tuple[Timed, Sequence[Timed]]]  # each segment, or mark, and its words
+Who = list[tuple[int | None, list[int | None]]]  # the speaker of each, and of each word
+
+
+def by_turns(spoken: Spoken, turns: Sequence[tuple[float, float, int | None]]) -> Who:
+    """Who said each segment and each of its words, by `assign_speakers`."""
+    whole = assign_speakers([segment for segment, _ in spoken], turns)
+    each = iter(assign_speakers([word for _, words in spoken for word in words], turns))
+    return [
+        (speaker, list(islice(each, len(words))))
+        for speaker, (_, words) in zip(whole, spoken, strict=True)
+    ]
+
+
+def by_hand_first(
+    spoken: Spoken, who: Who, by_hand: Sequence[tuple[float, float, int | None]]
+) -> Who:
+    """`who`, corrected by the turns a person made: of the words in the middle of one, and of a segment with
+    such a word, which is of whoever says most of it. The one place where this rule is."""
+    if not by_hand:
+        return who
+    wholes = covering_speakers([segment for segment, _ in spoken], by_hand)
+    each = iter(covering_speakers([word for _, words in spoken for word in words], by_hand))
+    out: Who = []
+    for (_, words), covered, (speaker, speakers) in zip(spoken, wholes, who, strict=True):
+        hand = list(islice(each, len(words)))
+        said = [h if h is not None else s for h, s in zip(hand, speakers, strict=True)]
+        if any(h is not None for h in hand):
+            seconds: dict[int | None, float] = defaultdict(float)
+            for word, said_by in zip(words, said, strict=True):
+                seconds[said_by] += word.end_s - word.start_s
+            speaker = max(seconds, key=lambda k: seconds[k])
+        elif not words and covered is not None:
+            speaker = covered
+        out.append((speaker, said))
+    return out
+
+
+@dataclass(frozen=True)
+class Passes[New]:
+    """`same`: old speaker -> the new one who is the same person. `split`: the old ones of these who are more
+    than one new speaker."""
+
+    same: dict[int, New]
+    split: set[int]
+
+
+def compare_passes[New: (int, str)](
+    old: Sequence[tuple[float, float, int | None]], new: Sequence[tuple[float, float, New]]
+) -> Passes[New]:
+    """Two passes over one recording found the same person where each has more time in common with the other
+    than with anybody else, and at least half of what the one who speaks less says. Who else of the new
+    speakers says at least half of what he says in the time of an old one is a part of that one."""
+    seconds: dict[New, float] = defaultdict(float)
+    shared: dict[tuple[int, New], float] = defaultdict(float)
+    later = sorted(new, key=lambda t: t[:2])
+    starts = [t[0] for t in later]
+    reach = list(accumulate((t[1] for t in later), max))
+    for start, end, speaker in later:
+        seconds[speaker] += end - start
+    of_old: dict[int, float] = defaultdict(float)
+    for start, end, known in old:
+        if known is None:
+            continue
+        of_old[known] += end - start
+        for i in reversed(range(bisect_right(starts, end))):
+            if reach[i] <= start:
+                break
+            t0, t1, other = later[i]
+            if (common := overlap(start, end, t0, t1)) > 0:
+                shared[known, other] += common
+    best_new: dict[int, New] = {}
+    best_old: dict[New, int] = {}
+    for (a, b), _ in sorted(shared.items(), key=lambda kv: (-kv[1], kv[0])):
+        best_new.setdefault(a, b)
+        best_old.setdefault(b, a)
+    same = {
+        a: b
+        for a, b in best_new.items()
+        if best_old[b] == a and shared[a, b] >= min(of_old[a], seconds[b]) / 2
+    }
+    parts = {
+        a
+        for b, a in best_old.items()
+        if a in same and same[a] != b and shared[a, b] >= seconds[b] / 2
+    }
+    return Passes(same, parts)
 
 
 def emotion_spans(

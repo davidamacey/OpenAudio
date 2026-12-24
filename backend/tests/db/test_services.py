@@ -33,7 +33,7 @@ from app.schemas.recordings import IngestAccepted
 from app.schemas.speakers import IdentityCreate, SpeakerMerge
 from app.services import collections, identities, ingest, labels, recordings, speakers
 from app.storage.local import LocalStorage
-from app.workers.handlers.analysis import write_diarization
+from app.workers.handlers.speech_write import write_diarization
 from tests.db import factories
 
 pytestmark = pytest.mark.db
@@ -190,10 +190,8 @@ def test_speaker_merge_rejects_self_and_recomputes(db: Session) -> None:
 
 def test_the_same_voice_in_another_recording_ranks_its_identity_first(db: Session) -> None:
     rec1, rec2 = factories.recording(db), factories.recording(db)
-    run1, run2 = (
-        factories.run(db, rec1, ModelTask.diarization),
-        factories.run(db, rec2, ModelTask.diarization),
-    )
+    run1 = factories.run(db, rec1, ModelTask.diarization)
+    run2 = factories.run(db, rec2, ModelTask.diarization, like=run1)
     alice1 = factories.speaker(db, rec1, run1, "SPEAKER_00", factories.unit(3, noise=0.05, seed=1))
     bob = factories.speaker(db, rec1, run1, "SPEAKER_01", factories.unit(7))
     alice2 = factories.speaker(db, rec2, run2, "SPEAKER_00", factories.unit(3, noise=0.05, seed=2))
@@ -307,6 +305,7 @@ def test_taking_a_speaker_away_moves_the_old_identity_centroid(db: Session) -> N
     assert list(map(float, row.centroid)) == pytest.approx(factories.unit(1), abs=1e-5)
 
     c = factories.speaker(db, rec, run, "SPEAKER_02", factories.unit(2))
+    c.display_name = "Carol"  # else she would get the link
     speakers.merge_speakers(db, SpeakerMerge(source_ids=[b.public_id], target_id=c.public_id))
     db.refresh(row)
     assert row.centroid is None

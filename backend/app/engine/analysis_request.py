@@ -1,7 +1,8 @@
-"""The engine request of an analysis: which slots, over which windows.
+"""The engine request of an analysis: speakers and transcript, and which slots over which windows.
 
-Emotion, language and the noise report speak of who talks when, so they get the recording's current
-speaker turns; the other slots cover the whole recording in windows of their own.
+Emotion, language and the noise report speak of who talks when. In a job that finds the speakers itself
+they use those turns; otherwise they get the recording's current ones. The other slots cover the whole
+recording in windows of their own.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import Final
 from uuid import UUID
 
 from app.engine._gen import engine_pb2 as pb
+from app.engine.capability import SPEECH
 from app.engine.source import source_for
 from app.schemas.recordings import AnalyzeOptions
 
@@ -74,9 +76,62 @@ def build_request(
     windows: Sequence[TurnWindow],
     options: AnalyzeOptions,
     deadline_s: int,
+    offered: Collection[str] = (),
 ) -> pb.SubmitRequest:
-    """One job for every slot of `slots`. The same `job_id` finds the same job again, so a second
-    delivery joins the work of the first."""
+    """One job for every part of `slots`, the speech among them. The same `job_id` finds the same job
+    again, so a second delivery joins the work of the first. `offered`: the engine's features, for a wish
+    an older engine need not know."""
+    request = pb.SubmitRequest(
+        job_id=str(job_id),
+        file_ref=str(recording_id),
+        source=source_for(key),
+        declared_duration_s=duration_s,
+        priority=pb.PRIORITY_BULK,
+        deadline_s=deadline_s,
+    )
+    _ask_for_speech(request, slots, options, offered)
+    if analysis_slots := [slot for slot in slots if slot not in SPEECH]:
+        request.analysis.CopyFrom(_analysis(analysis_slots, windows, options, duration_s))
+    return request
+
+
+def _ask_for_speech(
+    request: pb.SubmitRequest,
+    slots: Collection[str],
+    options: AnalyzeOptions,
+    offered: Collection[str],
+) -> None:
+    speakers = "diarization" in slots
+    if speakers:
+        request.diarization.enabled = True
+        request.diarization.return_centroids = True
+        request.diarization.detect_overlap = True
+    if "transcription" not in slots:
+        # EXTERNAL without a transcript: a job that recognises nothing.
+        request.asr.family = pb.ASR_FAMILY_EXTERNAL
+        return
+    request.asr.CopyFrom(
+        pb.AsrOptions(
+            # The engine chooses the recogniser that knows the language, and says why it did.
+            family=pb.ASR_FAMILY_AUTO,
+            on_unsupported=pb.ON_UNSUPPORTED_REROUTE,
+            language=options.language or "",
+            task=pb.ASR_TASK_TRANSCRIBE,
+            vad=pb.Vad(enabled=True, onset=options.vad_threshold),
+            word_timestamps=True,
+            deployment_choice="jobs.asr.deployment_choice" in offered,
+        )
+    )
+    # Without speakers an assigned transcript would call everybody SPEAKER_00.
+    request.assembly.mode = pb.ASSEMBLY_MODE_ASSIGNED if speakers else pb.ASSEMBLY_MODE_RAW
+
+
+def _analysis(
+    slots: Collection[str],
+    windows: Sequence[TurnWindow],
+    options: AnalyzeOptions,
+    duration_s: float | None,
+) -> pb.AnalysisOptions:
     analysis = pb.AnalysisOptions(noise="noise" in slots)
     for slot in slots:
         if slot != "noise":
@@ -101,17 +156,7 @@ def build_request(
             )
             for w in windows
         )
-    return pb.SubmitRequest(
-        job_id=str(job_id),
-        file_ref=str(recording_id),
-        source=source_for(key),
-        declared_duration_s=duration_s,
-        # EXTERNAL without a transcript: a job that recognises nothing.
-        asr=pb.AsrOptions(family=pb.ASR_FAMILY_EXTERNAL),
-        priority=pb.PRIORITY_BULK,
-        deadline_s=deadline_s,
-        analysis=analysis,
-    )
+    return analysis
 
 
 def _all_scores_fit(duration_s: float | None) -> bool:

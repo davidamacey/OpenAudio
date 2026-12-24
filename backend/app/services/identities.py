@@ -58,6 +58,7 @@ def create_identity(db: Session, body: IdentityCreate) -> Identity:
     name = body.name.strip()
     if repo.identity_name_taken(db, name):
         raise Conflict(f"an identity named {name!r} exists")
+    speakers_service.lock_speakers(db, repo.recordings_of(db, body.speaker_ids))
     ident = IdentityRow(name=name, notes=body.notes, verified=False)
     db.add(ident)
     db.flush()
@@ -68,7 +69,6 @@ def create_identity(db: Session, body: IdentityCreate) -> Identity:
         old = [s.identity_id for s in speakers]
         for s in speakers:
             s.identity_id = ident.id
-        db.flush()
         speakers_service.refresh_centroids(db, [*old, ident.id])
     db.commit()
     return _wire(db, [ident])[0]
@@ -114,15 +114,19 @@ def delete_identities(db: Session, identity_ids: list[UUID]) -> int:
 def merge_identities(db: Session, identity_id: UUID, body: IdentityMerge) -> Identity:
     if identity_id in body.source_ids:
         raise Invalid("an identity cannot be merged into itself")
-    target = _row(db, identity_id)
-    sources = repo.identities_by_public_ids(db, list(dict.fromkeys(body.source_ids)))
-    if len(sources) != len(set(body.source_ids)):
+    rows = {
+        r.public_id: r for r in repo.identities_by_public_ids(db, [identity_id, *body.source_ids])
+    }
+    target = rows.pop(identity_id, None)
+    if target is None:
+        raise NotFound("identity not found")
+    if len(rows) != len(set(body.source_ids)):
         raise NotFound("some identities were not found")
+    sources = list(rows.values())
     repo.relink_identity(db, [s.id for s in sources], target.id)
     for s in sources:
         db.delete(s)
-    db.flush()
-    speakers_service.refresh_centroid(db, target)
+    speakers_service.refresh_centroids(db, [target.id])
     db.commit()
     return _wire(db, [target])[0]
 

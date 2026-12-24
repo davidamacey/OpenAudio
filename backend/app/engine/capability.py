@@ -1,4 +1,4 @@
-"""What the engine says of each analysis slot it does not serve now (`CapacityResponse.capabilities`)."""
+"""What the engine says of each part of a job it does not serve now (`CapacityResponse.capabilities`)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,12 @@ from typing import Final
 
 from app.engine._gen import engine_pb2 as pb
 
+# The parts of a job that are no analysis slot, and the feature each needs.
+SPEECH: Final[Mapping[str, str]] = {"diarization": "jobs.diarize", "transcription": "jobs.asr"}
 # Slot -> the capability that is its switch, by the engine's names. The contract has no field for this.
 _CAPABILITY: Final[Mapping[str, str]] = {
+    "diarization": "speakers",
+    "transcription": "transcription",
     "events": "events",
     "affect": "emotion",
     "language": "spoken_language",
@@ -34,7 +38,7 @@ class SlotOff:
 
 
 def feature(slot: str) -> str:
-    return f"jobs.analysis.{slot}"
+    return SPEECH.get(slot, f"jobs.analysis.{slot}")
 
 
 def slots_off(capacity: pb.CapacityResponse) -> dict[str, SlotOff]:

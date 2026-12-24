@@ -14,6 +14,7 @@
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import Modal from '#lib/components/Modal.svelte';
   import IdentityDrawer from '#lib/components/speakers/IdentityDrawer.svelte';
+  import OldVoiceprints from '#lib/components/speakers/OldVoiceprints.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
@@ -125,6 +126,8 @@
       </button>
     {/snippet}
   </PageHeader>
+
+  <OldVoiceprints />
 
   <input
     class="input mb-4 max-w-xs"

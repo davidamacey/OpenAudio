@@ -28,7 +28,7 @@ non-commercial. SAM Audio has its own SAM License, which forbids some uses. See
 
 | Project | What it does | Links |
 | --- | --- | --- |
-| OpenTranscribe | Self-hosted transcription. OpenAudio can use it for words and timestamps. | [Docs](https://docs.opentranscribe.app), [source](https://github.com/attevon-llc/OpenTranscribe) |
+| OpenTranscribe | Self-hosted transcription. OpenAudio runs its audio engine. | [Docs](https://docs.opentranscribe.app), [source](https://github.com/attevon-llc/OpenTranscribe) |
 | OpenSpeakers | Self-hosted speech synthesis. OpenAudio shares its interface design. | [Docs](https://attevon-llc.github.io/OpenSpeakers/), [source](https://github.com/attevon-llc/OpenSpeakers) |
 | OpenProcessor | Self-hosted visual AI. | [Docs](https://davidamacey.github.io/OpenProcessor/), [source](https://github.com/davidamacey/OpenProcessor) |
 

@@ -2,8 +2,8 @@
 
 Clean, extract, analyse and label audio on your own machine. FastAPI + Celery backend, SvelteKit 2/3 + Svelte 5
 frontend (the open_speakers design), PostgreSQL 18 with VectorChord, Redis, files on a Docker volume. Design:
-`docs/design/revival_plan.md`. Related: open_speakers (UI and standards benchmark), OpenTranscribe (optional
-transcription provider), run_openwebui (chat tools call `/v1`).
+`docs/design/revival_plan.md`. Related: open_speakers (UI and standards benchmark), OpenTranscribe (its
+audio engine runs here), run_openwebui (chat tools call `/v1`).
 
 ## Commands
 

@@ -46,8 +46,8 @@ class Turn(Span):
 class Diarization:
     turns: list[Turn]
     overlaps: list[Span]
-    # Speaker label -> 256-dim embedding (WeSpeaker ResNet34 via pyannote 4). Every label with
-    # turns has one; a missing embedding is an error, never silently skipped (BE C5).
+    # Speaker label -> 256-dim embedding. A speaker without one said too little: he is kept, and no voice
+    # search finds him.
     embeddings: dict[str, list[float]]
 
 
@@ -68,6 +68,7 @@ class Emotion:
 class Word(Span):
     word: str
     confidence: float | None = None
+    speaker: str | None = None  # the label of who said it, when the recogniser's side knows
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,7 @@ class Segment(Span):
     text: str
     words: list[Word] = field(default_factory=list)
     language: str | None = None  # set when one transcript mixes languages
+    speaker: str | None = None
 
 
 @dataclass(frozen=True)
@@ -86,14 +88,10 @@ class Transcript:
 
 @dataclass(frozen=True)
 class AudioInput:
-    """Mono float32 audio at the runner's rate, the canonical file it came from, and a language
-    hint (None: detect). Local runners read `audio`; a remote service uploads `path` and calls
-    `check` while it waits, which raises to stop the job (a cancel)."""
+    """Mono float32 audio at the runner's rate, and a language hint (None: detect)."""
 
     audio: np.ndarray
-    path: Path
     language: str | None
-    check: Callable[[], None] = lambda: None
 
 
 @dataclass(frozen=True)

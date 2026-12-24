@@ -6,6 +6,7 @@
   import { allPages } from '#lib/api/paging.js';
   import {
     createIdentity,
+    deleteSpeaker,
     listIdentities,
     mergeSpeakers,
     speakerMatches,
@@ -68,6 +69,16 @@
     }
   }
 
+  async function remove(speaker: Speaker) {
+    try {
+      await deleteSpeaker(speaker.id);
+      await workbench.refreshSpeakers();
+      toast.success(`${speakerName(speaker)} removed`);
+    } catch (err) {
+      toast.error(errorText(err));
+    }
+  }
+
   function hear(speaker: Speaker) {
     const turn = workbench.editor.items.find(
       (a) => a.layer === 'speaker' && a.speaker_id === speaker.id
@@ -124,9 +135,16 @@
               <Icon name="play" size={14} />
             </button>
           </div>
-          <p class="text-meta text-fg-3">
-            {formatTime(speaker.speech_s)} of speech in {plural(speaker.segment_count, 'turn')}
-          </p>
+          {#if speaker.segment_count}
+            <p class="text-meta text-fg-3">
+              {formatTime(speaker.speech_s)} of speech in {plural(speaker.segment_count, 'turn')}
+            </p>
+          {:else}
+            <p class="text-body text-fg-2" data-testid="not-heard">
+              Has no turns: the latest analysis did not find this speaker. The name and the link are
+              kept. Merge into the speaker who talks now, or remove.
+            </p>
+          {/if}
           <label class="label mb-0">
             Person across recordings
             <select
@@ -152,6 +170,16 @@
             <button type="button" class="btn-sm" onclick={() => findMatches(speaker)}>
               <Icon name="search" size={14} /> Find matches
             </button>
+            {#if !speaker.segment_count}
+              <button
+                type="button"
+                class="btn-sm"
+                aria-label="Remove {speakerName(speaker)}"
+                onclick={() => remove(speaker)}
+              >
+                <Icon name="trash-2" size={14} /> Remove
+              </button>
+            {/if}
             {#if workbench.speakers.length > 1}
               <select
                 class="select w-36"
@@ -212,9 +240,8 @@
 {#if merging}
   <ConfirmDialog
     title="Merge {speakerName(merging.source)} into {speakerName(merging.target)}?"
-    message="All their turns and words move to {speakerName(
-      merging.target
-    )}. This cannot be undone."
+    message="All their turns and words move to {speakerName(merging.target)}, who keeps the name and
+      the link, or gets these ones if there are none. This cannot be undone."
     confirmLabel="Merge"
     onconfirm={merge}
     oncancel={() => (merging = null)}

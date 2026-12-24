@@ -6,7 +6,7 @@ exactly the parameters of the original (BE H4).
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -74,12 +74,13 @@ class UnderstandParams(EngineParams):
 class BatchParams(_Params):
     """A batch names its recordings; a worker creates its children (`work.expand_batch`).
     `recordings`: `listed` runs on `recording_ids`; `ready` and `ready_originals` (backfill) run on
-    every ready recording, or every ready original, when the batch starts."""
+    every ready recording, or every ready original, when the batch starts; `old_voiceprints` on those
+    whose speakers must be analysed again to be compared with new ones."""
 
     operation: BatchOperation
     params: dict[str, Any] = Field(default_factory=dict)
     recording_ids: list[UUID] = Field(default_factory=list)
-    recordings: Literal["listed", "ready", "ready_originals"] = "listed"
+    recordings: Literal["listed", "ready", "ready_originals", "old_voiceprints"] = "listed"
 
 
 class PipelineParams(_Params):
@@ -129,8 +130,10 @@ ENGINE_KINDS = frozenset(k for k, model in JOB_PARAMS.items() if issubclass(mode
 # Children of these run one after another; a batch runs its children side by side.
 SEQUENTIAL_KINDS = frozenset({JobKind.analyze, JobKind.pipeline})
 # Steps the engine can do, by the name of its slot. All that one recording needs go in one job, which
-# reads the file once.
+# reads the file once. In the order their results are written: who speaks, then what is said by whom.
 ENGINE_STEPS: dict[EngineStep, str] = {
+    "diarization": "diarization",
+    "transcription": "transcription",
     "events": "events",
     "emotion": "affect",
     "language": "language",
@@ -177,14 +180,21 @@ NEEDS_SPEECH: frozenset[AnalysisStep] = frozenset(
 
 
 def ordered_steps(
-    steps: Iterable[AnalysisStep], *, detect_language: bool = False
+    steps: Iterable[AnalysisStep],
+    *,
+    detect_language: bool = False,
+    on_engine: Collection[EngineStep] = (),
 ) -> list[AnalysisStep]:
     """The requested steps in the order they must run, with what they depend on added.
-    `detect_language`: transcription with no language given gets the language step first."""
+    `detect_language`: transcription with no language given gets the language step too. A transcription
+    by the engine tells the steps of the same job where speech is, and stores no speech for the others."""
     wanted: set[AnalysisStep] = set(steps)
     if detect_language and "transcription" in wanted:
         wanted.add("language")
-    if wanted & NEEDS_SPEECH and not wanted & {"vad", "diarization"}:
+    blind = wanted & NEEDS_SPEECH
+    if "transcription" in wanted and "transcription" in on_engine:
+        blind -= set(on_engine)
+    if blind and not wanted & {"vad", "diarization"}:
         wanted.add("vad")
     return [s for s in STEP_ORDER if s in wanted]
 

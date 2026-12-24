@@ -1,5 +1,6 @@
 """Analysis steps on the runtime interfaces (A6, A11): VAD, diarization, events, emotion,
-features (transcription is in `language.py`, beside the language step that routes it). Each writes one analysis run and follows the re-run rule (BE C3); the
+features (transcription is in `language.py`, beside the language step that routes it; how speakers and
+words are stored is in `speech_write.py`). Each writes one analysis run and follows the re-run rule (BE C3); the
 database session is closed while a model runs (BE M6)."""
 
 from __future__ import annotations
@@ -14,17 +15,15 @@ from sqlalchemy.orm import Session
 
 from app.analysis import logic
 from app.db.enums import Layer, ModelTask, Source
-from app.db.models import Speaker, TranscriptWord
+from app.engine.reasons import notice_in_words
 from app.jobs.params import StepParams
 from app.ml import catalog
 from app.ml.runners._common import MissingModel
 from app.ml.runtime import (
-    Diarization,
     Diarizer,
     EmotionClassifier,
     EventTagger,
     ModelRunner,
-    Transcript,
     VoiceActivity,
 )
 from app.repositories import analysis as repo
@@ -33,6 +32,11 @@ from app.sound import audio as media_audio
 from app.sound import ffmpeg
 from app.storage.base import remove_files
 from app.workers.context import JobContext, JobFailed
+from app.workers.handlers.speech_write import (
+    SpeakersWritten,
+    settle_speakers,
+    write_diarization,
+)
 
 EVENT_WINDOW_S = 3.0
 EVENT_HOP_S = 1.5
@@ -69,13 +73,19 @@ def model_run(
         raise JobFailed(f"{exc}; run scripts/download-models.sh") from exc
 
 
-def finish_run(ctx: JobContext, run_id: int, write: Callable[[Session], object]) -> None:
-    """Write the results and promote the run in one transaction, then remove the files of the run it
-    replaced (a crash in between leaves a file, never a row without one)."""
+def finish_run(
+    ctx: JobContext,
+    run_id: int,
+    write: Callable[[Session], object],
+    after: Callable[[Session], object] = lambda _db: None,
+) -> None:
+    """Write the results, promote the run and do what depends on that (`after`) in one transaction, then
+    remove the files of the run it replaced (a crash in between leaves a file, never a row without one)."""
     with ctx.session() as db:
         repo.lock_recording(db, ctx.require_recording().id)
         write(db)
         retired = repo.make_current(db, run_id)
+        after(db)
     remove_files(ctx.store, retired)
 
 
@@ -129,74 +139,6 @@ def run_vad(ctx: JobContext) -> None:
     ctx.result = {"regions": len(regions), "speech_s": speech}
 
 
-def write_diarization(db: Session, recording_id: int, run_id: int, result: Diarization) -> int:
-    stats = logic.speaker_stats(result.turns)
-    ids: dict[str, int] = {}
-    for label in sorted(stats):
-        if label not in result.embeddings:
-            raise JobFailed(f"no voice embedding for {label}; diarization output is incomplete")
-        seconds, count = stats[label]
-        speaker = Speaker(
-            recording_id=recording_id,
-            run_id=run_id,
-            local_label=label,
-            embedding=result.embeddings[label],
-            speech_s=seconds,
-            segment_count=count,
-        )
-        db.add(speaker)
-        db.flush()
-        ids[label] = speaker.id
-    rows = [
-        {
-            "recording_id": recording_id,
-            "layer": Layer.speaker,
-            "run_id": run_id,
-            "source": Source.model,
-            "start_s": t.start_s,
-            "end_s": t.end_s,
-            "label": t.speaker,
-            "speaker_id": ids[t.speaker],
-            "attrs": {},
-        }
-        for t in result.turns
-    ]
-    rows += [
-        {
-            "recording_id": recording_id,
-            "layer": Layer.overlap,
-            "run_id": run_id,
-            "source": Source.model,
-            "start_s": o.start_s,
-            "end_s": o.end_s,
-            "label": "overlap",
-            "attrs": {},
-        }
-        for o in result.overlaps
-    ]
-    repo.add_annotations(db, rows)
-    _move_to_speakers(
-        db, recording_id, [(t.start_s, t.end_s, ids[t.speaker]) for t in result.turns]
-    )
-    return len(ids)
-
-
-def _move_to_speakers(
-    db: Session, recording_id: int, turns: list[tuple[float, float, int]]
-) -> None:
-    """Point the transcript and emotion marks of earlier runs at the new speakers. Left alone they
-    keep the old ones alive, and every person is listed twice. Hand-edited marks keep theirs."""
-    marks = repo.of_models(db, recording_id, [Layer.transcript, Layer.emotion])
-    if not marks:
-        return
-    words = repo.words_of(db, [m.id for m in marks])
-    for item, speaker_id in zip(marks, logic.assign_speakers(marks, turns), strict=True):
-        item.speaker_id = speaker_id
-    for word, speaker_id in zip(words, logic.assign_speakers(words, turns), strict=True):
-        word.speaker_id = speaker_id
-    db.flush()
-
-
 def run_diarization(ctx: JobContext) -> None:
     opts = step_options(ctx)
     rec = ctx.require_recording()
@@ -212,15 +154,26 @@ def run_diarization(ctx: JobContext) -> None:
         ctx.progress(0.05, force=True)
         result = runner.diarize(_audio(ctx, runner.sample_rate), **params)
         ctx.progress(0.9, force=True)
-        count: list[int] = []
+        written: list[SpeakersWritten] = []
         finish_run(
-            ctx, run_id, lambda db: count.append(write_diarization(db, rec.id, run_id, result))
+            ctx,
+            run_id,
+            lambda db: written.append(write_diarization(db, rec.id, run_id, result)),
+            lambda db: settle_speakers(db, written[0]),
         )
+    count = len(written[0].ids)
     overlap = sum(o.end_s - o.start_s for o in result.overlaps)
-    ctx.summary = f"Found {count[0]} speakers in {len(result.turns)} turns" + (
+    ctx.summary = f"Found {count} speakers in {len(result.turns)} turns" + (
         f", {overlap:.0f} s of overlapping speech." if overlap else "."
     )
-    ctx.result = {"speakers": count[0], "turns": len(result.turns), "overlap_s": overlap}
+    notices = written[0].notices
+    ctx.summary = " ".join([ctx.summary, *(notice_in_words(n.code, n.detail) for n in notices)])
+    ctx.result = {
+        "speakers": count,
+        "turns": len(result.turns),
+        "overlap_s": overlap,
+        "notices": [{"code": n.code, "detail": n.detail} for n in notices],
+    }
 
 
 def run_events(ctx: JobContext) -> None:
@@ -318,47 +271,6 @@ def run_emotion(ctx: JobContext) -> None:
         f"; {short} turns too short to judge." if short else "."
     )
     ctx.result = {"segments": len(rows)}
-
-
-def write_transcript(db: Session, recording_id: int, run_id: int, transcript: Transcript) -> int:
-    turns = repo.turns_of_current(db, recording_id, Layer.speaker)
-    seg_speakers = logic.assign_speakers(transcript.segments, turns)
-    rows = [
-        {
-            "recording_id": recording_id,
-            "layer": Layer.transcript,
-            "run_id": run_id,
-            "source": Source.model,
-            "start_s": seg.start_s,
-            "end_s": seg.end_s,
-            "label": seg.text,
-            "speaker_id": spk,
-            "attrs": {
-                "language": seg.language or transcript.language,
-                "model": transcript.model_key,
-            },
-        }
-        for seg, spk in zip(transcript.segments, seg_speakers, strict=True)
-    ]
-    ids = repo.add_annotations(db, rows)
-    words = 0
-    for ann_id, seg in zip(ids, transcript.segments, strict=True):
-        word_speakers = logic.assign_speakers(seg.words, turns)
-        for idx, (w, spk) in enumerate(zip(seg.words, word_speakers, strict=True)):
-            db.add(
-                TranscriptWord(
-                    annotation_id=ann_id,
-                    idx=idx,
-                    start_s=w.start_s,
-                    end_s=w.end_s,
-                    word=w.word,
-                    confidence=w.confidence,
-                    speaker_id=spk,
-                )
-            )
-            words += 1
-    db.flush()
-    return words
 
 
 def run_features(ctx: JobContext) -> None:

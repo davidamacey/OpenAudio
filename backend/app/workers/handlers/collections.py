@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 
 from sqlalchemy.orm import Session
 
 from app.analysis import align as alignment
 from app.analysis.vectors import cluster
-from app.db.models import Identity
+from app.db.models import Identity, Speaker
 from app.repositories import recordings as rec_repo
 from app.repositories import speakers as speakers_repo
+from app.repositories import voiceprints as voiceprints_repo
 from app.schemas.collections import AlignRequest, ClusterRequest
-from app.services.speakers import refresh_centroids
+from app.services.speakers import lock_speakers, refresh_centroids
 from app.sound import audio as media_audio
 from app.sound import ffmpeg
 from app.workers.context import JobContext, JobFailed, RecordingRef
@@ -30,17 +32,27 @@ def run_cluster(ctx: JobContext) -> None:
             raise JobFailed(
                 "the collection needs at least two speakers with voice embeddings; run diarization"
             )
-        labels = cluster(
-            [list(map(float, s.embedding)) for s in speakers if s.embedding is not None],
-            params.threshold,
-        )
-        groups: dict[int, list[int]] = {}
-        for spk, label in zip(speakers, labels, strict=True):
-            groups.setdefault(label, []).append(spk.id)
-        by_id = {s.id: s for s in speakers}
+        spaces = _by_space(db, speakers)
+        groups: dict[tuple[int, int], list[int]] = {}
+        for n, alike in enumerate(spaces):
+            labels = cluster(
+                [list(map(float, s.embedding)) for s in alike if s.embedding is not None],
+                params.threshold,
+            )
+            for spk, label in zip(alike, labels, strict=True):
+                groups.setdefault((n, label), []).append(spk.id)
+        # Grouping takes long, and nobody waits for it. What is linked is what is there now: an analysis may
+        # have replaced a speaker meanwhile, and somebody may have linked one.
+        ids, recordings = [s.id for s in speakers], {s.recording_id for s in speakers}
+        db.expire_all()
+        lock_speakers(db, recordings)
+        by_id = speakers_repo.by_ids(db, ids)
         created = linked = 0
         touched: set[int] = set()
-        for members in groups.values():
+        for found in groups.values():
+            members = [m for m in found if m in by_id]
+            if not members:
+                continue
             existing = Counter(by_id[m].identity_id for m in members if by_id[m].identity_id)
             if existing:
                 identity_id = existing.most_common(1)[0][0]
@@ -56,13 +68,35 @@ def run_cluster(ctx: JobContext) -> None:
                     by_id[m].identity_id = identity_id
                     linked += 1
             touched.add(identity_id)
-        db.flush()
         refresh_centroids(db, touched)
     ctx.summary = (
-        f"Grouped {len(speakers)} speakers into {len(groups)} people; "
+        f"Grouped {len(ids)} speakers into {len(groups)} people; "
         f"{created} new identities proposed, {linked} speakers linked."
     )
+    if len(spaces) > 1:
+        ctx.summary += (
+            f" Their voiceprints are of {len(spaces)} models and were only compared within one: analyze"
+            " the older recordings again to compare all."
+        )
     ctx.result = {"clusters": len(groups), "identities_created": created, "speakers_linked": linked}
+
+
+def _by_space(db: Session, speakers: Sequence[Speaker]) -> list[list[Speaker]]:
+    """The speakers whose voiceprints may be compared, together. A group has only spaces that are compatible
+    with each other: that two are with a third says nothing of the two."""
+    space_of = voiceprints_repo.of_speakers(db, [s.id for s in speakers])
+    may_stand_with = {s: set(voiceprints_repo.comparable(db, s)) for s in set(space_of.values())}
+    groups: list[tuple[set[int], list[Speaker]]] = []
+    for speaker in speakers:
+        space = space_of[speaker.id]
+        for spaces, members in groups:
+            if space in spaces:
+                members.append(speaker)
+                spaces.intersection_update(may_stand_with[space])
+                break
+        else:
+            groups.append((set(may_stand_with[space]), [speaker]))
+    return [members for _, members in groups]
 
 
 def _free_name(db: Session) -> str:

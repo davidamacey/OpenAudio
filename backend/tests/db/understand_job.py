@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.db.enums import JobKind, Layer, ModelTask, RequestedVia, Source
 from app.db.models import AnalysisRun, Annotation, Job, Recording
 from app.engine._gen import engine_pb2 as pb
 from app.jobs import flow
+from app.ml.runtime import Diarization, Turn
 from app.repositories import analysis as repo
 from app.schemas.recordings import AnalyzeOptions
 from app.workers.context import execute
+from app.workers.handlers.speech_write import write_diarization
 from app.workers.tasks import load_handler
 from tests.db import factories
 from tests.engine.analysis_samples import event_table, report, scores
@@ -102,3 +108,46 @@ def heard(*events: pb.SoundEvent, mood: str = "happy") -> pb.Analysis:
         turns=[turn],
         noise=pb.NoiseReport(background_db=-50, speech_over_noise_db=20),
     )
+
+
+def diarize(session: Session, rec_id: int, *turns: Turn) -> None:
+    """A newer diarization, as its job stores it."""
+    repo.lock_recording(session, rec_id)
+    run = factories.run(session, session.get_one(Recording, rec_id), ModelTask.diarization)
+    voices = {t.speaker: factories.unit(i) for i, t in enumerate(turns)}
+    write_diarization(session, rec_id, run.id, Diarization(list(turns), [], voices))
+    repo.make_current(session, run.id)
+
+
+def lock_waiters(db: Session) -> int:
+    found = db.scalar(
+        text(
+            "SELECT count(*) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        )
+    )
+    db.rollback()
+    return int(found or 0)
+
+
+def until(condition: Callable[[], bool], what: str) -> None:
+    deadline = time.monotonic() + 30
+    while not condition():
+        assert time.monotonic() < deadline, what
+        time.sleep(0.01)
+
+
+@contextmanager
+def meanwhile(watcher: Session, call: Callable[[], object]) -> Iterator[None]:
+    """`call` on another connection, which waits for a lock this side holds. The body runs once it waits,
+    and has to let go of the lock; what the call raised is raised after it."""
+    other = ThreadPoolExecutor(1)
+    try:
+        done = other.submit(call)
+        until(lambda: lock_waiters(watcher) == 1 or done.done(), "the other side did not wait")
+        if done.done():
+            raise AssertionError(f"the other side did not wait: {done.exception()!r}")
+        yield
+        done.result(60)
+    finally:
+        other.shutdown(wait=False)  # after a failure here it still waits: the fixture ends that

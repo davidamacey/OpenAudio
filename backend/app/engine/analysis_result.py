@@ -21,6 +21,7 @@ from app.db.enums import Layer
 from app.engine._gen import engine_pb2 as pb
 from app.engine.analysis_request import TurnWindow
 from app.engine.capability import CODE
+from app.ml.runtime import Diarization, Transcript
 
 _NO_STEP: Final = "no step asks for it yet"
 _OF_THE_ENGINE: Final = "a measurement of the engine's own work"
@@ -79,13 +80,22 @@ class SlotEnd:
 
 @dataclass(frozen=True)
 class Found:
-    """The results of one slot: annotation rows without their recording, run and speaker, what else the
-    run keeps, the scores of every window, and a sentence for the job."""
+    """The results of one part of a job: annotation rows without their recording, run and speaker, what
+    else the run keeps, the scores of every window, and a sentence for the job. Of the speech parts,
+    who spoke or what was said, whose rows depend on what is stored."""
 
     said: str
     rows: list[dict[str, Any]] = field(default_factory=list)
     params: dict[str, Any] = field(default_factory=dict)
     scores: pb.ScoreTable | None = None
+    speakers: Diarization | None = None
+    transcript: Transcript | None = None
+
+    @property
+    def count(self) -> int:
+        if self.speakers is not None:
+            return len(self.speakers.turns)
+        return len(self.rows if self.transcript is None else self.transcript.segments)
 
 
 def slot_end(report: pb.AnalysisSlotReport) -> SlotEnd:

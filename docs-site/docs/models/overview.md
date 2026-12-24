@@ -39,4 +39,3 @@ These ship inside the images or run elsewhere:
 | Olaf | Clip finding and duplicates (audio fingerprints) | AGPL-3.0 | CPU |
 | Praat (Parselmouth) | Voice measurements | GPL-3.0 | CPU |
 | Your language model (`TEXT_LLM_URL`) | "Read" questions | yours | your server |
-| Your OpenTranscribe server | Transcription, when configured | yours | your server |

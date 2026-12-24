@@ -28,6 +28,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   missing, the engine's version, what the model's licence allows, and the scores of every window (a file in
   the recording's folder, deleted with it). Label layer `sound_span` and model tasks `sound_spans` and `noise`
   are new in the API; nothing writes `sound_span` yet.
+- The Speakers page says how many recordings have voiceprints of an older model, with a button that finds their
+  speakers again (`GET /voiceprints`, `POST /voiceprints/analyze`). Nothing is analysed until you press it.
+- A job of the engine lists what it did other than asked (`notices` in its result): the only recogniser installed, a
+  language it did not check, a number of speakers it did not use, a recording with more than one language.
 - A sensitivity slider for sound events on the timeline, for recordings the audio engine analysed: it previews the
   events of another threshold from the stored scores, without another analysis, and "Keep this" makes them the
   recording's (`/recordings/{id}/event-scores`). Kept events are approximate and stay marked as such (`approximate` in
@@ -37,6 +41,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- With the audio engine, the transcript, the speakers and their voiceprints come from it, in the same job as the rest
+  of the analysis. The speaker of every word is the one the engine names, no longer worked out from times; turns
+  made by hand decide for their words.
+- The engine finds the number of speakers itself. `num_speakers`, `min_speakers` and `max_speakers` are used only
+  without it; the job says so.
+- One language per recording: before, a recording in several languages was transcribed part by part, each with its
+  own language. The job names the languages it heard, so the recording can be split.
+- Voiceprints are only compared, averaged and grouped with those of the same model. People keep their names, notes,
+  links and the voice they are known by.
+- A new speaker analysis carries a typed name, a link to a person and hand-edited marks over to the speaker who talks
+  at the same times. A named or linked speaker without such a one stays in the list with no turns, to merge or to
+  remove (`DELETE /speakers/{id}`), and the job names them (`speaker_not_heard`, `speaker_split` in `notices`).
+- Merged speakers keep the voiceprint of the newest analysis, and a name or link that only one of them had.
+- The upgrade makes every person's stored voice again from the voiceprints of one model. Going back removes the
+  voiceprints the audio engine made: the older version would compare them with others.
 - `GPU_DEVICE_ID` has no default and `ENGINE_IMAGE` is new; `./openaudio.sh start` refuses without them, and the
   commands that read or stop work with an old `.env`. Run `./setup-openaudio.sh` once: it shows the cards with their
   free memory and asks, also when `.env` still has the `0` of an earlier version. It never takes one in use by
@@ -59,6 +78,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- **Breaking:** transcription through a separate OpenTranscribe server. The audio engine transcribes in the same job
+  as the rest of the analysis, so no audio is uploaded anywhere for it. `TRANSCRIPTION_PROVIDER`,
+  `OPENTRANSCRIBE_URL`, `OPENTRANSCRIBE_API_TOKEN` and `OPENTRANSCRIBE_TIMEOUT_S` are gone: `./setup-openaudio.sh`
+  removes them from `.env` and says so, and `./openaudio.sh start` warns while they are there.
 - Fake-voice detection in the web interface and the documentation: the analysis step, the warning on speakers
   and labels, the timeline lane and the export choice. Old results are no longer shown.
 - **Breaking:** fake-voice detection in the server. The analysis step, job kind and label layer `synthetic`,

@@ -118,6 +118,13 @@ check "a second start keeps it" "$before" "$(sha256sum "$secret")"
 check "it is never printed" "" "$(grep -F "$(< "$secret")" <<< "$output$(cat "$DOCKER_LOG")" || true)"
 check "with a GPU everything is started" "compose up -d --wait --wait-timeout 900" \
     "$(grep '^compose up' "$DOCKER_LOG" || true)"
+check "a start says nothing of settings that are not there" "" "$(grep -F 'without any effect' <<< "$output" || true)"
+echo "export OPENTRANSCRIBE_API_TOKEN=made-up-token" >> "$project/.env"
+run start
+check "a start with a setting of the old transcription server works" 0 "$status"
+check_contains "and warns that it does nothing" "without any effect: OPENTRANSCRIBE_API_TOKEN" "$output"
+check "without its value" "" "$(grep -F made-up-token <<< "$output" || true)"
+remove_env_value OPENTRANSCRIBE_API_TOKEN "$project/.env"
 mv "$project/engine_models/engine-provision.json" "$tmp/marker"
 run start
 check "start refuses an engine without any model" 1 "$status"

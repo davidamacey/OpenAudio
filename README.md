@@ -99,7 +99,7 @@ cards in `models/cards/`.
 
 - **Works:** upload and import, noise removal, speech detection, trim, split and redact, spectrogram and voice
   measurements, manual labelling and export, collections, clip finding and duplicates, and "Read" questions.
-- **Needs the GPU:** who spoke when, sound events, emotion, transcription (also through OpenTranscribe),
+- **Needs the GPU:** who spoke when, sound events, emotion, transcription,
   extract by description, language, quality scores, search by description and "Listen" questions. Such a job
   stays queued and is marked failed after 12 hours. Cleaning asks for quality scores by default, so those wait
   too.
@@ -210,10 +210,10 @@ second API is named `openaudio2-api`.
 | --- | --- |
 | Noise removal | DPDFNet (CPU) |
 | Speech detection | Silero VAD (CPU) |
-| Who spoke when | pyannote community-1 |
+| Who spoke when | speakrs, in the audio engine |
 | Sound events | CED-base |
 | Emotion | emotion2vec+ large |
-| Words with timestamps | Parakeet TDT v3, Whisper large-v3-turbo, or an OpenTranscribe server |
+| Words with timestamps | Parakeet TDT v3 or Whisper, in the audio engine |
 | Extract by description | SAM Audio small or base |
 | Language of each turn | SpeechBrain VoxLingua107 |
 | Search by description | CLAP2 large |

@@ -1,4 +1,5 @@
-"""Why a slot has no result, or a part of one, in words: for a job's summary and for the page."""
+"""Why a slot has no result, or a part of one, and what a job did other than asked, in words: for a job's
+summary and for the page."""
 
 from __future__ import annotations
 
@@ -7,6 +8,8 @@ from typing import Final
 from app.engine.analysis_result import MALFORMED, NO_REPORT
 from app.engine.capability import AFTER_RESTART
 
+# The engine's word for a step without speech, also used when nobody looked for any.
+NO_TURNS: Final = "no_turns"
 # The operator keeps the step off (`AnalysisSettings.engine_steps_off`).
 SWITCHED_OFF: Final = "switched_off"
 # This install runs without the engine (`Settings.has_engine`): a choice, nothing to wait for.
@@ -25,7 +28,7 @@ WHY: Final[dict[str, str]] = {
     "not_offered": "the engine does not offer it",
     "licence": "the licence of its model is not accepted on the engine",
     "load_failed": "its model could not be loaded",
-    "no_turns": "there was no speech to judge",
+    NO_TURNS: "there was no speech to judge",
     "needs_original": "it needs the original file",
     "hits_truncated": "more was found than a result holds",
     "result_too_large": "the recording is too long to keep the score of every window",
@@ -37,6 +40,39 @@ WHY: Final[dict[str, str]] = {
     MALFORMED: "the engine's answer for it could not be read",
     NO_REPORT: "the engine did not say how it ended",
 }
+
+
+# This app's notices beside the engine's.
+SPEAKER_COUNT: Final = "speaker_count_not_used"
+ONE_LANGUAGE: Final = "one_language_per_file"
+# About a speaker with a name or a link, who is the notice's detail.
+SPEAKER_NOT_HEARD: Final = "speaker_not_heard"
+SPEAKER_SPLIT: Final = "speaker_split"
+# What a job did other than asked: the codes of `Provenance.asr_routing_reason` and `asr_warnings`.
+NOTICES: Final[dict[str, str]] = {
+    "auto_task_translate": "Whisper was used, because only it translates",
+    "auto_language_not_supported": "Whisper was used, because Parakeet does not know this language",
+    "auto_vocabulary": "Whisper was used, because only it takes a vocabulary",
+    "lid_unsupported_language": "Whisper was used, because Parakeet does not know the language heard",
+    "lid_low_confidence": "Whisper was used, because the language was not clear",
+    "lid_recheck": "the language was checked a second time, and Whisper was used",
+    "parakeet_not_served": "Whisper was used, because the engine has no Parakeet now",
+    "only_family_installed": "the engine has one kind of speech model, so the language did not choose it",
+    "language_not_checked": "nothing checked that the speech is in a language this model knows",
+    "vocabulary_not_applied": "this model takes no vocabulary",
+    "language_forced": "this model knows English only, so the language asked for was not used",
+    SPEAKER_COUNT: "the number of speakers given was not used, the engine finds it itself",
+    ONE_LANGUAGE: "one transcript has one language, so parts in another may be wrong",
+    SPEAKER_NOT_HEARD: "a speaker with a name or a link was not found again and stays in the list",
+    SPEAKER_SPLIT: "a speaker is now more than one, and the name and the link are with the one who shares "
+    "most of the turns",
+}
+
+
+def notice_in_words(code: str, detail: str = "") -> str:
+    """A sentence, also for a code of a newer engine."""
+    said = NOTICES.get(code, f"the engine says {code}")
+    return f"Note: {said}{f' ({detail})' if detail else ''}."
 
 
 def in_words(reason: str) -> str:

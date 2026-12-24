@@ -8,7 +8,9 @@ from uuid import UUID
 from fastapi import APIRouter, Query, status
 
 from app.api.deps import Db
+from app.db.enums import RequestedVia
 from app.schemas.common import Count, DeleteIds, Limit, Page
+from app.schemas.jobs import Job
 from app.schemas.speakers import (
     Appearance,
     Identity,
@@ -19,8 +21,9 @@ from app.schemas.speakers import (
     Speaker,
     SpeakerMerge,
     SpeakerUpdate,
+    Voiceprints,
 )
-from app.services import identities, speakers
+from app.services import identities, speakers, voiceprints, work
 
 router = APIRouter(tags=["speakers"])
 
@@ -35,6 +38,13 @@ def update_speaker(db: Db, speaker_id: UUID, body: SpeakerUpdate) -> Speaker:
     return speakers.update_speaker(db, speaker_id, body)
 
 
+@router.delete("/speakers/{speaker_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_speaker(db: Db, speaker_id: UUID) -> None:
+    """Remove a speaker who has no turn, word or other mark: one the newest analysis did not find, who was
+    kept for the name or the link."""
+    speakers.delete_speaker(db, speaker_id)
+
+
 @router.post("/speakers/merge")
 def merge_speakers(db: Db, body: SpeakerMerge) -> Speaker:
     return speakers.merge_speakers(db, body)
@@ -45,6 +55,19 @@ def speaker_matches(
     db: Db, speaker_id: UUID, limit: Annotated[int, Query(ge=1, le=50)] = 5
 ) -> Matches:
     return speakers.matches(db, speaker_id, limit=limit)
+
+
+@router.get("/voiceprints")
+def outdated_voiceprints(db: Db) -> Voiceprints:
+    return voiceprints.outdated(db)
+
+
+@router.post("/voiceprints/analyze", status_code=status.HTTP_202_ACCEPTED)
+def analyze_voiceprints_again(db: Db) -> Job:
+    """Find the speakers of those recordings again, in one batch at a time. The text of transcripts and hand
+    edits stay. Names and links go to the speaker who talks at the same times; one without such a speaker
+    stays in the recording's list, and that recording's job names them."""
+    return work.analyze_voiceprints_again(db, via=RequestedVia.ui)
 
 
 @router.get("/identities")
