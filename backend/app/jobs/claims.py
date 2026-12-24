@@ -58,6 +58,17 @@ def consumed_queues() -> set[str] | None:
         return None
 
 
+def tasks_at_work(queue: str) -> set[str] | None:
+    """The tasks the workers of `queue` run now; None when they do not all say so."""
+    from app.core.celery import WORKER_ANSWER_S
+    from app.core.celery import tasks_at_work as ask
+
+    try:
+        return ask(queue, WORKER_ANSWER_S)
+    except (BrokerError, RedisError, OSError, TimeoutError):
+        return None
+
+
 def idle_queues(
     queues: Sequence[str],
     grace: timedelta,

@@ -11,7 +11,7 @@ from typing import Final
 
 from app.engine.capability import NOT_INSTALLED, SOUND, SlotOff
 from app.engine.client import EngineModel, get_client
-from app.engine.errors import EngineError
+from app.engine.errors import STORE_READ_ONLY, EngineError
 from app.engine.reasons import in_words, off_in_words
 from app.schemas.recordings import EngineStep
 from app.services import engine_steps
@@ -59,6 +59,14 @@ def problem(steps: Collection[EngineStep]) -> str | None:
         what = ", ".join(f"{name} ({words})" for name, words in waiting.items())
         parts.append(f"engine not ready: {what}")
     return "; ".join(parts) or None
+
+
+def failed_change() -> str | None:
+    """Why a model that somebody wanted to install or convert through the engine is not, when its folder is
+    read-only. No fault of the engine: what it has runs as before."""
+    sets = _sets()
+    failed = not isinstance(sets, str) and any(s.store_read_only for s in sets)
+    return STORE_READ_ONLY if failed else None
 
 
 def sound_problem() -> str | None:

@@ -105,6 +105,8 @@ def render(fmt: str, items: Sequence[LabelItem], *, name: str, duration_s: float
             indent=2,
             ensure_ascii=False,
         )
+    if fmt in ("srt", "vtt"):
+        rows = [i for i in rows if i.label.strip()]  # a mark without words is no subtitle
     if fmt == "srt":
         return "".join(
             f"{n}\n{_clock(i.start_s, ',')} --> {_clock(i.end_s, ',')}\n{_subtitle_text(i)}\n\n"

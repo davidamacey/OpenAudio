@@ -37,6 +37,7 @@ once.
 | Case | Result |
 | --- | --- |
 | Queued and not picked up for 12 hours | Failed, for example when there is no GPU worker |
+| Its worker was killed, for a job of the audio engine | Sent again within minutes; an analysis finds the engine's work, cleaning and extraction start over |
 | Running for more than about 6 hours | Failed; a job of the audio engine is tried again |
 | Delivered `JOB_MAX_DELIVERIES` times without finishing | Failed, for example a file that crashes the worker |
 

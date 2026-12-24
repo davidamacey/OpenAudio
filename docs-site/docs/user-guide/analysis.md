@@ -88,6 +88,10 @@ off when an older engine says nothing, and when there are no stored scores. The 
 Each speech turn gets one of: angry, disgusted, fearful, happy, neutral, other, sad, surprised or unknown.
 Treat it as a hint.
 
+With the audio engine this step is **experimental**. Its model knows only angry, happy and sad, and in tests it found
+fewer than half of them. A turn without a strong enough score, such as a calm one, gets no emotion:
+the timeline shows "No clear emotion", and the scores stay with the mark. The job says how many turns that were.
+
 ## Language
 
 VoxLingua107 names one of 107 languages along the recording. It is less reliable on short, noisy or accented

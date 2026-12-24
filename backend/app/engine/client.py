@@ -79,6 +79,9 @@ class EngineModel:
     installed: bool
     state: str  # `installed`, `not_installed`, `stale` (another version is on disk) or `failed`
     installing: str  # what an install at work does now, in words; empty without one
+    store_read_only: (
+        bool  # its last install or change of precision failed on a read-only model folder
+    )
     optional: bool  # the engine's stack does not start with it
     resident: bool
     offered: bool
@@ -101,6 +104,8 @@ class EngineModel:
             installed=status.state == pb.MODEL_SET_STATE_INSTALLED,
             state=_state_word(status.state),
             installing=_INSTALLING.get(status.job.phase, ""),
+            store_read_only=status.job.phase == pb.MODEL_INSTALL_PHASE_FAILED
+            and status.job.failure == pb.MODEL_INSTALL_FAILURE_NOT_WRITABLE,
             optional=status.optional,
             resident=status.resident,
             offered=status.offered,

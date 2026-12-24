@@ -335,6 +335,26 @@ def test_stale_job_reaper_uses_the_status_index(db: Session) -> None:
     assert "ix_jobs_status_created_at" in plan
 
 
+def test_the_look_for_lost_engine_jobs_uses_the_status_index(db: Session) -> None:
+    rec = factories.recording(db)
+    ran = {"kind": JobKind.understand, "recording_id": rec.id, "params": {}, "result": {}}
+    db.add_all(
+        [
+            Job(status=JobStatus.running, celery_id="t1", **ran),
+            Job(status=JobStatus.running, **ran),
+            Job(status=JobStatus.queued, celery_id="t2", **ran),
+            Job(status=JobStatus.running, celery_id="t3", **(ran | {"kind": JobKind.vad})),
+        ]
+    )
+    db.flush()
+    found: list[dict[int, str]] = []
+    plan = plan_of(
+        db, lambda: found.append(jobs_repo.running_tasks(db, [JobKind.understand], limit=10))
+    )
+    assert "ix_jobs_status_created_at" in plan and "Seq Scan" not in plan
+    assert [set(tasks.values()) for tasks in found] == [{"t1"}]
+
+
 @pytest.mark.parametrize(
     "model",
     [Annotation, Collection, Identity, Job, Recording, RecordingQuestion, Speaker],

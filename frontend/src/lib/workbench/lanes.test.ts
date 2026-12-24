@@ -45,6 +45,15 @@ describe('buildLanes', () => {
     expect(marked({ source: 'model_edited' })).toBe(false);
   });
 
+  it('says that a turn showed no clear emotion, not only that it was judged', () => {
+    const text = (over: object) =>
+      buildLanes([annotation('1', { layer: 'emotion', ...over })], [], [])[1].items[0].text;
+    expect(text({ source: 'model', label: null })).toBe('No clear emotion');
+    expect(text({ source: 'model', label: 'sad' })).toBe('sad');
+    // A mark a person made and has not named yet.
+    expect(text({ source: 'human', label: null })).toBe('Emotion');
+  });
+
   it('names languages and shows captions', () => {
     const lanes = buildLanes(
       [

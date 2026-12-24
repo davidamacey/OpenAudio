@@ -29,7 +29,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not answer for 15 minutes, and the job shows what it waits for (`waiting`). An install without a GPU has no
   engine, so these steps are skipped at once. Setting `engine_steps_off` (API only) switches steps off.
   The server is not ready without a worker for the queue `engine`.
-  A job whose worker was killed is sent again and finds its work in the engine, instead of failing.
+  A job whose worker was killed is sent again within minutes and finds its work in the engine, instead of failing.
 - `/health/ready` has a third state, `degraded` (HTTP 200): the server works, and some analysis is off or waits. The
   check `engine` names the models that a step in use lacks and what does not run, with the engine's reason. A server
   without a GPU worker is `degraded` too; it was `ok`.
@@ -78,6 +78,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `size` of before is still understood: `small` is `fast`, `base` is `balanced`.
 - **Breaking:** cleaning needs the audio engine, so an install without a GPU no longer cleans. Cleaning and extraction
   are refused there with the reason (`409 not_ready`).
+- Emotion by the audio engine is marked experimental. Its model knows angry, happy and sad only, so a turn whose best
+  score is below the model's own threshold (0.5), such as a calm one, now has no emotion ("No clear emotion"; `label`
+  and `confidence` are null, the scores stay in `attrs`) instead of the least unlikely of the three. The job says how
+  many. SRT and VTT files leave out marks without words.
 - The engine finds the number of speakers itself. `num_speakers`, `min_speakers` and `max_speakers` are used only
   without it; the job says so.
 - One language per recording: before, a recording in several languages was transcribed part by part, each with its
@@ -135,6 +139,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- That the engine could not install or convert a model because its model folder is read-only is said in the check
+  `engine` on the Models page, and its refusal to remove one has the same sentence.
 - `/health/ready` answers 200 for `degraded`, as documented. It answered 503, so a server that was only limited, for
   example one without a GPU, counted as down.
 - Finding a recording's current results reads only the current ones, not every earlier run of the recording.

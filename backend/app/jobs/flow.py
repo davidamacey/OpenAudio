@@ -15,7 +15,7 @@ other instead of deadlocking (PostgreSQL manual, "Deadlocks": take locks in a co
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -551,3 +551,27 @@ def reap_stale(
         db.commit()
         reaped += 1
     return reaped
+
+
+def running_engine_tasks(db: Session) -> dict[int, str]:
+    """The jobs that a worker of the engine's queue has, and the task each runs under."""
+    return jobs_repo.running_tasks(db, job_params.ENGINE_KINDS, limit=REAP_LIMIT)
+
+
+def resend_lost(db: Session, seen: Mapping[int, str], at_work: Collection[str]) -> int:
+    """Send the jobs of `seen` again whose task is not `at_work`: their worker was killed. `seen` was read
+    before the workers were asked, so a job that ended or runs under another task by now is left alone.
+    Should a worker have one all the same, the first of the two tries to write ends the other
+    (`context.lock_running`). JOB_MAX_DELIVERIES bounds this (`context._take`)."""
+    sent = 0
+    for job_id, task_id in seen.items():
+        if task_id in at_work:
+            continue
+        job = lock_lineage(db, job_id, skip_locked=True)
+        if job is None or job.status != JobStatus.running or job.celery_id != task_id:
+            db.rollback()
+            continue
+        wait_and_retry(db, job, 0.0)
+        db.commit()
+        sent += 1
+    return sent

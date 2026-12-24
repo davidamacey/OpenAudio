@@ -186,6 +186,13 @@ class FakeJobs:
     def stale_ids(self, _db: Any, **_: Any) -> list[int]:
         return list(self.stale_rows)
 
+    def running_tasks(self, _db: Any, kinds: Sequence[JobKind], **_: Any) -> dict[int, str]:
+        return {
+            j.id: j.celery_id
+            for j in self.rows.values()
+            if j.status == JobStatus.running and j.kind in kinds and j.celery_id is not None
+        }
+
     def insert_many(self, _db: Any, rows: list[dict[str, Any]]) -> list[Job]:
         return [self.put(Job(**row)) for row in rows]
 
@@ -230,6 +237,7 @@ class FakeJobs:
             "set_status",
             "stale",
             "stale_ids",
+            "running_tasks",
             "insert_many",
             "latest_for_recording",
             "ingest_job_of",
