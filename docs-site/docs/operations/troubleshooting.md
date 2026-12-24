@@ -73,7 +73,8 @@ The worker unloads idle models and tries once more. If it still fails:
 - use the small extract model;
 - shorten the range.
 
-"Listen" questions and captions need about 10.5 GB.
+"Listen" questions and captions need about 11 GB. On a card shared with the audio engine that room is reserved:
+see [Which card does what](../installation/gpu-cards.md).
 
 ## The app does not start after editing .env
 

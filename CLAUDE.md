@@ -37,6 +37,8 @@ audio engine runs here), run_openwebui (chat tools call `/v1`).
 - Clip finding and duplicates use Olaf, built into the backend image; its index is under the media volume and
   `python -m app.cli.fingerprints rebuild` remakes it. `python -m app.cli.backfill --steps ...` fills old recordings.
 - "Read" questions send analysis text to `TEXT_LLM_URL`; "listen" questions send audio to Voxtral.
+- Voxtral and the engine never share memory by chance: setup decides the layout (`listen_layout` in
+  `scripts/cards.sh`, `LISTEN_LAYOUT`), and `services/ask.py` gives the reason when it is off.
 - Design of the above: `docs/design/understanding_plan.md`.
 - Cleaned, extracted, trimmed and redacted audio are child recordings; originals are never changed.
 - A re-run replaces model annotations and keeps the ones a person edited.

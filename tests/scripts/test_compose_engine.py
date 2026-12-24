@@ -146,8 +146,54 @@ def test_nothing_waits_for_the_engine() -> None:
 
 @pytest.mark.parametrize("files", EVERY_SET)
 def test_the_card_is_the_operators_choice(files: str) -> None:
-    chosen = {name: cards(of) for name, of in rendered(files)["services"].items() if cards(of)}
-    assert chosen == {"celery-gpu-worker": ["7"], "ot-engine": ["7"]}
+    """GPU_DEVICE_ID alone is the card of both, as in an .env from before there were two settings."""
+
+    def chosen(**changes: str) -> dict[str, list[str]]:
+        result = config(files, **changes)
+        assert result.returncode == 0, result.stderr
+        of_all = json.loads(result.stdout)["services"].items()
+        return {name: cards(of) for name, of in of_all if cards(of)}
+
+    one = {"celery-gpu-worker": ["7"], "ot-engine": ["7"], "engine-config": ["7"]}
+    assert chosen() == chosen(ENGINE_GPU_DEVICE_ID="", LISTEN_GPU_DEVICE_ID="") == one
+    assert chosen(LISTEN_GPU_DEVICE_ID="8") == one | {"celery-gpu-worker": ["8"]}
+    both = chosen(ENGINE_GPU_DEVICE_ID="9", LISTEN_GPU_DEVICE_ID="8")
+    assert both == {"celery-gpu-worker": ["8"], "ot-engine": ["9"], "engine-config": ["9"]}
+
+
+RESERVED = "OT_ENGINE__GPU__RESERVED_EXTERNAL_MB"
+
+
+@pytest.mark.parametrize("files", EVERY_SET)
+def test_the_limits_of_a_shared_card_are_set_together_or_neither(files: str) -> None:
+    """One alone would let the worker take what the engine has planned with, or the engine leave out memory
+    that nobody is held to."""
+
+    def limits(**changes: str) -> tuple[str, str]:
+        result = config(files, **changes)
+        assert result.returncode == 0, result.stderr
+        services = json.loads(result.stdout)["services"]
+        worker = services["celery-gpu-worker"]["environment"]["GPU_MEMORY_LIMIT_GB"]
+        return worker, services["ot-engine"]["environment"][RESERVED]
+
+    neither = ("", "0")
+    assert limits() == limits(GPU_MEMORY_LIMIT_GB="", ENGINE_RESERVED_EXTERNAL_MB="") == neither
+    assert limits(GPU_MEMORY_LIMIT_GB="11", ENGINE_RESERVED_EXTERNAL_MB="11264") == ("11", "11264")
+    for unset in (None, ""):
+        alone = config(files, GPU_MEMORY_LIMIT_GB=unset, ENGINE_RESERVED_EXTERNAL_MB="11264")
+        assert alone.returncode != 0 and "set it together with" in alone.stderr
+
+
+def test_setup_asks_the_engine_that_will_run() -> None:
+    """Its answer is about the same stack, card, slots and models, and asking leaves nothing behind."""
+    asked, engine = service(BASE, "engine-config"), service(BASE, "ot-engine")
+    assert asked["environment"].items() <= engine["environment"].items()
+    assert asked["environment"]["OT_ENGINE__STACK__NAME"] == "openaudio"
+    assert asked["environment"]["OT_ENGINE__LIVE__MAX_STREAMS"] == "0"
+    assert asked["entrypoint"] == ["ot-engine", "config"] and asked["profiles"] == ["tools"]
+    assert mounts(BASE, "engine-config").keys() == {"/models/engine"}
+    assert mounts(BASE, "engine-config")["/models/engine"].get("read_only") is True
+    assert asked["image"] == engine["image"] and asked["user"] == engine["user"]
 
 
 @pytest.mark.parametrize("files", EVERY_SET)
@@ -216,7 +262,7 @@ LOCAL = [s for s in EVERY_SET if "prod" not in s]
 @pytest.mark.parametrize("files", LOCAL)
 def test_a_second_instance_builds_under_names_of_its_own(files: str) -> None:
     """A build that writes the first one's names would replace its images under it."""
-    others = {"redis", "ot-engine", "engine-models"}
+    others = {"redis", "ot-engine", "engine-models", "engine-config"}
     first, second = images(files), images(files, COMPOSE_PROJECT_NAME="second")
     assert not set(first.values()) & {v for k, v in second.items() if k not in others}
     assert {k: v.replace("/second-", "/openaudio-") for k, v in second.items()} == {
@@ -247,7 +293,8 @@ def test_published_images_have_one_name_and_are_never_built(files: str) -> None:
     changes = {"IMAGE_TAG": "9.9.9"}
     first = images(files, **changes)
     assert first == images(files, **changes, COMPOSE_PROJECT_NAME="second")
-    own = {v for k, v in first.items() if k not in ("redis", "ot-engine", "engine-models")}
+    engine = ("ot-engine", "engine-models", "engine-config")
+    own = {v for k, v in first.items() if k not in ("redis", *engine)}
     assert own == {
         f"davidamacey/openaudio-{n}:9.9.9" for n in ("backend", "gpu", "frontend", "postgres")
     }

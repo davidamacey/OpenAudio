@@ -1,0 +1,59 @@
+---
+sidebar_position: 5
+---
+
+# Which card does what
+
+Two parts of OpenAudio work on an NVIDIA card: the audio engine, and the GPU worker. The GPU worker has Voxtral, the
+model that hears the audio for "Listen" questions and captions. Voxtral needs about 11 GB. Setup decides where it
+runs, so that it never takes memory the engine counts on, and writes the result to `LISTEN_LAYOUT` in `.env`.
+
+## The three layouts
+
+| Layout | When | What setup writes |
+| --- | --- | --- |
+| Two cards, each its own | You name two cards | `LISTEN_LAYOUT=own` |
+| One card, shared | The card has room for the engine's models and 11 GB more: 24 GB is enough, 16 GB is not | `LISTEN_LAYOUT=shared`, `GPU_MEMORY_LIMIT_GB` and `ENGINE_RESERVED_EXTERNAL_MB` |
+| Voxtral off | Everything else, for example one card of 12 GB | `LISTEN_LAYOUT=off_...` with the reason |
+
+On a shared card the 11 GB are always kept for Voxtral, also while it is unloaded. The engine plans its memory once,
+when it starts, and must not find it gone later. The worker's cap and the engine's reservation belong together:
+compose refuses a reservation without a cap.
+
+Setup asks the engine itself how much its models need. When it cannot ask, because the image is not there yet or setup ran
+with `--env-only`, Voxtral stays off and setup says so. Run `./setup-openaudio.sh` again later.
+
+## Choose the cards
+
+`nvidia-smi -L` lists the cards. One card for everything:
+
+```bash
+GPU_DEVICE_ID=1 ./setup-openaudio.sh
+```
+
+Two cards, for the engine and for the GPU worker:
+
+```bash
+ENGINE_GPU_DEVICE_ID=1 LISTEN_GPU_DEVICE_ID=2 ./setup-openaudio.sh
+```
+
+Give Voxtral the smaller one; it needs a card of 12 GB or more. While one of the two settings is empty, that part uses
+`GPU_DEVICE_ID`, so an `.env` with only that setting works as before. Then restart: `./openaudio.sh restart`.
+
+## What "off" means
+
+"Listen" questions and captions are not offered, and the Ask tab, the step list and the API say why. No job is queued for
+them. An analysis with captions among its steps does the other steps and marks captions as skipped.
+
+"Read" questions still work: they need a text model at `TEXT_LLM_URL`, not a card. See
+[Ask questions](../user-guide/ask.md#read).
+
+| `LISTEN_LAYOUT` | Reason |
+| --- | --- |
+| `off_no_room` | The card is too small. Use a larger one, or a second one. |
+| `off_need_unknown` | The engine could not be asked what it needs. Run setup again. |
+| `off_sound_card` | The card you named for Voxtral is the one for sound separation, which takes all the memory it finds. Name another. |
+| `off` | You switched it off. |
+
+To switch it off yourself: `LISTEN_LAYOUT=off ./setup-openaudio.sh`. Setup keeps that. To have setup decide again:
+`LISTEN_LAYOUT=auto ./setup-openaudio.sh`.

@@ -48,6 +48,7 @@ Without a mode a new .env uses the published images, and an existing .env keeps 
 
 Any setting of .env.example that is set in the environment is written to .env, for example:
   MODEL_STORE_DIR=/srv/models GPU_DEVICE_ID=1 ./setup-openaudio.sh --yes
+Two cards: ENGINE_GPU_DEVICE_ID for the audio engine and LISTEN_GPU_DEVICE_ID for the GPU worker.
 
 The one-line installer also reads OPENAUDIO_DIR (the install folder, default $HOME/openaudio) and
 OPENAUDIO_RAW_BASE (where the files are fetched from; default the release tag of this installer).
@@ -392,19 +393,21 @@ main() {
     setup_env
     setup_folders
     if [[ "$ENV_ONLY" == true ]]; then
+        choose_listen_layout --no-engine
         return
     fi
     # Before the downloads: compose starts no engine without these.
     require_engine_settings
     if uses_gpu; then
         require_gpu
-        log_success "NVIDIA GPU available (GPU_DEVICE_ID in .env selects the card)"
+        log_success "NVIDIA GPU available (GPU_DEVICE_ID, ENGINE_GPU_DEVICE_ID and LISTEN_GPU_DEVICE_ID in .env select the card)"
     else
         log_warn "GPU_DEVICE_ID=none: GPU jobs will not run."
     fi
     setup_images
     setup_models
     setup_engine_models
+    choose_listen_layout
     log_header "Done"
     log_info "Start with ./openaudio.sh start (in $PWD)"
 }

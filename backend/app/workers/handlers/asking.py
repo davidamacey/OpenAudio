@@ -62,7 +62,14 @@ def load_material(db: Session, rec: RecordingRef) -> Material:
     return material
 
 
+def _require_listen(ctx: JobContext) -> None:
+    """A job queued before setup switched the listen model off must not load it beside the audio engine."""
+    if why := ask_service.listen_off_reason(ctx.settings):
+        raise JobFailed(why)
+
+
 def run_caption(ctx: JobContext) -> None:
+    _require_listen(ctx)
     rec = ctx.require_recording()
     path = ctx.canonical_path()
     chunk_s = ctx.settings.ask_max_audio_s
@@ -128,6 +135,8 @@ def run_ask(ctx: JobContext) -> None:
     params = AskParams.model_validate(ctx.params)
     rec = ctx.require_recording()
     engine = AskEngine.listen if ctx.kind == JobKind.ask_audio else AskEngine.read
+    if engine == AskEngine.listen:
+        _require_listen(ctx)
     question_id = _question(ctx, params, engine)
     with ctx.session() as db:
         material = load_material(db, rec)
@@ -135,8 +144,7 @@ def run_ask(ctx: JobContext) -> None:
     end = params.end_s
     if engine == AskEngine.listen:
         key = ask_service.listen_key(ctx.settings)
-        if key is None:
-            raise JobFailed("no audio-language model in the store; run download-models")
+        assert key is not None, "asked above"
         lo, hi = start or 0.0, end if end is not None else (rec.duration_s or 0.0)
         if hi - lo > ctx.settings.ask_max_audio_s + 0.05:
             raise JobFailed(
