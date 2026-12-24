@@ -206,6 +206,26 @@ def test_a_worker_that_lost_the_job_says_nothing_about_its_end(fake: FakeJobs, d
     assert (job.status, job.error) == (JobStatus.failed, "reaped")
 
 
+@pytest.mark.parametrize("status", sorted(set(JobStatus) - {JobStatus.running}))
+def test_a_reaped_job_writes_nothing(fake: FakeJobs, db: FakeDb, status: JobStatus) -> None:
+    """Any status but `running` ends the handler at its next progress: also `queued`, a job that another
+    message will run."""
+    _parent, job, _after = chain(fake)
+    went_on: list[str] = []
+
+    def loses_it(ctx: Any) -> None:
+        job.status, job.progress = status, 0.25
+        try:
+            ctx.progress(0.5, force=True)
+        finally:
+            assert job.progress == 0.25
+        went_on.append("wrote its results")
+
+    execute(job.id, loses_it)
+    assert went_on == []
+    assert job.status == (JobStatus.cancelled if status == JobStatus.cancelling else status)
+
+
 # --- the engine goes on with a job whose caller is gone ---------------------------------------------
 
 

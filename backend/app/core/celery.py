@@ -16,22 +16,52 @@ from app.core.config import get_settings
 from app.db.enums import JobKind
 from app.jobs.params import ENGINE_KINDS
 
-GPU_KINDS = frozenset(
-    {
-        JobKind.diarization,
-        JobKind.events,
-        JobKind.emotion,
-        JobKind.transcription,
-        JobKind.separation,
-        JobKind.language,
-        JobKind.quality,
-        JobKind.embed,
-        JobKind.caption,
-        JobKind.ask_audio,
-    }
-)
 ENGINE_QUEUE = "engine"
-assert not ENGINE_KINDS & GPU_KINDS, "a job that waits for the engine must not hold the GPU worker"
+# The queue of every job kind, each in one of them: a new kind says here who works on it.
+QUEUE_KINDS: dict[str, frozenset[JobKind]] = {
+    "cpu": frozenset(
+        {
+            JobKind.ingest,
+            JobKind.url_import,
+            JobKind.vad,
+            JobKind.features,
+            JobKind.enhance,
+            JobKind.trim,
+            JobKind.split_,
+            JobKind.redact,
+            JobKind.export,
+            JobKind.cluster,
+            JobKind.align,
+            JobKind.voice,
+            JobKind.fingerprint,
+            JobKind.find_clip,
+            JobKind.ask_text,
+            # Parents: no task of their own; a batch is fanned out by a CPU worker.
+            JobKind.analyze,
+            JobKind.batch,
+            JobKind.pipeline,
+        }
+    ),
+    "gpu": frozenset(
+        {
+            JobKind.diarization,
+            JobKind.events,
+            JobKind.emotion,
+            JobKind.transcription,
+            JobKind.separation,
+            JobKind.language,
+            JobKind.quality,
+            JobKind.embed,
+            JobKind.caption,
+            JobKind.ask_audio,
+        }
+    ),
+    # A job that waits for the engine must not hold the GPU worker.
+    ENGINE_QUEUE: ENGINE_KINDS,
+}
+_QUEUE_OF = {kind: queue for queue, kinds in QUEUE_KINDS.items() for kind in kinds}
+assert set(_QUEUE_OF) == set(JobKind), "every job kind needs a queue"
+assert len(_QUEUE_OF) == sum(map(len, QUEUE_KINDS.values())), "a job kind has two queues"
 EMBED_TEXT_TASK = "openaudio.embed_text"
 QUERY_QUEUE = "query"
 VERIFY_TASK = "openaudio.verify_original"
@@ -48,9 +78,7 @@ def task_name(kind: JobKind) -> str:
 
 
 def queue_for(kind: JobKind) -> str:
-    if kind in ENGINE_KINDS:
-        return ENGINE_QUEUE
-    return "gpu" if kind in GPU_KINDS else "cpu"
+    return _QUEUE_OF[kind]
 
 
 def worker_queues(timeout: float) -> dict[str, list[str]]:
