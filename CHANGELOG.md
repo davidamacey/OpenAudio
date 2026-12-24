@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The audio engine and the GPU worker can each have a card: `ENGINE_GPU_DEVICE_ID` and `LISTEN_GPU_DEVICE_ID`;
+  `GPU_DEVICE_ID` stays the default of both. Setup works out where the model that hears audio questions (Voxtral)
+  runs: on its own card, on the engine's with a fixed 11 GB kept for it (`GPU_MEMORY_LIMIT_GB` and
+  `ENGINE_RESERVED_EXTERNAL_MB`, both or neither), or not at all (`LISTEN_LAYOUT`). Where it is off, also
+  without a GPU, "Listen" questions and captions are refused with the reason instead of queued.
 - The audio engine runs beside the app: service `ot-engine`, with its own worker `celery-engine-worker`. It reads
   the recordings from the media volume, read-only, and publishes no port. `./openaudio.sh engine-models` installs
   its models (`ENGINE_MODELS_DIR`, `ENGINE_CAPABILITIES`, `ENGINE_MODEL_SETS`, `ENGINE_ACCEPT_LICENCES`), licences

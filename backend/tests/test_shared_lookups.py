@@ -48,6 +48,7 @@ def test_the_ask_handler_uses_the_listen_key_lookup(monkeypatch: pytest.MonkeyPa
             raise _Stop
 
     monkeypatch.setattr(ask, "listen_key", lambda _settings: "listen/from-the-lookup")
+    monkeypatch.setattr(ask, "listen_off_reason", lambda _settings: None)
     monkeypatch.setattr(asking, "_question", lambda *_: 1)
     monkeypatch.setattr(asking, "load_material", lambda *_: SimpleNamespace())
     monkeypatch.setattr(asking.ask_context, "build", lambda *_a, **_k: "")

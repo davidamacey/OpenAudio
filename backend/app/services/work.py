@@ -41,6 +41,7 @@ from app.schemas.recordings import (
     TrimRequest,
 )
 from app.services import analysis_defaults, engine_steps, views, voiceprints
+from app.services import ask as ask_service
 from app.services.recordings import get_row, require_ready
 
 READY_PAGE = 500
@@ -81,7 +82,8 @@ def build_analyze_chains(
     reads the recording once and says of each step it cannot do why; every other step is a child of its
     own. Nothing is sent until `flow.start_children` and a commit. Transcription with no language given
     gets language identification too when something may tell it: the engine transcribes a file in one
-    language, and the language of each stretch says where that may be wrong."""
+    language, and the language of each stretch says where that may be wrong. Captions that nothing can hear
+    are a skipped child that says why; asked for alone, they are refused."""
     on_engine = engine_steps.on_engine()
     detect = "transcription" in steps and options.language is None and _can_detect(db, on_engine)
     ordered = ordered_steps(steps, detect_language=detect, on_engine=on_engine)
@@ -91,6 +93,9 @@ def build_analyze_chains(
             f"only the audio engine does {', '.join(alone)}, and none is set up",
             code="not_ready",
         )
+    no_captions = ask_service.listen_off_reason(get_settings()) if "caption" in ordered else None
+    if no_captions and ordered == ["caption"]:
+        raise Conflict(no_captions, code="not_ready")
     chain_params = AnalyzeParams(steps=ordered, options=options)
     children = _children(ordered, options, on_engine)
     parent_id = parent.id if parent is not None else None
@@ -112,6 +117,7 @@ def build_analyze_chains(
                 via=via,
                 recording_id=chain.recording_id,
                 parent_id=chain.id,
+                skipped=no_captions if kind == JobKind.caption else None,
             )
             for chain in chains
             for kind, params in children

@@ -73,8 +73,12 @@ Migrations have no statement or lock timeout.
 | --- | --- | --- |
 | `MODEL_STORE_DIR` | `./model_store` | Host folder of the models, mounted read-only at `/models`. |
 | `GPU_DEVICE_ID` | empty | Host card the GPU worker and the audio engine use: its number or UUID from `nvidia-smi -L`, or `none`. Setup shows the cards and asks. `start` refuses while it is empty. |
+| `ENGINE_GPU_DEVICE_ID` | empty | The audio engine's own card. Empty means `GPU_DEVICE_ID`. |
+| `LISTEN_GPU_DEVICE_ID` | empty | The GPU worker's own card, on which Voxtral hears audio questions. Empty means `GPU_DEVICE_ID`. |
+| `LISTEN_LAYOUT` | empty | Where Voxtral runs; setup writes it. See [Which card does what](../installation/gpu-cards.md). |
 | `GPU_SHARE_CARD` | empty | `true`: start although another program works on that card. Setup writes it when you take a card in use. |
-| `GPU_MEMORY_LIMIT_GB` | empty | Cap on GPU memory per process. Empty means no cap. |
+| `GPU_MEMORY_LIMIT_GB` | empty | Cap on the GPU worker's memory. Empty means no cap. Setup writes it for a shared card. |
+| `ENGINE_RESERVED_EXTERNAL_MB` | empty | Memory in MiB the engine leaves to the GPU worker on a shared card. Setup writes it together with the cap. |
 | `MODEL_IDLE_TIMEOUT` | `300` | Seconds without work after which a model is unloaded. |
 | `HF_TOKEN` | empty | Hugging Face token. Only the two model downloaders read it. |
 

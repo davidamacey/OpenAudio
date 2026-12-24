@@ -25,6 +25,8 @@ log = logging.getLogger(__name__)
 
 STATE_KEY = "openaudio:model-state"
 GPU_KEY = "openaudio:gpu"
+# What CUDA itself takes of a card beside the models. An estimate, to be measured on a real stack.
+CUDA_CONTEXT_GB = 0.5
 
 
 def hf_snapshot(settings: Settings, repo_id: str) -> Path | None:
@@ -414,7 +416,9 @@ def read_states(settings: Settings) -> dict[str, dict[str, object]]:
 def _budget_gb(settings: Settings) -> float:
     """The registry's VRAM budget. GPU_MEMORY_LIMIT_GB is also enforced on PyTorch's allocator
     (`torch.cuda.set_per_process_memory_fraction`: a float of the card's total memory), so a model
-    that needs more than its declared share fails with out-of-memory instead of crowding others."""
+    that needs more than its declared share fails with out-of-memory instead of crowding others.
+    Without a limit a tenth of the card is left to others; on a card that setup gave this worker alone, only
+    what CUDA itself takes, or a 12 GB card would be too small for the listen model."""
     try:
         import torch
     except ImportError:
@@ -427,7 +431,7 @@ def _budget_gb(settings: Settings) -> float:
         fraction = min(1.0, max(0.05, settings.gpu_memory_limit_gb / total_gb))
         torch.cuda.set_per_process_memory_fraction(float(fraction))
         return settings.gpu_memory_limit_gb
-    return total_gb * 0.9
+    return total_gb - CUDA_CONTEXT_GB if settings.listen_layout == "own" else total_gb * 0.9
 
 
 @lru_cache

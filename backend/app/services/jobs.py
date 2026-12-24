@@ -6,6 +6,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import Conflict, NotFound
 from app.db.enums import JobKind, JobStatus, RequestedVia
 from app.db.models import Job
@@ -22,6 +23,7 @@ from app.repositories import recordings as rec_repo
 from app.repositories.paging import decode_cursor, encode_cursor, split_page
 from app.schemas.common import Page
 from app.schemas.jobs import Job as JobOut
+from app.services import ask as ask_service
 from app.services import engine_steps, views
 
 RETRYABLE = frozenset({JobStatus.failed, JobStatus.cancelled, JobStatus.skipped})
@@ -118,6 +120,10 @@ def retry_job(db: Session, job_id: UUID) -> JobOut:
         raise Conflict(f"{old.kind.value} jobs cannot be retried")
     if old.kind == JobKind.ingest and old.recording_id is not None:
         _ingest_again(db, old.id, old.recording_id)
+    if old.kind in ask_service.LISTEN_KINDS and (
+        why := ask_service.listen_off_reason(get_settings())
+    ):
+        raise Conflict(why, code="not_ready")
     # How long the old one waited for the engine says nothing about this one.
     kind, params = (
         old.kind,

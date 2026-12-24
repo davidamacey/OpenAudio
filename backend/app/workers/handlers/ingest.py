@@ -86,6 +86,7 @@ def _queue_fingerprint(ctx: JobContext, recording_id: int) -> None:
 def _queue_analysis(ctx: JobContext, recording_id: int) -> None:
     """Upload auto-analysis: the same chain `/analyze` builds, from the saved settings (BE M3, L5)."""
     from app.services import engine_steps
+    from app.services.ask import listen_off_reason
     from app.services.work import build_analyze_chain
 
     with ctx.session() as db:
@@ -93,8 +94,10 @@ def _queue_analysis(ctx: JobContext, recording_id: int) -> None:
         off = analysis_defaults.switched_off(db)
         there = bool(engine_steps.on_engine())
         # Asked for by nobody just now, so what is switched off is left out, and with no engine set up
-        # what only an engine does.
+        # what only an engine does, and captions while nothing hears audio.
         steps = [s for s in defaults.steps if s not in off and (there or not engine_only(s))]
+        if "caption" in steps and listen_off_reason(ctx.settings):
+            steps.remove("caption")
         if not defaults.auto_analyze or not steps:
             return
         parent = build_analyze_chain(

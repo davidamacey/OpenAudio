@@ -179,6 +179,17 @@ env_or_file() {
     printf '%s\n' "$value"
 }
 
+# The card of the audio engine, and that of the GPU worker with the model that hears audio questions (Voxtral),
+# as compose reads them.
+engine_card() { card_setting ENGINE_GPU_DEVICE_ID; }
+listen_card() { card_setting LISTEN_GPU_DEVICE_ID; }
+card_setting() {
+    local value
+    value="$(env_or_file "$1")"
+    [[ -n "$value" ]] || value="$(env_or_file GPU_DEVICE_ID)"
+    printf '%s\n' "$value"
+}
+
 # Whether this install works on a card. Only the setting says so: a card that cannot be seen at the moment is
 # a fault to report, never a machine without one.
 uses_gpu() { [[ "$(env_or_file GPU_DEVICE_ID)" != none ]]; }
@@ -228,7 +239,10 @@ require_engine_settings() {
     if engine_is_new && [[ -z "${GPU_DEVICE_ID:-}" ]]; then
         die "this .env is from before the audio engine: run ./setup-openaudio.sh once, to choose its card"
     fi
-    [[ -n "$(env_or_file GPU_DEVICE_ID)" ]] \
+    [[ "$(engine_card)" != none && "$(listen_card)" != none ]] \
+        || die "ENGINE_GPU_DEVICE_ID and LISTEN_GPU_DEVICE_ID name cards. To run without a card: \
+GPU_DEVICE_ID=none ./setup-openaudio.sh; without audio questions: LISTEN_LAYOUT=off ./setup-openaudio.sh"
+    [[ -n "$(engine_card)" && -n "$(listen_card)" ]] \
         || die "no card chosen: GPU_DEVICE_ID=<number> ./setup-openaudio.sh (nvidia-smi lists them)"
     require_engine_image
 }

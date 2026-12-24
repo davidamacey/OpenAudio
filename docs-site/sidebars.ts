@@ -17,6 +17,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'installation/requirements',
         'installation/install',
+        'installation/gpu-cards',
         'installation/download-models',
         'installation/without-a-gpu',
         'installation/security',

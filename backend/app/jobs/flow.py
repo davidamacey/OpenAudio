@@ -123,11 +123,16 @@ def new_row(
     recording_id: int | None = None,
     collection_id: int | None = None,
     parent_id: int | None = None,
+    skipped: str | None = None,
 ) -> dict[str, Any]:
-    """The column values of a new queued job, its params validated for its kind."""
+    """The column values of a new queued job, its params validated for its kind. `skipped`: why it will
+    never run; it is then ended from the start."""
     return {
         "kind": kind,
-        "status": JobStatus.queued,
+        "status": JobStatus.skipped if skipped else JobStatus.queued,
+        "error": skipped,
+        "summary": skipped,
+        "finished_at": now() if skipped else None,
         "params": job_params.validate(kind, params),
         "result": {},
         "recording_id": recording_id,
