@@ -13,7 +13,7 @@ from google.protobuf.message import Message
 from app.db.enums import Layer
 from app.engine._gen import engine_pb2 as pb
 from app.engine.analysis_request import TurnWindow
-from app.engine.analysis_result import MALFORMED, NOT_KEPT, read_slot, slot_ends
+from app.engine.analysis_result import MALFORMED, NOT_KEPT, read_slot, score_declaration, slot_ends
 from tests.engine.analysis_samples import MODEL, event_table, report, scores
 
 WINDOWS = [TurnWindow("t0", 0.0, 6.0, 71), TurnWindow("t1", 6.0, 12.0, 72)]
@@ -35,7 +35,8 @@ def full() -> pb.Analysis:
         )
         for slot in ("events", "affect", "language", "noise")
     ]
-    table = event_table()
+    table = event_table(events="WINDOW_RULE")
+    table.window_rule.gap_steps, table.window_rule.offset_ms = 2, 40
     table.label_index = b"\1\0"
     sound = pb.SoundEvent(label="Dog", start_s=1.5, end_s=2.5, score=0.75, speaker="s")
     turns = [
@@ -91,6 +92,7 @@ def everything(analysis: pb.Analysis) -> list[Any]:
                 table.encoding,
                 table.values,
                 table.label_index,
+                score_declaration(table),
             )
             out.append((found.said, found.rows, found.params, kept))
     return out

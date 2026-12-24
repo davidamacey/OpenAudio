@@ -13,6 +13,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
+import numpy as np
+
 from app.analysis import logic
 from app.analysis.language_routing import smooth, vote
 from app.db.enums import Layer
@@ -107,10 +109,46 @@ def slot_ends(analysis: pb.Analysis) -> dict[str, SlotEnd]:
     return {report.slot: slot_end(report) for report in analysis.slots}
 
 
-def score_declaration(_table: pb.ScoreTable) -> dict[str, Any] | None:
+def score_declaration(table: pb.ScoreTable) -> dict[str, Any] | None:
     """What the engine says of a table's names and of its rule, in the form of `analysis.event_rule`; the
-    one place that reads it. Contract 1.12 has no field for either, so nothing is declared."""
-    return None
+    one place that reads it. None: nothing, as every engine before contract 1.13. `ValueError` for a rule
+    that does not fit its table."""
+    names, kind = table.label_names, table.events_from_scores
+    if not names and not kind:
+        return None
+    said: dict[str, Any] = {"shown_names": names == pb.SCORE_LABELS_SHOWN, "rule": None}
+    if kind == pb.EVENTS_FROM_SCORES_NOT_REPRODUCIBLE:
+        return said
+    if kind != pb.EVENTS_FROM_SCORES_WINDOW_RULE:  # not stated, or newer than this server
+        return said | {"rule": {"events_from_scores": kind}}
+    rule = table.window_rule
+    on, off = list(rule.on), list(rule.off)
+    if not len(on) == len(off) == len(set(table.labels)) == len(table.labels):
+        raise ValueError(
+            f"a rule of {len(on)} and {len(off)} limits for {len(table.labels)} labels"
+        )
+    numbers = [*on, *off, rule.off_of_on, rule.step_s, rule.audio_s]
+    if not all(map(math.isfinite, numbers)) or rule.step_s <= 0:
+        raise ValueError("a rule with a number that is none, or without a step")
+    one_for_all = np.full(len(on), on[:1] or 0, np.float32)
+    return said | {
+        "rule": {
+            "off_of_on": rule.off_of_on,
+            "gap_steps": rule.gap_steps,
+            "min_steps": rule.min_steps,
+            "offset_ms": rule.offset_ms,
+            "label_thresholds": on != one_for_all.tolist()
+            or off != (one_for_all * np.float32(rule.off_of_on)).tolist(),
+            # What WINDOW_RULE means; another way to make events is another value of the contract's enum.
+            "steps_per_window": 1,
+            "median_steps": 1,
+            "same_name_join": False,
+            "whole_step_times": True,
+            "fp16_peak": True,
+            "order": "start, label",
+        },
+        "run": {"on": on, "off": off, "step_s": rule.step_s, "audio_s": rule.audio_s},
+    }
 
 
 def _share(value: float) -> float:

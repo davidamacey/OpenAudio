@@ -121,6 +121,17 @@ class TableEncoding(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     TABLE_ENCODING_F32LE: _ClassVar[TableEncoding]
     TABLE_ENCODING_F16LE: _ClassVar[TableEncoding]
 
+class ScoreLabels(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    SCORE_LABELS_UNSPECIFIED: _ClassVar[ScoreLabels]
+    SCORE_LABELS_SHOWN: _ClassVar[ScoreLabels]
+
+class EventsFromScores(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    EVENTS_FROM_SCORES_UNSPECIFIED: _ClassVar[EventsFromScores]
+    EVENTS_FROM_SCORES_NOT_REPRODUCIBLE: _ClassVar[EventsFromScores]
+    EVENTS_FROM_SCORES_WINDOW_RULE: _ClassVar[EventsFromScores]
+
 class TimesClock(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     TIMES_CLOCK_UNSPECIFIED: _ClassVar[TimesClock]
@@ -305,6 +316,11 @@ AFFECT_UNSCORED_NEVER_ALONE: AffectUnscored
 TABLE_ENCODING_UNSPECIFIED: TableEncoding
 TABLE_ENCODING_F32LE: TableEncoding
 TABLE_ENCODING_F16LE: TableEncoding
+SCORE_LABELS_UNSPECIFIED: ScoreLabels
+SCORE_LABELS_SHOWN: ScoreLabels
+EVENTS_FROM_SCORES_UNSPECIFIED: EventsFromScores
+EVENTS_FROM_SCORES_NOT_REPRODUCIBLE: EventsFromScores
+EVENTS_FROM_SCORES_WINDOW_RULE: EventsFromScores
 TIMES_CLOCK_UNSPECIFIED: TimesClock
 TIMES_CLOCK_FIRST_SAMPLE: TimesClock
 TIMES_CLOCK_PLAYER: TimesClock
@@ -977,8 +993,28 @@ class LanguageWindow(_message.Message):
     languages: _containers.RepeatedCompositeFieldContainer[LabelScore]
     def __init__(self, id: _Optional[str] = ..., start_s: _Optional[float] = ..., end_s: _Optional[float] = ..., languages: _Optional[_Iterable[_Union[LabelScore, _Mapping]]] = ...) -> None: ...
 
+class WindowRule(_message.Message):
+    __slots__ = ("on", "off", "off_of_on", "min_steps", "gap_steps", "offset_ms", "step_s", "audio_s")
+    ON_FIELD_NUMBER: _ClassVar[int]
+    OFF_FIELD_NUMBER: _ClassVar[int]
+    OFF_OF_ON_FIELD_NUMBER: _ClassVar[int]
+    MIN_STEPS_FIELD_NUMBER: _ClassVar[int]
+    GAP_STEPS_FIELD_NUMBER: _ClassVar[int]
+    OFFSET_MS_FIELD_NUMBER: _ClassVar[int]
+    STEP_S_FIELD_NUMBER: _ClassVar[int]
+    AUDIO_S_FIELD_NUMBER: _ClassVar[int]
+    on: _containers.RepeatedScalarFieldContainer[float]
+    off: _containers.RepeatedScalarFieldContainer[float]
+    off_of_on: float
+    min_steps: int
+    gap_steps: int
+    offset_ms: int
+    step_s: float
+    audio_s: float
+    def __init__(self, on: _Optional[_Iterable[float]] = ..., off: _Optional[_Iterable[float]] = ..., off_of_on: _Optional[float] = ..., min_steps: _Optional[int] = ..., gap_steps: _Optional[int] = ..., offset_ms: _Optional[int] = ..., step_s: _Optional[float] = ..., audio_s: _Optional[float] = ...) -> None: ...
+
 class ScoreTable(_message.Message):
-    __slots__ = ("slot", "labels", "start_s", "window_s", "encoding", "values", "label_index")
+    __slots__ = ("slot", "labels", "start_s", "window_s", "encoding", "values", "label_index", "label_names", "events_from_scores", "window_rule")
     SLOT_FIELD_NUMBER: _ClassVar[int]
     LABELS_FIELD_NUMBER: _ClassVar[int]
     START_S_FIELD_NUMBER: _ClassVar[int]
@@ -986,6 +1022,9 @@ class ScoreTable(_message.Message):
     ENCODING_FIELD_NUMBER: _ClassVar[int]
     VALUES_FIELD_NUMBER: _ClassVar[int]
     LABEL_INDEX_FIELD_NUMBER: _ClassVar[int]
+    LABEL_NAMES_FIELD_NUMBER: _ClassVar[int]
+    EVENTS_FROM_SCORES_FIELD_NUMBER: _ClassVar[int]
+    WINDOW_RULE_FIELD_NUMBER: _ClassVar[int]
     slot: str
     labels: _containers.RepeatedScalarFieldContainer[str]
     start_s: _containers.RepeatedScalarFieldContainer[float]
@@ -993,7 +1032,10 @@ class ScoreTable(_message.Message):
     encoding: TableEncoding
     values: bytes
     label_index: bytes
-    def __init__(self, slot: _Optional[str] = ..., labels: _Optional[_Iterable[str]] = ..., start_s: _Optional[_Iterable[float]] = ..., window_s: _Optional[float] = ..., encoding: _Optional[_Union[TableEncoding, str]] = ..., values: _Optional[bytes] = ..., label_index: _Optional[bytes] = ...) -> None: ...
+    label_names: ScoreLabels
+    events_from_scores: EventsFromScores
+    window_rule: WindowRule
+    def __init__(self, slot: _Optional[str] = ..., labels: _Optional[_Iterable[str]] = ..., start_s: _Optional[_Iterable[float]] = ..., window_s: _Optional[float] = ..., encoding: _Optional[_Union[TableEncoding, str]] = ..., values: _Optional[bytes] = ..., label_index: _Optional[bytes] = ..., label_names: _Optional[_Union[ScoreLabels, str]] = ..., events_from_scores: _Optional[_Union[EventsFromScores, str]] = ..., window_rule: _Optional[_Union[WindowRule, _Mapping]] = ...) -> None: ...
 
 class EmbeddingTable(_message.Message):
     __slots__ = ("slot", "dim", "normalised", "windows", "encoding", "values")

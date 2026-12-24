@@ -15,7 +15,9 @@ import pytest
 from app.analysis import window_events
 from app.analysis.window_events import (
     MAX_EVENTS,
+    Limits,
     TooManyEvents,
+    WindowRule,
     covers,
     find_events,
     lowest_threshold,
@@ -38,12 +40,30 @@ def top(full: WindowScores, k: int) -> WindowScores:
     return WindowScores(full.starts, values, order.astype("<u2"))
 
 
+def rule(audio_s: float = 60, labels: int = 9, **other: float) -> WindowRule:
+    numbers: dict = {"min_steps": 1, "gap_steps": 0, "offset_ms": 0, "step_s": 1.0} | other
+    own = Limits(np.full(labels, 0.5, "<f4"), np.full(labels, 0.4, "<f4"))
+    return WindowRule(own=own, off_of_on=0.8, audio_s=audio_s, **numbers)
+
+
+NAMES: Final = [f"label {i}" for i in range(9)]
+
+
 def found(
-    scores: WindowScores, threshold: float, *, window_s: float = 1.0, duration_s: float | None = 60
+    scores: WindowScores, threshold: float, audio_s: float = 60, **numbers: float
 ) -> list[Event]:
-    names = [f"label {i}" for i in range(9)]
-    events = find_events(scores, names, window_s, threshold, duration_s)
+    labels = 9 if scores.label_index is not None else scores.values.shape[1]
+    by = rule(audio_s, labels, **numbers)
+    events = find_events(scores, NAMES, by, by.at(threshold))
     return [(e.start_s, e.end_s, e.label, round(e.confidence, 4)) for e in events]
+
+
+def answers(scores: WindowScores, threshold: float, labels: int) -> bool:
+    return covers(scores, rule(labels=labels).at(threshold))
+
+
+def lowest_of(scores: WindowScores, labels: int) -> float:
+    return lowest_threshold(scores, rule(labels=labels))
 
 
 def column(scores: list[float]) -> WindowScores:
@@ -84,7 +104,7 @@ def test_the_scores_at_the_edge_count_in_both_encodings() -> None:
             0.5,
             [(240, 610, 0.875), (750, 1000, 0.5)],
         ),
-        # parts_up_to_the_gap_apart_are_one_event, with no gap allowed (the engine's rule here)
+        # parts_up_to_the_gap_apart_are_one_event, with no gap allowed
         (
             [(0, 5, 0.75), (8, 10, 0.5), (14, 20, 0.5)],
             0.5,
@@ -102,84 +122,96 @@ def test_the_cases_of_the_engines_join_with_a_window_as_a_step(
     scores = np.zeros((1000, 1), "<f4")
     for start, end, peak in hits:
         scores[start:end] = peak
-    events = found(WindowScores(np.arange(1000.0), scores, None), on, duration_s=1000)
-    assert [(a, b, p) for a, b, _, p in events] == want
+    events = found(WindowScores(np.arange(1000.0), scores, None), on, audio_s=1000)
+    assert [(a, b, p) for a, b, _, p in events] == [
+        (start, end, round(float(np.float16(peak)), 4)) for start, end, peak in want
+    ]
 
 
-def test_labels_are_joined_apart_and_come_by_start_then_confidence() -> None:
+def test_labels_are_joined_apart_and_come_by_start_then_place() -> None:
     scores = table([[0.0, 0.5, 0.9], [0.6, 0.5, 0.9], [0.6, 0.0, 0.0]])
     assert found(scores, 0.5) == [
-        (0.0, 2.0, "label 2", 0.9),
         (0.0, 2.0, "label 1", 0.5),
-        (1.0, 3.0, "label 0", 0.6),
+        (0.0, 2.0, "label 2", 0.8999),
+        (1.0, 3.0, "label 0", 0.6001),
     ]
 
 
-def test_a_window_without_scores_cuts_a_sound_and_windows_that_overlap_join_it() -> None:
-    all_loud = [[0.9]] * 4
-    # The window at 2 s failed; the last lies closer, and the recording ends inside it.
-    assert times(table(all_loud, [0.0, 1.0, 3.0, 3.4]), 0.5, duration_s=4.1) == [
-        (0.0, 2.0),
-        (3.0, 4.1),
-    ]
-    # Windows of 10 s every 5 s: the quiet one between two loud ones leaves no hole.
-    overlapping = table([[0.9], [0.0], [0.9], [0.0], [0.0], [0.9]], [0, 5, 10, 15, 20, 25])
-    assert times(overlapping, 0.5, window_s=10) == [(0, 20), (25, 35)]
+def test_a_window_without_scores_is_a_step_that_heard_nothing() -> None:
+    """The window at 2 s failed. Times are counted in steps, whatever the starts were rounded to."""
+    scores = table([[0.9]] * 4, [0.0, 1.0, 3.0001, 4.0])
+    assert times(scores, 0.5, audio_s=4.5) == [(0.0, 2.0), (3.0, 4.5)]
+    assert times(scores, 0.5, audio_s=4.5, gap_steps=1) == [(0.0, 4.5)]
 
 
-def test_a_recording_of_unknown_length_is_not_clipped() -> None:
-    assert times(column([0.9]), 0.5, duration_s=None) == [(0.0, 1.0)]
-    assert times(table([[0.9]], [3.0]), 0.5, duration_s=3.0) == []
+def test_an_event_past_the_end_of_the_audio_is_none() -> None:
+    assert times(table([[0.9]], [3.0]), 0.5, audio_s=3.0) == []
+    assert times(column([0.9, 0.0, 0.9]), 0.5, offset_ms=-500, audio_s=2.5) == [(0.5, 1.5)]
 
 
-def slowly(full: np.ndarray, threshold: float) -> set[Event]:
+def slowly(full: np.ndarray, threshold: float, gap: int, shortest: int) -> list[Event]:
     """The rule, a label and a window at a time."""
-    out = set()
+    out = []
     for label in range(full.shape[1]):
-        run: list[int] = []
-        for window in range(full.shape[0] + 1):
-            if window < full.shape[0] and full[window, label] > 0.8 * threshold:
-                run.append(window)
-                continue
-            if run and max(full[run, label]) >= threshold:
-                peak = round(float(max(full[run, label])), 4)
-                out.add((float(run[0]), run[-1] + 1.0, f"label {label}", peak))
-            run = []
-    return out
+        runs: list[list[int]] = []
+        for window in np.flatnonzero(full[:, label] > 0.8 * threshold).tolist():
+            if runs and window - runs[-1][-1] - 1 <= gap:
+                runs[-1].append(window)
+            else:
+                runs.append([window])
+        for run in runs:
+            peak = float(np.float16(max(full[run, label])))
+            if peak >= threshold and run[-1] - run[0] + 1 >= shortest:
+                out.append((run[0], label, run[-1] + 1.0, round(peak, 4)))
+    return [(float(start), end, NAMES[label], peak) for start, label, end, peak in sorted(out)]
 
 
 @pytest.mark.parametrize("at_once", [1, 27, 32 * 1024])  # a window, three, all of them
+@pytest.mark.parametrize(("gap", "shortest"), [(0, 1), (2, 1), (4, 3)])
 def test_both_forms_equal_the_rule_written_out(
-    monkeypatch: pytest.MonkeyPatch, at_once: int
+    monkeypatch: pytest.MonkeyPatch, at_once: int, gap: int, shortest: int
 ) -> None:
     """The highest 5 of 9 give the same events as all 9, down to the lowest threshold they allow, and a
-    sound that goes on over the pieces the table is read in stays one."""
+    sound that goes on over the pieces the table is read in stays one, also when its gap is at their border."""
     monkeypatch.setattr(window_events, "_SCORES_AT_ONCE", at_once)
     numbers = np.random.default_rng(46).random((200, 9)) ** 8
     full = table(numbers.round(3).tolist())
     few = top(full, 5)
-    lowest = lowest_threshold(few)
+    lowest = lowest_of(few, 9)
+    by = {"audio_s": 200, "gap_steps": gap, "min_steps": shortest}
     compared = 0
-    for threshold in (0.153, 0.353, 0.553, 0.753, 0.953):  # no score is within rounding of these
-        want = slowly(numbers.round(3), threshold)
-        assert set(found(full, threshold, duration_s=200)) == want
+    for threshold in (
+        0.1535,
+        0.3535,
+        0.5535,
+        0.7535,
+        0.9535,
+    ):  # no score is within rounding of these
+        want = slowly(numbers.round(3), threshold, gap, shortest)
+        assert found(full, threshold, **by) == want
         if threshold >= lowest:
-            assert set(found(few, threshold, duration_s=200)) == want
+            assert found(few, threshold, **by) == want
             compared += len(want)
-    assert compared > 100 and 0.2 < lowest < 0.95
+    assert compared > 20 and 0.2 < lowest < 0.95
 
 
 def test_the_highest_scores_answer_down_to_a_threshold_and_not_below() -> None:
     full = table([[0.9, 0.08, 0.05], [0.4, 0.3, 0.24]])
     # The second window lists 0.4 and 0.3, so a third label may have up to 0.3: 0.3 / 0.8.
-    assert lowest_threshold(top(full, 2)) == pytest.approx(0.375)
+    assert lowest_of(top(full, 2), 3) == pytest.approx(0.375)
     at = 0.375 + 1e-6
     assert found(top(full, 2), at) == found(full, at)
     assert found(top(full, 2), 0.24) != found(full, 0.24)
-    assert lowest_threshold(full) == 0.0
-    assert lowest_threshold(top(table([[0.95, 0.9]]), 1)) > 1  # nothing can be said
+    assert lowest_of(full, 3) == 0.0
+    assert lowest_of(top(table([[0.95, 0.9]]), 1), 2) > 1  # nothing can be said
     nothing = WindowScores(np.empty(0), np.empty((0, 2)), np.empty((0, 2), "<u2"))
-    assert lowest_threshold(nothing) == 0.0 and found(nothing, 0.0) == []
+    assert lowest_of(nothing, 3) == 0.0 and found(nothing, 0.0) == []
+
+
+def test_the_highest_scores_of_every_label_have_no_limit() -> None:
+    every = top(table([[0.9, 0.3]]), 2)
+    assert lowest_of(every, 2) == 0.0 and answers(every, 0.0, 2)
+    assert not answers(every, 0.3, 3)
 
 
 def test_a_tie_at_the_limit_of_the_highest_scores_is_refused() -> None:
@@ -189,13 +221,13 @@ def test_a_tie_at_the_limit_of_the_highest_scores_is_refused() -> None:
     for score in (np.arange(1, 800) / 1000).astype("<f4"):
         full = table([[0.9, float(score), float(score)]])
         few, naive = top(full, 2), float(score) / 0.8
-        rounded += not covers(few, naive)
-        for threshold in (naive, lowest_threshold(few)):
-            if covers(few, threshold):
+        rounded += not answers(few, naive, 3)
+        for threshold in (naive, lowest_of(few, 3)):
+            if answers(few, threshold, 3):
                 assert found(few, threshold) == found(full, threshold), (score, threshold)
-        lowest = np.float32(lowest_threshold(few))
-        assert covers(few, float(lowest))
-        assert not covers(few, float(np.nextafter(lowest, np.float32(0))))
+        lowest = np.float32(lowest_of(few, 3))
+        assert answers(few, float(lowest), 3)
+        assert not answers(few, float(np.nextafter(lowest, np.float32(0))), 3)
     assert rounded > 10, "no score of this test is at a rounding edge"
 
 
@@ -246,16 +278,16 @@ def test_memory_does_not_grow_with_a_table_full_of_scores(
     stored = largest(store, tmp_path, top_k, lambda rows: np.arange(rows) % every == 0)
     bound = 128 * (window_events._SCORES_AT_ONCE + 527) + 8 * stored.rows + 256 * MAX_EVENTS
     assert bound < 7 * MIB < stored.size_bytes / 2
-    table = read_scores(store, stored)
+    table, by = read_scores(store, stored), rule(float(stored.rows), 527)
     tracemalloc.start()
     try:
         if loud == "always":
-            events = find_events(table, stored.labels, 1.0, 0.01, None)
+            events = find_events(table, stored.labels, by, by.at(0.01))
             assert len(events) == (top_k or 527)
             assert {(e.start_s, e.end_s) for e in events} == {(0.0, float(stored.rows))}
         else:
             with pytest.raises(TooManyEvents):
-                find_events(table, stored.labels, 1.0, 0.01, None)
+                find_events(table, stored.labels, by, by.at(0.01))
         _, most = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()

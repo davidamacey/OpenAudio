@@ -8,10 +8,11 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.analysis.event_rule import refusal
+from app.analysis.event_rule import refusal, window_rule
 from app.analysis.window_events import (
     MAX_EVENTS,
     TooManyEvents,
+    WindowRule,
     covers,
     find_events,
     lowest_threshold,
@@ -31,7 +32,7 @@ from app.storage.scores import StoredScores, WindowScores, read_scores
 
 # The rule of `analysis.window_events`, beside the engine's own `rules_version`. Raise it when a change
 # of the rule changes events.
-RULES_VERSION: Final = "openaudio-windows-1"
+RULES_VERSION: Final = "openaudio-windows-2"
 _EVENTS: Final = ModelTask.events
 _LOOKS: Final = 2  # at the current run, when its file goes before it is read
 
@@ -39,6 +40,7 @@ _LOOKS: Final = 2  # at the current run, when its file goes before it is read
 class _Table(NamedTuple):
     stored: StoredScores
     scores: WindowScores
+    rule: WindowRule
 
 
 class _Look(NamedTuple):
@@ -65,7 +67,7 @@ def available(db: Session, store: Storage, recording_id: UUID) -> EventScores:
     if table is None:
         why = in_words(reason) if reason else "the engine sent none"
         return EventScores(unavailable=f"This analysis has no scores to work with: {why}.")
-    lowest = lowest_threshold(table.scores)
+    lowest = lowest_threshold(table.scores, table.rule)
     if lowest > 1:
         return EventScores(
             unavailable="Too few scores of each moment are stored to find the events again."
@@ -153,23 +155,22 @@ def _events(
     db: Session, store: Storage, recording_id: UUID, threshold: float
 ) -> tuple[StoredScores, list[EventTag]]:
     """The events at `threshold`, with the scores they come from."""
-    rec = get_row(db, recording_id)
-    duration_s = rec.duration_s
-    _, table, problem = _open(db, store, rec.id)
+    _, table, problem = _open(db, store, get_row(db, recording_id).id)
     if problem is not None:
         raise problem
     if table is None:
         raise Conflict("this recording has no stored scores of its sound events", code="no_scores")
-    stored, scores = table
-    if not covers(scores, threshold):
-        lowest = lowest_threshold(scores)
+    stored, scores, rule = table
+    limits = rule.at(threshold)
+    if not covers(scores, limits):
+        lowest = lowest_threshold(scores, rule)
         raise Invalid(
             f"only the {stored.top_k} highest scores of each moment are stored: they do not say what "
             f"there is below a threshold of {lowest:.2f}",
             code="threshold_too_low",
         )
     try:
-        events = find_events(scores, stored.labels, stored.window_s, threshold, duration_s)
+        events = find_events(scores, stored.labels, rule, limits)
     except TooManyEvents:
         raise Invalid(
             f"more than {MAX_EVENTS} sound events at this sensitivity; lower it",
@@ -194,7 +195,9 @@ def _open(db: Session, store: Storage, recording_id: int) -> _Look:
             lost = "the file with its scores is missing; analyse the recording again"
             return _Look(run, problem=Conflict(lost, code="no_scores"))
         try:
-            return _Look(run, _Table(run.scores, read_scores(store, run.scores)))
+            scores = read_scores(store, run.scores)
+            rule = window_rule(run.scores.declared or {})
+            return _Look(run, _Table(run.scores, scores, rule))
         except FileNotFoundError:
             gone = run.scores.storage_key
     raise _replaced()

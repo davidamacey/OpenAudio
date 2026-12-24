@@ -12,6 +12,9 @@
 //     are committed, and the `engine-proto-drift` pre-commit hook fails when they differ from
 //     what this file generates.
 //
+// `event-vectors.json` beside this file belongs to the contract: what a client that applies a
+// ScoreTable's `window_rule` must get. Who copies this file copies that one with it.
+//
 // RULES FOR CHANGING THIS FILE:
 //
 //   1. Field numbers and enum values are never reused. A removed field or value is listed
@@ -1091,12 +1094,77 @@ enum TableEncoding {
   TABLE_ENCODING_F16LE = 2;
 }
 
-// Scores of every window. `ALL`: `values` is windows x labels. `TOP`: `label_index` and `values` are
-// windows x k.
+// What the names in `ScoreTable.labels` are.
+enum ScoreLabels {
+  // Not declared: an engine before contract 1.13. Refuse the table.
+  SCORE_LABELS_UNSPECIFIED = 0;
+  // The names the slot's events have, each once, and no other.
+  SCORE_LABELS_SHOWN = 1;
+}
+
+// Whether the slot's events can be made again from its ScoreTable, at the run's thresholds or at
+// others. A new way to make them is a new value here, never a new field of an old one: refuse a
+// value you do not know.
+enum EventsFromScores {
+  // Not declared: an engine before contract 1.13. Do not make events from the table.
+  EVENTS_FROM_SCORES_UNSPECIFIED = 0;
+  // They cannot: the model hears in steps finer than the table's windows, its windows overlap, or
+  // several of its own labels have one name. For other thresholds run the job again.
+  EVENTS_FROM_SCORES_NOT_REPRODUCIBLE = 1;
+  // They can, by `ScoreTable.window_rule`.
+  EVENTS_FROM_SCORES_WINDOW_RULE = 2;
+}
+
+// How a slot's events were made from one score for each label and window. `event-vectors.json`
+// beside this file has tables, thresholds and the engine's events for them.
+//
+// For one label, with `on` and `off` its own below or, for a new threshold t, on = t rounded to
+// FP32 and off = on * off_of_on, the product rounded to FP32:
+//
+//   1. The step of a window is its start divided by `step_s`, rounded to a whole number. A step
+//      without a window in the table heard nothing.
+//   2. A step hears the label when its FP32 score is above `off`; equal is not above.
+//   3. Steps that hear it are one event while at most `gap_steps` steps lie between one and the
+//      next.
+//   4. The event's score is its highest one rounded to FP16 (to nearest, ties to even). The event
+//      stays when that is at least `on` rounded to FP16 the same way, and when it has at least
+//      `min_steps` steps from its first to its last, the gaps among them counted.
+//   5. It starts at its first step * step_s - offset_ms / 1000 and ends at (its last step + 1) *
+//      step_s - offset_ms / 1000, in FP64, both then put inside 0 to `audio_s`. One that is left
+//      without length is dropped.
+//
+// Events are in the order of their first step, then of their label's place in `labels`.
+//
+// Under TOP a label that a window does not list scored at most the lowest score the window does
+// list, m. So the events of a label are exact only when off >= m, both FP32 and `off` computed as
+// above, for every window that does not list it. Test that, and never a lowest threshold computed
+// as m / off_of_on: its product can round to just below m.
+message WindowRule {
+  // The run's threshold of each label, in the order of `ScoreTable.labels`.
+  repeated float on = 1;
+  // What a score is above to be part of an event, in the same order.
+  repeated float off = 2;
+  // `off` as a share of a threshold the caller sets.
+  float off_of_on = 3;
+  // The shortest event, in steps: a step is a window.
+  uint32 min_steps = 4;
+  // The most steps between two parts of one event.
+  uint32 gap_steps = 5;
+  // Taken off the start and the end of every event, milliseconds.
+  sint32 offset_ms = 6;
+  // From the start of a window to the start of the next, seconds.
+  double step_s = 7;
+  // The end of the audio, seconds.
+  double audio_s = 8;
+}
+
+// Scores of every window that has a result, under the names of the slot's events. `ALL`: `values`
+// is windows x labels. `TOP`: `label_index` and `values` are windows x k, the highest first, k the
+// smaller of `top_k` and the number of labels. A model without scores by window has no table.
 message ScoreTable {
   // The slot.
   string slot = 1;
-  // The labels, in the model's order.
+  // The labels, in the model's order; `label_names` says what they are.
   repeated string labels = 2;
   // Window starts, in seconds.
   repeated double start_s = 3;
@@ -1108,6 +1176,12 @@ message ScoreTable {
   bytes values = 6;
   // TOP only: indexes into `labels`, uint16 little-endian.
   bytes label_index = 7;
+  // What `labels` are. Since contract 1.13.
+  ScoreLabels label_names = 8;
+  // Whether the slot's events can be made from this table. Since contract 1.13.
+  EventsFromScores events_from_scores = 9;
+  // Set with EVENTS_FROM_SCORES_WINDOW_RULE alone.
+  WindowRule window_rule = 10;
 }
 
 // Embeddings of every window, row-major.
@@ -2201,7 +2275,9 @@ enum ModelSetState {
 message ModelSetStatus {
   // The set's name in the manifest (`whisper-tiny.en-native`, `parakeet-tdt-ctc-110m`).
   string name = 1;
-  // A default install leaves it out (`optional = true`, or a licence to accept).
+  // A new install of this engine's stack leaves it out: no capability the stack starts with takes
+  // it, or its licence must be accepted first. `UninstallModelSet` does not ask this: it refuses
+  // the last installed set of a capability the engine cannot do without, and what that set needs.
   bool optional = 2;
   // The set's licence must be accepted before it is installed or loaded.
   bool licence_required = 3;
