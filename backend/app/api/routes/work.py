@@ -15,10 +15,11 @@ from app.schemas.recordings import (
     CleanRequest,
     RedactRequest,
     SeparateRequest,
+    SoundTools,
     SplitRequest,
     TrimRequest,
 )
-from app.services import work
+from app.services import sound_tools, work
 
 router = APIRouter(tags=["work"])
 ACCEPTED = status.HTTP_202_ACCEPTED
@@ -38,6 +39,12 @@ def clean(db: Db, recording_id: UUID, body: CleanRequest) -> Job:
 @router.post("/recordings/{recording_id}/separate", status_code=ACCEPTED)
 def separate(db: Db, recording_id: UUID, body: SeparateRequest) -> Job:
     return work.separate(db, recording_id, body, via=UI)
+
+
+@router.get("/sound-tools")
+def sound_tools_now() -> SoundTools:
+    """Whether noise removal and separation can be done now, and why not."""
+    return sound_tools.tools()
 
 
 @router.post("/recordings/{recording_id}/trim", status_code=ACCEPTED)

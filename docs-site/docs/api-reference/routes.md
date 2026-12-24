@@ -42,6 +42,7 @@ authentication, paging, errors and jobs.
 | POST | `/api/v1/recordings/{recording_id}/separate` | Separate |
 | POST | `/api/v1/recordings/{recording_id}/split` | Split |
 | POST | `/api/v1/recordings/{recording_id}/trim` | Trim |
+| GET | `/api/v1/sound-tools` | Whether noise removal and separation can be done now, and why not. |
 
 ## Labels and transcripts
 

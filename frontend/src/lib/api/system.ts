@@ -1,6 +1,6 @@
 import type * as api from './types';
 import { http } from './client';
-import type { Limits, ModelInfo, Readiness, Settings, SystemInfo } from './models';
+import type { Limits, ModelInfo, Readiness, Settings, SoundTools, SystemInfo } from './models';
 
 export const getHealth = async (): Promise<Readiness> =>
   (
@@ -16,6 +16,10 @@ export const getSystem = async (): Promise<SystemInfo> =>
 
 export const listModels = async (): Promise<ModelInfo[]> =>
   (await http.get<api.ModelInfo[]>('/models')).data;
+
+/** Whether the audio engine can clean and separate now, and why not. */
+export const getSoundTools = async (): Promise<SoundTools> =>
+  (await http.get<api.SoundTools>('/sound-tools')).data;
 
 export const getLimits = async (): Promise<Limits> => (await http.get<api.Limits>('/limits')).data;
 

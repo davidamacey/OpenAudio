@@ -6,7 +6,14 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import AnyHttpUrl, BaseModel, Field, StringConstraints, model_validator
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    Field,
+    StringConstraints,
+    WithJsonSchema,
+    model_validator,
+)
 from pydantic.json_schema import SkipJsonSchema
 
 from app.db.enums import Derivation, ModelTask, Origin, RecordingStatus
@@ -49,6 +56,50 @@ ANALYSIS_STEPS: tuple[AnalysisStep, ...] = (
 )
 
 
+Preset = Literal["fast", "balanced", "best"]
+FindSpans = Literal["auto", "off", "on"]
+
+
+class TimeRange(Wire):
+    start_s: float = Field(ge=0)
+    end_s: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> TimeRange:
+        if self.end_s <= self.start_s:
+            raise ValueError("end_s must be after start_s")
+        return self
+
+
+class Separated(BaseModel):
+    """What a separation was asked for, with the preset and the seed that ran."""
+
+    prompt: str
+    start_s: float | None = None
+    end_s: float | None = None
+    sound_spans: list[TimeRange]
+    find_spans: FindSpans
+    preset: Preset | None = None
+    keep_residual: bool
+    seed: str | None = Field(
+        default=None, description="Digits: a number in a browser is exact only up to 2^53"
+    )
+    watermark: str | None = Field(default=None, description="The code in the audio, if it has one")
+
+
+class MadeBy(BaseModel):
+    """The model that made a recording from another one."""
+
+    job_id: UUID | None = Field(default=None, description="Shared by the results of one job")
+    model: str
+    revision: str
+    licence: str | None = None
+    licence_use: str | None = Field(
+        default=None, description="What the licence allows, as the audio engine's code"
+    )
+    separated: Separated | None = None
+
+
 class Recording(BaseModel):
     id: UUID
     parent_id: UUID | None = None
@@ -68,6 +119,7 @@ class Recording(BaseModel):
     analyses: list[ModelTask]
     duplicate_count: int = 0
     speech_mos: float | None = None
+    made_by: MadeBy | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -154,19 +206,13 @@ class CleanRequest(Wire):
     )
 
 
-class TimeRange(Wire):
-    start_s: float = Field(ge=0)
-    end_s: float = Field(gt=0)
-
-    @model_validator(mode="after")
-    def _ordered(self) -> TimeRange:
-        if self.end_s <= self.start_s:
-            raise ValueError("end_s must be after start_s")
-        return self
-
-
 # The model size a job, a batch or a caller named before the engine did this, as the preset nearest to it.
 _PRESET_OF_SIZE = {"small": "fast", "base": "balanced"}
+
+# A browser cannot write a number above 2^53 exactly, so digits are taken too.
+_SEED: dict[str, Any] = {
+    "anyOf": [{"type": "integer", "minimum": 0}, {"type": "string", "pattern": "^[0-9]{1,20}$"}]
+}
 
 
 class SeparateRequest(Wire):
@@ -183,10 +229,11 @@ class SeparateRequest(Wire):
         default="auto",
         description="auto: the engine looks for the sound itself when it can and no places are given",
     )
-    preset: Literal["fast", "balanced", "best"] = "balanced"
+    preset: Preset = "balanced"
     keep_residual: bool = True
-    seed: int | None = Field(
-        default=None, ge=0, lt=2**64, description="The same seed gives the same result again"
+    seed: Annotated[int, Field(ge=0, lt=2**64), WithJsonSchema(_SEED)] | None = Field(
+        default=None,
+        description="The same seed gives the same result again. A number, or its digits as text",
     )
 
     @model_validator(mode="before")
@@ -203,6 +250,24 @@ class SeparateRequest(Wire):
         if self.start_s is not None and self.end_s is not None and self.end_s <= self.start_s:
             raise ValueError("end_s must be after start_s")
         return self
+
+
+class SoundTool(BaseModel):
+    """Whether the audio engine can do this now. When it cannot, `reason` is a sentence for the user."""
+
+    ready: bool
+    reason: str | None = None
+
+
+class SeparationTool(SoundTool):
+    find_spans: list[FindSpans] = Field(
+        description="The values of `find_spans` that this engine serves; `on` only with a model for it"
+    )
+
+
+class SoundTools(BaseModel):
+    enhance: SoundTool
+    separation: SeparationTool
 
 
 class TrimRequest(Wire):
