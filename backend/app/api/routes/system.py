@@ -36,7 +36,7 @@ async def health() -> Health:
 @health_router.get("/ready", responses={503: {"model": Readiness}})
 async def ready(settings: Config, store: Store, response: Response) -> Readiness:
     result = await run_in_threadpool(system.readiness, settings, store)
-    if result.status != "ok":
+    if result.status == "fail":
         response.status_code = 503
     return result
 
