@@ -4,7 +4,10 @@ sidebar_position: 4
 
 # Without a GPU
 
-`./openaudio.sh start` leaves the GPU worker and the audio engine out when Docker has no NVIDIA GPU. `./openaudio.sh health` says so.
+With `GPU_DEVICE_ID=none` in `.env`, `./openaudio.sh start` leaves the GPU worker and the audio engine out, and
+`./openaudio.sh health` says so. Setup writes `none` on a machine without an NVIDIA driver and runtime. On another
+machine you say so yourself: `GPU_DEVICE_ID=none ./setup-openaudio.sh`. A card that does not answer never
+counts as none: setup and `start` stop with the reason and change nothing.
 
 ## What works
 

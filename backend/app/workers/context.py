@@ -15,8 +15,11 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from celery.exceptions import Reject
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.celery import worker_stopping
 from app.core.config import Settings, get_settings
 from app.core.hashing import sha256_file
 from app.db.enums import (
@@ -30,6 +33,7 @@ from app.db.enums import (
 )
 from app.db.models import Job, JobOutput, Recording
 from app.db.session import session_scope
+from app.engine.leave import KeepsRunning
 from app.jobs import claims, flow
 from app.jobs.params import ENGINE_KINDS, validate
 from app.ml import catalog
@@ -54,9 +58,15 @@ class JobFailed(Exception):
     """A handled failure whose message is shown to the user as the job error."""
 
 
-class JobLost(Exception):
+class JobLost(KeepsRunning):
     """The job is no longer this worker's: it was deleted, it ended, or another try has it. Nothing more
-    is written, not even its end."""
+    is written, not even its end, and the engine is not told to stop: that try may be waiting for the same
+    job there. Whoever ended or deleted the job has told it (`flow.finish`)."""
+
+
+class WorkerStopping(KeepsRunning):
+    """This worker was told to stop while the job waited for the engine. The engine goes on, and the next
+    worker finds the job there by its id."""
 
 
 class JobBusy(Exception):
@@ -135,8 +145,11 @@ class JobContext:
 
     def progress(self, fraction: float, *, force: bool = False) -> None:
         """Record progress at most once a second. Raises when the job is not running any more
-        (`lock_running`), which ends the handler and with it the engine's work: a threads pool has no
-        time limit of its own, so the row is what stops a handler there."""
+        (`lock_running`), which ends the handler: a threads pool has no time limit of its own, so the
+        row is what stops a handler there. So does the end of the worker (`WorkerStopping`), except for
+        `force`: then the engine has answered and the results are about to be written."""
+        if not force and self.kind in ENGINE_KINDS and worker_stopping():
+            raise WorkerStopping("the worker stops")
         now = time.monotonic()
         if not force and now - self._last_progress < PROGRESS_EVERY_S:
             return
@@ -335,6 +348,26 @@ def _wait_or_end(job_id: int, busy: JobBusy) -> None:
         flow.wait_and_retry(db, job, delay_s)
 
 
+def _hand_back(job_id: int, task_id: str | None) -> bool:
+    """Queue the job again under the message it runs under, which the caller gives back to the broker. That
+    is no failed try. False when there is nothing to give back: the job was cancelled, ended or taken."""
+    with session_scope() as db:
+        job = flow.lock_lineage(db, job_id)
+        if job is None or job.status in TERMINAL_STATUSES:
+            return False
+        if task_id is not None and job.celery_id != task_id:
+            return False
+        if job.status == JobStatus.cancelling:
+            flow.finish(db, job, JobStatus.cancelled)
+            return False
+        job.status = JobStatus.queued
+        job.started_at = None
+        job.deliveries -= 1
+        # Also says that the engine may have the job, for a cancel before the next try.
+        job.params = validate(job.kind, {**job.params, "first_try_at": flow.now().isoformat()})
+        return True
+
+
 def run_freeing_memory(handler: Callable[[Any], None], ctx: Any, free: Callable[[], None]) -> None:
     """Run the step; on a memory shortage (another app shares the card, or idle models are still
     loaded) unload them and run it once more."""
@@ -349,7 +382,9 @@ def run_freeing_memory(handler: Callable[[Any], None], ctx: Any, free: Callable[
 
 
 def execute(job_id: int, handler: Handler, task_id: str | None = None) -> None:
-    """Run a job to its end. `task_id`: the message that asks for it (`_take`)."""
+    """Run a job to its end. `task_id`: the message that asks for it (`_take`). When the worker is told to
+    stop meanwhile, the message goes back to its queue (`Reject`, for a task with `acks_late`):
+    https://docs.celeryq.dev/en/v5.7.0/userguide/tasks.html#reject"""
     settings = get_settings()
     claimed = _claim(job_id, settings, task_id)
     if claimed is None:
@@ -376,6 +411,16 @@ def execute(job_id: int, handler: Handler, task_id: str | None = None) -> None:
             _end(job_id, JobStatus.cancelled, summary=ctx.summary)
         except JobLost as exc:
             log.info("job %s: %s", job.public_id, exc)
+        except WorkerStopping as exc:
+            try:
+                again = _hand_back(job_id, task_id)
+            except SQLAlchemyError:
+                # The row still says `running` under this message, which may take it again.
+                log.exception("job %s goes back to the broker only", job.public_id)
+                again = True
+            if again:
+                log.info("job %s: %s; the next one takes it over", job.public_id, exc)
+                raise Reject(str(exc), requeue=True) from exc
         except JobBusy as exc:
             log.info("job %s waits for the engine: %s", job.public_id, exc)
             _wait_or_end(job_id, exc)

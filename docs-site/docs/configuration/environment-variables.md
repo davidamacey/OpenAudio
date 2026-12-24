@@ -81,7 +81,8 @@ Migrations have no statement or lock timeout.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `MODEL_STORE_DIR` | `./model_store` | Host folder of the models, mounted read-only at `/models`. |
-| `GPU_DEVICE_ID` | empty | Host card the GPU worker and the audio engine use: its number or UUID from `nvidia-smi -L`, or `none`. Setup shows the cards and asks. Nothing starts while it is empty. |
+| `GPU_DEVICE_ID` | empty | Host card the GPU worker and the audio engine use: its number or UUID from `nvidia-smi -L`, or `none`. Setup shows the cards and asks. `start` refuses while it is empty. |
+| `GPU_SHARE_CARD` | empty | `true`: start although another program works on that card. Setup writes it when you take a card in use. |
 | `GPU_MEMORY_LIMIT_GB` | empty | Cap on GPU memory per process. Empty means no cap. |
 | `MODEL_IDLE_TIMEOUT` | `300` | Seconds without work after which a model is unloaded. |
 | `HF_TOKEN` | empty | Hugging Face token. Only the two model downloaders read it. |
@@ -90,8 +91,8 @@ Migrations have no statement or lock timeout.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ENGINE_IMAGE` | empty | Image of the audio engine. Setup writes the one of the release, or a local build. Nothing starts while it is empty. |
-| `ENGINE_MODELS_DIR` | `./engine_models` | Host folder of the engine's models, mounted read-only into the engine. |
+| `ENGINE_IMAGE` | empty | Image of the audio engine. Setup writes the one of the release, or a local build. `start` refuses while it is empty, unless `GPU_DEVICE_ID` is `none`. |
+| `ENGINE_MODELS_DIR` | `./engine_models` | Host folder of the engine's models, mounted read-only into the engine. `~` is your home folder; a relative path starts at the installation folder. |
 | `ENGINE_CAPABILITIES` | empty | Capabilities to install beside those the engine starts with, comma-separated. |
 | `ENGINE_MODEL_SETS` | empty | Single model sets to install, comma-separated, for a choice within a capability. |
 | `ENGINE_ACCEPT_LICENCES` | empty | Licences accepted without a prompt, comma-separated, as `./openaudio.sh engine-models --list` prints them. |

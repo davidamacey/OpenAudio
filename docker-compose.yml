@@ -5,7 +5,7 @@
 #   Open WebUI:   append :docker-compose.openwebui.yml to any of them
 #
 # COMPOSE_PROJECT_NAME (default openaudio) names an instance: it overrides `name:` and prefixes every
-# container and volume, so a second instance needs only another name and other ports.
+# container, volume and image built here, so a second instance needs only another name and other ports.
 # https://docs.docker.com/compose/how-tos/project-name/
 #
 # Model weights come from MODEL_STORE_DIR, mounted read-only; scripts/download-models.sh fills it.
@@ -35,7 +35,7 @@ x-env: &env
   JOB_MAX_DELIVERIES: ${JOB_MAX_DELIVERIES:-2}
   BATCH_WAVE_SIZE:
   # The host card, as the status feed reports it; inside the container it is always device 0.
-  GPU_DEVICE_ID: ${GPU_DEVICE_ID:?choose a card with ./setup-openaudio.sh}
+  GPU_DEVICE_ID: ${GPU_DEVICE_ID:-none}
   GPU_MEMORY_LIMIT_GB: ${GPU_MEMORY_LIMIT_GB:-}
   MODEL_IDLE_TIMEOUT: ${MODEL_IDLE_TIMEOUT:-300}
   # No value: passed only when set, so the application's own default applies otherwise.
@@ -82,19 +82,22 @@ x-gpu: &gpu
         devices:
           - driver: nvidia
             capabilities: [gpu]
-            device_ids: ["${GPU_DEVICE_ID:?choose a card with ./setup-openaudio.sh}"]
+            # Never a card by default. `openaudio.sh start` asks for the setting; the commands that only read
+            # or stop work without it.
+            device_ids: ["${GPU_DEVICE_ID:-none}"]
 
 x-volumes: &volumes
   - media:/data
   - ${MODEL_STORE_DIR:-./model_store}:/models:ro
 
-x-engine-image: &engine-image ${ENGINE_IMAGE:?name the audio engine image, see .env.example}
+# The default is no image and nobody's registry (.invalid): `openaudio.sh start` asks for the setting.
+x-engine-image: &engine-image ${ENGINE_IMAGE:-not-set.invalid/run-setup-openaudio}
 
 # Containers of the API image. `backend` builds it; the others run that same build.
 # The API migrates the database when it starts, so everything that uses the schema waits for it.
 x-app: &app
   <<: *service
-  image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
+  image: davidamacey/${COMPOSE_PROJECT_NAME:-openaudio}-backend:${IMAGE_TAG:-latest}
   environment: *env
   depends_on:
     backend:
@@ -106,7 +109,7 @@ services:
   postgres:
     <<: *service
     container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-postgres
-    image: davidamacey/openaudio-postgres:${IMAGE_TAG:-latest}
+    image: davidamacey/${COMPOSE_PROJECT_NAME:-openaudio}-postgres:${IMAGE_TAG:-latest}
     # Here and below: a build from the checkout, never a registry image (the prod overlay pulls).
     pull_policy: never
     build:
@@ -176,6 +179,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    networks: [default, engine]
     volumes: *volumes
     secrets: [ot_engine_client_openaudio]
     ports:
@@ -199,6 +203,7 @@ services:
     command: >
       celery -A app.core.celery worker --loglevel=info -Q cpu
       --concurrency=${CPU_WORKER_CONCURRENCY:-4} --max-tasks-per-child=20 --hostname cpu@%h
+    networks: [default, engine]
     volumes: *volumes
     secrets: [ot_engine_client_openaudio]
     # It calls the text model (TEXT_LLM_URL); this name reaches a server on the host.
@@ -220,6 +225,10 @@ services:
     command: >
       celery -A app.core.celery worker --loglevel=info -Q engine
       --pool=threads --concurrency=4 --hostname engine@%h
+    # On SIGTERM it gives its jobs back to the queue within a second, and the engine goes on with them. One
+    # that is saving its results finishes that first, which may wait 60 s for a row (DB_WORKER_LOCK_TIMEOUT_S).
+    stop_grace_period: 90s
+    networks: [default, engine]
     volumes: *volumes
     secrets: [ot_engine_client_openaudio]
     healthcheck:
@@ -235,6 +244,9 @@ services:
     <<: [*service, *gpu]
     container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-ot-engine
     image: *engine-image
+    # With its callers and nobody else, and without the internet: it calls nobody while it runs. Models come
+    # through `engine-models` below; live sessions, the fleet record and sources by URL are off.
+    networks: [engine]
     # The owner of the media volume and of the secret file.
     user: "1000:1000"
     read_only: true
@@ -278,7 +290,7 @@ services:
   celery-gpu-worker:
     <<: [*app, *gpu]
     container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-celery-gpu-worker
-    image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
+    image: davidamacey/${COMPOSE_PROJECT_NAME:-openaudio}-gpu:${IMAGE_TAG:-latest}
     pull_policy: never
     build:
       context: ./backend
@@ -310,7 +322,7 @@ services:
   celery-query-worker:
     <<: *app
     container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-celery-query-worker
-    image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
+    image: davidamacey/${COMPOSE_PROJECT_NAME:-openaudio}-gpu:${IMAGE_TAG:-latest}
     pull_policy: never
     command: >
       celery -A app.core.celery worker --loglevel=info -Q query
@@ -377,7 +389,7 @@ services:
   frontend:
     <<: *service
     container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-frontend
-    image: davidamacey/openaudio-frontend:${IMAGE_TAG:-latest}
+    image: davidamacey/${COMPOSE_PROJECT_NAME:-openaudio}-frontend:${IMAGE_TAG:-latest}
     pull_policy: never
     build:
       context: ./frontend
@@ -400,7 +412,7 @@ services:
   # its Python packages but gets no GPU. HF_TOKEN is passed here and nowhere else.
   model-downloader:
     <<: *service
-    image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
+    image: davidamacey/${COMPOSE_PROJECT_NAME:-openaudio}-gpu:${IMAGE_TAG:-latest}
     pull_policy: never
     profiles: [tools]
     restart: "no"
@@ -415,7 +427,7 @@ services:
       - ./models:/manifest:ro
 
   # The only writer to the engine's store, run on demand by scripts/engine-models.sh: `models ...` of the
-  # engine's own command line, without a GPU.
+  # engine's own command line, without a GPU. On the default network, for its downloads.
   engine-models:
     <<: *service
     image: *engine-image
@@ -437,6 +449,12 @@ secrets:
   # Random text, made by setup and by `openaudio.sh start` when it is missing. Its owner must be uid 1000.
   ot_engine_client_openaudio:
     file: ./secrets/ot_engine_client_openaudio
+
+networks:
+  # The audio engine and its callers. Internal: no way out to the internet.
+  # https://docs.docker.com/reference/compose-file/networks/#internal
+  engine:
+    internal: true
 
 volumes:
   pg18_data:

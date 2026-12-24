@@ -5,8 +5,12 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=scripts/common.sh
 source scripts/common.sh
+# shellcheck source=scripts/cards.sh
+source scripts/cards.sh
 
 PROJECT="$(project_name)"
+ENGINE_MODELS_DIR="$(engine_models_dir)"
+export ENGINE_MODELS_DIR
 SERVICES=(postgres redis backend celery-cpu-worker celery-engine-worker ot-engine celery-gpu-worker
     celery-query-worker celery-beat flower frontend)
 # The named volumes of docker-compose.yml. The model stores are not among them and are
@@ -53,23 +57,31 @@ access_info() {
     log_info "API:      http://localhost:${backend:-5474}/docs"
 }
 
-start() {
+# Everything a start needs, looked at before anything is stopped, removed or started.
+check_start() {
     require_env
-    local args=(up -d --wait --wait-timeout 900)
-    case "${1:-}" in
-        "") ;;
-        --build) args+=(--build) ;;
-        *) die "unknown option for start: $1 (the mode is COMPOSE_FILE in .env)" ;;
-    esac
+    require_engine_settings
     docker compose config -q || die "settings are missing in .env: run ./setup-openaudio.sh"
     ensure_engine_secret
-    if ! has_gpu; then
-        log_warn "No NVIDIA GPU available to Docker: the GPU worker and the audio engine are not started, so"
-        log_warn "diarization, events, emotion, transcription and separation jobs will wait."
-        args+=(--scale celery-gpu-worker=0 --scale ot-engine=0)
-    elif [[ ! -s "$(engine_models_dir)/engine-provision.json" ]]; then
-        # Written by the engine's own check of the first set. Some sets missing is no reason to stop.
-        die "the audio engine has no models in $(engine_models_dir): run ./openaudio.sh engine-models first"
+    uses_gpu || return 0
+    require_gpu
+    # Written by the engine's own check of the first set. Some sets missing is no reason to stop.
+    [[ -s "$ENGINE_MODELS_DIR/engine-provision.json" ]] \
+        || die "the audio engine has no models in $ENGINE_MODELS_DIR: run ./openaudio.sh engine-models first"
+    require_free_card
+}
+
+bring_up() {
+    local args=(up -d --wait --wait-timeout 900 "$@") service
+    if ! uses_gpu; then
+        log_warn "GPU_DEVICE_ID=none: the GPU worker and the audio engine are not started, so diarization,"
+        log_warn "events, emotion, transcription and separation jobs will wait."
+        docker compose rm --stop --force ot-engine
+        # By name, so compose does not look for the image of an engine that will not run.
+        args+=(--scale celery-gpu-worker=0)
+        for service in "${SERVICES[@]}"; do
+            [[ "$service" == ot-engine ]] || args+=("$service")
+        done
     fi
     if ! docker compose "${args[@]}"; then
         log_error "Not every service became healthy:"
@@ -80,6 +92,15 @@ start() {
     access_info
 }
 
+start() {
+    case "${1:-}" in
+        "" | --build) ;;
+        *) die "unknown option for start: $1 (the mode is COMPOSE_FILE in .env)" ;;
+    esac
+    check_start
+    bring_up "$@"
+}
+
 health() {
     require_env
     local listing service line bad=0
@@ -88,8 +109,8 @@ health() {
         line="$(awk -v s="$service" '$1 == s { print $2, $3 }' <<< "$listing")"
         if [[ "$line" == "running healthy" ]]; then
             log_success "$service"
-        elif [[ -z "$line" && "$service" =~ ^(celery-gpu-worker|ot-engine)$ ]] && ! has_gpu; then
-            log_warn "$service: not started (no GPU)"
+        elif [[ -z "$line" && "$service" =~ ^(celery-gpu-worker|ot-engine)$ ]] && ! uses_gpu; then
+            log_warn "$service: not started (GPU_DEVICE_ID=none)"
         else
             log_error "$service: ${line:-not created}"
             bad=1
@@ -99,7 +120,7 @@ health() {
 }
 
 update() {
-    require_env
+    check_start
     if uses_published_images; then
         # IMAGE_TAG names one release, the one of these compose files: this fetches its images again.
         log_info "Images of release ${IMAGE_TAG:-$(get_env_value IMAGE_TAG)} (IMAGE_TAG in .env)."
@@ -110,12 +131,12 @@ update() {
         done
         docker compose pull "${services[@]}"
         # Pinned by its digest, or an image built on this machine that no registry has.
-        docker compose pull --policy missing ot-engine
+        ! uses_gpu || docker compose pull --policy missing ot-engine
     else
         # Built from this checkout: pulling the published images would replace the build.
         docker compose build --pull
     fi
-    start
+    bring_up
 }
 
 database() {
@@ -141,10 +162,11 @@ database() {
             log_success "Database restored"
             ;;
         reset)
+            check_start
             confirm "Delete the whole database (recordings, speakers, labels)?" || die "cancelled"
             docker compose down
             docker volume rm "${PROJECT}_pg18_data"
-            start
+            bring_up
             ;;
         *) die "usage: ./openaudio.sh db backup|restore FILE|reset" ;;
     esac
@@ -199,12 +221,13 @@ main() {
             docker compose down
             ;;
         restart)
-            require_env
+            # Before the stop: what does not start again now is left running.
+            check_start
             # Not `compose restart`: it restarts every container at once, ignoring depends_on, so the API
             # could migrate while PostgreSQL was still restarting. up --wait starts in dependency order and
             # waits for the healthchecks, as start does.
             docker compose stop "$@"
-            start
+            bring_up
             ;;
         status)
             require_env

@@ -1,18 +1,32 @@
-# Published images from Docker Hub instead of a local build. Pin a release with IMAGE_TAG in .env.
+# Published images from Docker Hub instead of a local build. Pin a release with IMAGE_TAG in .env. Their names
+# are the same for every instance: nothing here builds.
 
 x-pull: &pull
   build: !reset null
   pull_policy: missing
 
+x-backend: &backend
+  <<: *pull
+  image: davidamacey/openaudio-backend:${IMAGE_TAG:-latest}
+
+x-gpu: &gpu
+  <<: *pull
+  image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
+
 services:
-  postgres: *pull
-  backend: *pull
-  celery-cpu-worker: *pull
-  celery-engine-worker: *pull
-  celery-gpu-worker: *pull
-  celery-query-worker: *pull
-  celery-beat: *pull
-  flower: *pull
-  frontend: *pull
+  postgres:
+    <<: *pull
+    image: davidamacey/openaudio-postgres:${IMAGE_TAG:-latest}
+  backend: *backend
+  celery-cpu-worker: *backend
+  celery-engine-worker: *backend
+  celery-gpu-worker: *gpu
+  celery-query-worker: *gpu
+  celery-beat: *backend
+  flower: *backend
+  frontend:
+    <<: *pull
+    image: davidamacey/openaudio-frontend:${IMAGE_TAG:-latest}
   model-downloader:
+    image: davidamacey/openaudio-gpu:${IMAGE_TAG:-latest}
     pull_policy: missing

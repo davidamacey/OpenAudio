@@ -32,8 +32,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- `GPU_DEVICE_ID` has no default and `ENGINE_IMAGE` is new; nothing starts without them. Run
-  `./setup-openaudio.sh` once: it shows the cards with their free memory and never takes one in use by itself.
+- `GPU_DEVICE_ID` has no default and `ENGINE_IMAGE` is new; `./openaudio.sh start` refuses without them, and the
+  commands that read or stop work with an old `.env`. Run `./setup-openaudio.sh` once: it shows the cards with their
+  free memory and asks, also when `.env` still has the `0` of an earlier version. It never takes one in use by
+  itself; with `--yes` it stops and says how to name the card. `GPU_DEVICE_ID=none` needs no engine image.
+- `start` looks at the card again and stops, naming the program, when something else works on it.
+  `GPU_SHARE_CARD=true` starts all the same.
+- A card or a Docker that does not answer stops setup, `start`, `restart`, `update` and `db reset` before they change
+  anything. It no longer counts as a machine without a GPU. `none` is written only on a machine without
+  an NVIDIA driver and runtime, or by you.
+- Images built from a checkout carry the instance's name (`COMPOSE_PROJECT_NAME`), so a second instance does not
+  replace those of the first; the names of the default instance are unchanged. The release round tags its images
+  with the commit only, and `scripts/build-push.sh` moves `latest` only when it pushes.
+- The audio engine is on a network of its own with the API and the two workers that call it, without the internet.
+- Stopping the engine's worker gives its jobs back to the queue at once, without counting a try. The engine goes on
+  with them, and the next worker takes them over. A worker that lost a job no longer cancels it in the engine.
+- `~` and relative paths in `ENGINE_MODELS_DIR` mean the same folder for the scripts as for compose, and an engine
+  secret the containers cannot read stops `start` with the command that fixes it.
 - A job that is not running any more stops at its next progress and writes nothing, also when it waits for
   another try.
 

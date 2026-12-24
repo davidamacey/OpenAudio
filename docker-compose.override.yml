@@ -1,12 +1,13 @@
 # Development overlay: local `dev` images (with the test tools), source mounts, API reload and the Vite
-# dev server. Samples (scripts/download-samples.py) are mounted at /samples.
+# dev server. The images carry the instance's name, so a second one does not replace those of the first.
+# Samples (scripts/download-samples.py) are mounted at /samples.
 
 x-source: &source
   - ./backend:/app
   - ./samples:/samples:ro
 
 x-app: &app
-  image: openaudio-backend:dev
+  image: ${COMPOSE_PROJECT_NAME:-openaudio}-backend:dev
 
 services:
   backend:
@@ -39,20 +40,20 @@ services:
   celery-gpu-worker:
     environment:
       SAMPLES_DIR: /samples
-    image: openaudio-gpu:dev
+    image: ${COMPOSE_PROJECT_NAME:-openaudio}-gpu:dev
     build:
       target: dev
     volumes: *source
 
   celery-query-worker:
-    image: openaudio-gpu:dev
+    image: ${COMPOSE_PROJECT_NAME:-openaudio}-gpu:dev
     volumes: *source
 
   model-downloader:
-    image: openaudio-gpu:dev
+    image: ${COMPOSE_PROJECT_NAME:-openaudio}-gpu:dev
 
   frontend:
-    image: openaudio-frontend:dev
+    image: ${COMPOSE_PROJECT_NAME:-openaudio}-frontend:dev
     build:
       dockerfile: Dockerfile.dev
     volumes:
