@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -28,7 +29,7 @@ def test_secret_is_sent_and_not_logged(
     caplog.set_level(logging.DEBUG)
     engine.on("Loudness", lambda _r, context: refuse(context, grpc.StatusCode.INTERNAL))
     with pytest.raises(EngineBroken) as caught:
-        client.loudness(pb.LoudnessRequest(), timeout_s=20)
+        client.loudness(pb.LoudnessRequest(), on_tick=lambda: None, timeout_s=20)
     assert {m["authorization"] for m in engine.metadata} == {f"Bearer {SECRET}"}
     assert "MediaService.Loudness" in caplog.text
     assert SECRET not in caplog.text + repr(caught.value) + repr(caught.value.__cause__)
@@ -193,7 +194,7 @@ def test_every_call_has_a_deadline(engine: FakeEngine, client: EngineClient) -> 
     engine.on("EmbedAudioQuery", answer("query", pb.EmbedAudioQueryResponse()))
     engine.on("Denoise", answer("denoise", iter([pb.DenoiseResponse(last=True)])))
     engine.on("ListModelSets", answer("models", pb.ListModelSetsResponse()))
-    client.loudness(pb.LoudnessRequest(), timeout_s=100)
+    client.loudness(pb.LoudnessRequest(), on_tick=lambda: None, timeout_s=100)
     client.embed_audio_query(pb.EmbedAudioQueryRequest(texts=["rain"]), timeout_s=100)
     client.models()
     with client.denoise(pb.DenoiseRequest(), on_tick=lambda: None, timeout_s=100) as messages:
@@ -240,3 +241,24 @@ def test_one_client_per_engine_and_process(monkeypatch: pytest.MonkeyPatch) -> N
     parent = get_client()
     monkeypatch.setattr(client_module.os, "getpid", lambda: -1)
     assert get_client() is not parent
+
+
+def test_a_call_without_a_stream_can_be_left_too(engine: FakeEngine, client: EngineClient) -> None:
+    """gRPC tells the engine at once; without that it reads the file to its end for nobody."""
+    ended = threading.Event()
+
+    def works(_request: object, context: grpc.ServicerContext) -> pb.LoudnessResponse:
+        context.add_callback(ended.set)
+        ended.wait(30)
+        return pb.LoudnessResponse()
+
+    engine.on("Loudness", works)
+
+    def tick() -> None:
+        if any(isinstance(r, pb.LoudnessRequest) for r in engine.requests):
+            raise KeyboardInterrupt
+
+    # Kept, as a caller that logs it does: gRPC also ends a call that nothing refers to any more.
+    with pytest.raises(KeyboardInterrupt) as caught:
+        client.loudness(pb.LoudnessRequest(), on_tick=tick, timeout_s=20)
+    assert ended.wait(5) and caught.tb is not None

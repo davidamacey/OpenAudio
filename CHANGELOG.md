@@ -28,6 +28,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `/health/ready` has a third state, `degraded` (HTTP 200): the server works, and some analysis is off or waits. The
   check `engine` names the models that a step in use lacks and what does not run, with the engine's reason. A server
   without a GPU worker is `degraded` too; it was `ok`.
+- An analysis by the audio engine is followed by one more reading of the file for its loudness (table
+  `recording_loudness`), for playing and exporting at an even level later. Nothing shows it yet. A failure of it is
+  a line in the log and never one of the analysis.
 - Analysis step `noise`, which only the engine does: how far speech is above the background, and loud sounds.
 - Database tables for runs made by that engine: which analysis it was, how it ended and why something is
   missing, the engine's version, what the model's licence allows, and the scores of every window (a file in

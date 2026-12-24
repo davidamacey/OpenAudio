@@ -44,6 +44,7 @@ from app.workers.engine_job import (
     engine_client,
     wait_is_over,
 )
+from app.workers.handlers.loudness import measure_loudness
 from app.workers.handlers.measures import speech_turns
 from app.workers.handlers.understand_write import (
     Outcome,
@@ -67,7 +68,7 @@ _STAGE: Final[dict[EngineStep, int]] = {
 
 def run_understand(ctx: JobContext) -> None:
     if stored_before(ctx):
-        _need_a_result(ctx)
+        _finish(ctx)
         return
     params = UnderstandParams.model_validate(ctx.params)
     asked: list[EngineStep] = [s for s in ENGINE_STEPS if s in params.steps]
@@ -96,12 +97,15 @@ def run_understand(ctx: JobContext) -> None:
         answer = _Answer(_without_engine(asked, "skipped", NOT_DEPLOYED))
     answer.notes[:0] = notes
     _store(ctx, answer, params)
-    _need_a_result(ctx)
+    _finish(ctx)
 
 
-def _need_a_result(ctx: JobContext) -> None:
+def _finish(ctx: JobContext) -> None:
+    """The results are stored: end by what they are."""
     states = {s["state"] for s in ctx.result["steps"].values()}
     if states & {"done", "partial"}:
+        if ctx.settings.has_engine:  # a worker that died may have come back without one
+            measure_loudness(ctx, get_client())
         return
     why = ctx.summary or "no step has a result"
     if states != {"skipped"}:

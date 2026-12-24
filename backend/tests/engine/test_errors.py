@@ -29,7 +29,7 @@ def failing(*args: Any, **kwargs: Any) -> Callable[..., None]:
 
 def loudness_error(client: EngineClient) -> EngineError:
     with pytest.raises(EngineError) as caught:
-        client.loudness(pb.LoudnessRequest(), timeout_s=20)
+        client.loudness(pb.LoudnessRequest(), on_tick=lambda: None, timeout_s=20)
     return caught.value
 
 
