@@ -391,6 +391,9 @@
               show('labels');
             }}
             onbounds={setBounds}
+            recordingId={id}
+            revision={workbench.revision}
+            onresults={() => void workbench.refreshResults()}
           />
         </div>
 

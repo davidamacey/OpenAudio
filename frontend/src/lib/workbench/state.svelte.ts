@@ -30,6 +30,8 @@ export class Workbench {
   /** Word times of each transcript segment, by its label id. */
   words = new SvelteMap<string, Word[]>();
   #jobs = $state.raw<Job[]>([]);
+  /** Goes up when the results were read again, for panels that keep a reading of their own. */
+  revision = $state(0);
   readonly player = new Player();
   readonly editor: AnnotationEditor;
 
@@ -78,6 +80,7 @@ export class Workbench {
       this.refreshWords(),
       this.#read(async () => (this.versions = await listVersions(this.id))),
     ]);
+    this.revision += 1;
   }
 
   refreshSpeakers(): Promise<void> {

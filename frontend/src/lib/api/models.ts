@@ -17,6 +17,8 @@ export type {
   ClipRange,
   Collection,
   Derivation,
+  EventPreview,
+  EventScores,
   AskEngineInfo,
   ExportRequest,
   Identity,
