@@ -32,7 +32,7 @@ from app.schemas.system import (
     SystemInfo,
     Worker,
 )
-from app.services import analysis_defaults, engine_steps
+from app.services import analysis_defaults, engine_models, engine_steps
 from app.storage.base import Storage
 
 log = logging.getLogger(__name__)
@@ -112,11 +112,13 @@ def _check_workers(settings: Settings) -> Check:
 
 
 def _check_engine() -> Check:
-    """This app is ready without the engine: what needs it waits."""
+    """This app is ready without the engine, and without some of its models: what needs them waits or
+    says why it is off."""
     problem = engine_steps.problem()
-    if problem is None:
-        return Check(status="ok")
-    return Check(status="ok", detail=f"degraded: engine not reachable: {problem}")
+    if problem is not None:
+        return Check(status="ok", detail=f"degraded: engine not reachable: {problem}")
+    lacking = engine_models.problem()
+    return Check(status="ok", detail=f"degraded: {lacking}" if lacking else None)
 
 
 def _check_storage(settings: Settings, store: Storage) -> Check:

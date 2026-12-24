@@ -52,6 +52,12 @@ _CHANNEL_OPTIONS: Final = (
 )
 
 
+def _state_word(state: pb.ModelSetState) -> str:
+    """The state without its prefix; a newer engine may send one this copy of the contract lacks."""
+    known = pb.ModelSetState.DESCRIPTOR.values_by_number.get(state)
+    return known.name.removeprefix("MODEL_SET_STATE_").lower() if known else "unspecified"
+
+
 @dataclass(frozen=True)
 class EngineModel:
     """One model set of the engine, as the model page shows it."""
@@ -60,6 +66,8 @@ class EngineModel:
     slot: str  # the analysis slot it serves; empty for speech and other sets
     served: bool
     installed: bool
+    state: str  # `installed`, `not_installed`, `stale` (another version is on disk) or `failed`
+    optional: bool  # the engine's stack does not start with it
     resident: bool
     offered: bool
     in_stack: bool
@@ -79,6 +87,8 @@ class EngineModel:
             slot=status.slot,
             served=status.served,
             installed=status.state == pb.MODEL_SET_STATE_INSTALLED,
+            state=_state_word(status.state),
+            optional=status.optional,
             resident=status.resident,
             offered=status.offered,
             in_stack=status.in_stack,

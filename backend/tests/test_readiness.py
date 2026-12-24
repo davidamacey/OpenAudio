@@ -8,7 +8,7 @@ from typing import Any, cast
 import pytest
 
 from app.schemas.system import Check, Readiness, Worker
-from app.services import engine_steps, system
+from app.services import engine_models, engine_steps, system
 
 
 def _readiness(monkeypatch: pytest.MonkeyPatch, *queues: str, engine_url: str = "") -> Readiness:
@@ -42,6 +42,7 @@ ENGINE = "http://ot-engine:8711"
 def test_an_engine_without_a_worker_for_its_jobs_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
     """Its analysis would stay queued for ever, and the steps after it."""
     monkeypatch.setattr(engine_steps, "problem", lambda: None)
+    monkeypatch.setattr(engine_models, "problem", lambda: None)
     result = _readiness(monkeypatch, "cpu", "gpu", "query", engine_url=ENGINE)
     assert result.status == "fail"
     assert result.checks["workers"].detail == "no worker for queue engine"
