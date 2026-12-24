@@ -127,7 +127,8 @@ jobs:
             docker-compose.yml:docker-compose.override.yml \
             docker-compose.yml:docker-compose.prod.yml \
             docker-compose.yml:docker-compose.override.yml:docker-compose.openwebui.yml \
-            docker-compose.yml:docker-compose.prod.yml:docker-compose.openwebui.yml; do
+            docker-compose.yml:docker-compose.prod.yml:docker-compose.openwebui.yml \
+            docker-compose.yml:docker-compose.prod.yml:docker-compose.engine-sound.yml; do
             echo "$files"
             COMPOSE_FILE="$files" docker compose --env-file /dev/null --profile tools config -q
           done

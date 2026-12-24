@@ -1,0 +1,63 @@
+# A second audio engine, for sounds only: noise removal and extraction by description (SAM Audio), on a card of
+# its own. ./setup-openaudio.sh adds this file to COMPOSE_FILE when ENGINE_SOUND_GPU_DEVICE_ID names a card.
+#
+# Both engines run the same image, model store and stack and serve different parts of it (`server.roles` of the
+# engine), so no model of the one is ever loaded by the other. The app looks at what each says it serves.
+
+# The parts of the first engine beside this one: all but `sound`. Also for `engine-config`, whose sums setup uses.
+x-speech-roles: &speech-roles
+  OT_ENGINE__SERVER__ROLES: '["asr", "diarization", "text", "analysis"]'
+
+# Those who ask an engine for a file: the API whether it can, the engine worker to do it.
+x-caller: &caller
+  environment:
+    ENGINE_SOUND_URL: http://ot-engine-sound:8711
+    ENGINE_SOUND_SECRET_FILE: /run/secrets/ot_engine_client_openaudio_sound
+  secrets: [ot_engine_client_openaudio_sound]
+
+services:
+  ot-engine:
+    environment: *speech-roles
+
+  engine-config:
+    environment: *speech-roles
+
+  # As the first one in all that is not here. `!override` where compose would join the two lists, which would
+  # give this engine the first one's card, or its secret.
+  # https://docs.docker.com/reference/compose-file/merge/#replace-value
+  ot-engine-sound:
+    extends:
+      file: docker-compose.yml
+      service: ot-engine
+    container_name: ${COMPOSE_PROJECT_NAME:-openaudio}-ot-engine-sound
+    environment:
+      OT_ENGINE__SERVER__ROLES: '["sound"]'
+      # Voxtral is never on this card (scripts/cards.sh), so nothing is kept for it.
+      OT_ENGINE__GPU__RESERVED_EXTERNAL_MB: "0"
+      OT_ENGINE__AUTH__INTERNAL_SECRET_FILE: /run/secrets/ot_engine_client_openaudio_sound
+    volumes: !override
+      - media:/scratch/openaudio:ro
+      - engine_sound_spool:/var/lib/ot-engine/spool
+      - ${ENGINE_MODELS_DIR:-./engine_models}:/models/engine:ro
+    secrets: !override [ot_engine_client_openaudio_sound]
+    deploy:
+      resources:
+        reservations:
+          devices: !override
+            - driver: nvidia
+              capabilities: [gpu]
+              # As for the first engine: no card by default, and `openaudio.sh start` asks for the setting.
+              device_ids: ["${ENGINE_SOUND_GPU_DEVICE_ID:-none}"]
+
+  backend: *caller
+  celery-engine-worker: *caller
+
+secrets:
+  # Another one than the first engine's: neither can act as this app towards the other.
+  ot_engine_client_openaudio_sound:
+    file: ./secrets/ot_engine_client_openaudio_sound
+
+volumes:
+  # Its working files, its compiled kernels and what it measured on its own card.
+  engine_sound_spool:
+    name: ${COMPOSE_PROJECT_NAME:-openaudio}_engine_sound_spool
