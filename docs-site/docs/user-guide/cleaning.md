@@ -26,7 +26,7 @@ with other settings and pick between the versions.
 | --- | --- | --- |
 | Noise removal | How much of the cleaned signal replaces the original. Lower keeps more of the room. | 70% |
 | Level the loudness | Set the loudness to a target in LUFS: Streaming -14, Podcast -16, Broadcast -23, or a value from -40 to -5. The true peak is held at -1 dBTP. | on, -16 |
-| Score quality before and after | Run the [quality models](./analysis.md#quality-scores) on both. Needs the GPU. | on |
+| Score quality before and after | Score the [speech quality](./analysis.md#quality-scores) of both, and rate their sound too when **Sound quality** is ticked in the settings. Needs the GPU. | on |
 
 Through the API, the strength default is 1.0.
 

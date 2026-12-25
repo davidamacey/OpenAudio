@@ -12,7 +12,7 @@ from app.engine._gen import engine_pb2 as pb
 # The parts of a job that are no analysis slot, and the feature each needs.
 SPEECH: Final[Mapping[str, str]] = {"diarization": "jobs.diarize", "transcription": "jobs.asr"}
 # Slot -> the capability that is its switch, by the engine's names. The contract has no field for this.
-_CAPABILITY: Final[Mapping[str, str]] = {
+ANALYSIS: Final[Mapping[str, str]] = {
     "diarization": "speakers",
     "transcription": "transcription",
     "events": "events",
@@ -20,15 +20,27 @@ _CAPABILITY: Final[Mapping[str, str]] = {
     "language": "spoken_language",
     "noise": "noise_level",
     "delivery": "delivery",
+    "quality": "quality",
 }
 # The jobs that make a new file -> the capability that is its switch, and the feature of the call.
 SOUND: Final[Mapping[str, tuple[str, str]]] = {
     "enhance": ("noise_removal", "media.denoise"),
     "separation": ("separation", "media.separate"),
 }
-# The model that finds where a described sound is, which separation uses when it looks for the places itself.
-SPAN_FINDER: Final[Mapping[str, tuple[str, str]]] = {
-    "sound_spans": ("sound_spans", "jobs.analysis.sound_spans")
+# What finds the places of a described sound, which a separation uses when it looks for them itself. It has
+# no feature of its own there: `jobs.analysis.sound_spans` is a job's.
+SPAN_FINDER: Final = "sound_spans"
+# What the engine has a switch for and this app does not ask for.
+NOT_USED: Final[Mapping[str, str]] = {
+    "gender": "nothing here guesses the gender of a speaker",
+    "pii": "nothing here looks for personal data in a transcript",
+    "toxicity": "nothing here rates what is said",
+    "search_text": "transcripts are found by their words, not by a text model",
+    "chat_rerank": "questions are answered without ranking passages",
+    "word_align": "word times are taken as the transcription gives them",
+    "live_streaming": "there are only files here",
+    "volume": "a part of reading the file, without a model that could be missing",
+    "sound_search": "the search by a description uses this app's own vectors",
 }
 _ON: Final = "on"
 _ON_AFTER_RESTART: Final = "on after restart"
@@ -54,7 +66,7 @@ def feature(slot: str) -> str:
 def slots_off(capacity: pb.CapacityResponse) -> dict[str, SlotOff]:
     """The slots the engine would not run now, and why. A paused one is here although its feature is
     offered: a job may ask for it, and gets the same reason."""
-    return _off(capacity, {slot: (name, feature(slot)) for slot, name in _CAPABILITY.items()})
+    return _off(capacity, {slot: (name, feature(slot)) for slot, name in ANALYSIS.items()})
 
 
 def sound_off(capacity: pb.CapacityResponse) -> dict[str, SlotOff]:
@@ -62,9 +74,13 @@ def sound_off(capacity: pb.CapacityResponse) -> dict[str, SlotOff]:
     return _off(capacity, SOUND)
 
 
-def finder_off(capacity: pb.CapacityResponse) -> dict[str, SlotOff]:
-    """As `slots_off`, for `SPAN_FINDER`: empty when the engine finds the places of a sound itself."""
-    return _off(capacity, SPAN_FINDER)
+def finder_off(capacity: pb.CapacityResponse) -> SlotOff | None:
+    """Why the engine does not find the places of a sound itself, or None when it says that it does. No
+    feature speaks for it, so an engine that says nothing of it has none."""
+    row = next((r for r in capacity.capabilities if r.name == SPAN_FINDER), None)
+    if row is None or SOUND["separation"][1] not in capacity.features:
+        return SlotOff(NOT_OFFERED)
+    return _slot_off(row, _reason(row, offered=True))
 
 
 def _off(
@@ -74,15 +90,19 @@ def _off(
     found = {}
     for slot, (name, needs) in switches.items():
         row = rows.get(name)
-        reason = _reason(row, offered=needs in capacity.features)
-        if reason is not None:
-            choices = row.choices if row is not None else ()
-            found[slot] = SlotOff(
-                reason,
-                tuple(c.set for c in choices if c.is_default),
-                tuple(c.set for c in choices),
-            )
+        off = _slot_off(row, _reason(row, offered=needs in capacity.features))
+        if off is not None:
+            found[slot] = off
     return found
+
+
+def _slot_off(row: pb.CapabilityStatus | None, reason: str | None) -> SlotOff | None:
+    if reason is None:
+        return None
+    choices = row.choices if row is not None else ()
+    return SlotOff(
+        reason, tuple(c.set for c in choices if c.is_default), tuple(c.set for c in choices)
+    )
 
 
 def _reason(row: pb.CapabilityStatus | None, *, offered: bool) -> str | None:

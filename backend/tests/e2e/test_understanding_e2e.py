@@ -155,8 +155,6 @@ def test_noise_lowers_mos_and_clean_raises_it(api: Api, tmp_path: Path) -> None:
     q_clean = api.get(f"/api/v1/recordings/{clean_rec['id']}/quality")["current"]
     q_noisy = api.get(f"/api/v1/recordings/{noisy['id']}/quality")["current"]
     assert q_noisy["speech_mos"] < q_clean["speech_mos"]
-    for axis in ("pq", "pc", "ce", "cu"):
-        assert 0 <= q_clean["aesthetics"][axis] <= 10.5
     job = api.run(f"/api/v1/recordings/{noisy['id']}/clean", {"strength": 1.0})
     child = job["outputs"][0]["recording_id"]
     scored = wait_for(
@@ -294,7 +292,7 @@ def test_language_per_segment_routes_transcription(api: Api, tmp_path: Path) -> 
 def test_v1_keeps_old_operations_and_adds_the_new(api: Api) -> None:
     ops = {o["id"] for o in api.get("/v1/operations")["operations"]}
     assert {"clean", "separate", "diarize", "transcribe", "tag", "emotion", "label"} <= ops
-    assert {"describe", "ask", "quality", "languages", "voice", "find"} <= ops
+    assert {"describe", "ask", "quality", "sound_quality", "languages", "voice", "find"} <= ops
     found = api.get("/v1/search", params={"q": "speech", "limit": 3})
     assert all(
         item["url"].split("?")[0].endswith(item["recording"]["id"]) for item in found["items"]

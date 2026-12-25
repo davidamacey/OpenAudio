@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -24,8 +24,6 @@ def rms_dbfs(audio: np.ndarray) -> float:
 
 # ---- quality ------------------------------------------------------------------------------------
 
-AXES = ("pq", "pc", "ce", "cu")
-
 
 @dataclass(frozen=True)
 class QualityWindow:
@@ -33,21 +31,18 @@ class QualityWindow:
     end_s: float
     speech_s: float  # speech inside the window (what the MOS was measured on)
     speech_mos: float | None = None
-    axes: dict[str, float] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, float | None]:
         return {
             "start_s": round(self.start_s, 2),
             "end_s": round(self.end_s, 2),
             "speech_mos": round(self.speech_mos, 3) if self.speech_mos is not None else None,
-            **{k: round(v, 3) for k, v in self.axes.items()},
         }
 
 
 @dataclass(frozen=True)
 class QualityTotal:
     speech_mos: float | None
-    axes: dict[str, float | None]
     speech_s: float
 
 
@@ -63,18 +58,12 @@ def speech_parts(
 
 
 def total_quality(windows: Sequence[QualityWindow]) -> QualityTotal:
-    """MOS weighted by speech seconds per window; aesthetics weighted by window length."""
+    """MOS weighted by speech seconds per window."""
     mos_pairs = [(w.speech_mos, w.speech_s) for w in windows if w.speech_mos is not None]
     mos_weight = sum(s for _, s in mos_pairs)
     mos = sum(m * s for m, s in mos_pairs) / mos_weight if mos_weight > 0 else None
-    axes: dict[str, float | None] = {}
-    for axis in AXES:
-        pairs = [(w.axes[axis], w.end_s - w.start_s) for w in windows if axis in w.axes]
-        weight = sum(d for _, d in pairs)
-        axes[axis] = sum(v * d for v, d in pairs) / weight if weight > 0 else None
     return QualityTotal(
         speech_mos=None if mos is None else min(5.0, max(1.0, mos)),
-        axes=axes,
         speech_s=sum(w.speech_s for w in windows),
     )
 
@@ -96,7 +85,6 @@ def bounded(
                 part[-1].end_s,
                 total.speech_s,
                 total.speech_mos,
-                {k: v for k, v in total.axes.items() if v is not None},
             ).as_dict()
         )
     return out

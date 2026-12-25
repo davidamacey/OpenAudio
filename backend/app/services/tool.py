@@ -21,7 +21,7 @@ from app.core.config import Settings
 from app.core.errors import Conflict, Invalid, NotFound
 from app.db.enums import AskEngine, JobKind, JobStatus, RecordingStatus, RequestedVia
 from app.db.models import Job
-from app.engine.capability import SOUND, SlotOff
+from app.engine.capability import SOUND, SPAN_FINDER, SlotOff
 from app.engine.reasons import NOT_DEPLOYED, SWITCHED_OFF, off_in_words
 from app.jobs import flow
 from app.jobs.params import ENGINE_ONLY, PipelineParams, UrlImportParams
@@ -55,7 +55,7 @@ from app.schemas.tool import (
     ToolUpload,
 )
 from app.schemas.understanding import AskParams, FindClipParams
-from app.services import analysis_defaults, engine_steps, ingest
+from app.services import analysis_defaults, engine_steps, ingest, sound_tools
 from app.services import ask as ask_service
 from app.services.polling import poll_until
 from app.services.work import build_analyze_chain
@@ -279,10 +279,17 @@ OPERATIONS |= {
         _ask_ready,
     ),
     "quality": OpSpec(
-        "Score speech quality (MOS 1 to 5) and production quality (1 to 10).",
+        "Score how clean speech sounds (MOS 1 to 5).",
         NoParams,
         ("vad", "quality"),
         _analyze(["quality"]),
+    ),
+    "sound_quality": OpSpec(
+        "Rate any audio on enjoyment, usefulness, complexity and production quality, about 1 to 10 "
+        "each. A model's impression, not a measurement.",
+        NoParams,
+        ("sound_quality",),
+        _analyze(["sound_quality"]),
     ),
     "languages": OpSpec(
         "Find which languages are spoken, and when.",
@@ -344,7 +351,9 @@ def _tasks_off_reason(
 
 def _engine_off() -> EngineOff:
     """Asked before the first query: no database connection waits for the engine."""
-    return dict(chain(engine_steps.why_off().items(), engine_steps.why_sound_off().items()))
+    off = dict(chain(engine_steps.why_off().items(), engine_steps.why_sound_off().items()))
+    finder = engine_steps.span_finder()
+    return off if finder.off is None else {**off, SPAN_FINDER: finder.off}
 
 
 def _engine_tasks(db: Session, off: EngineOff) -> dict[str, str | None]:
@@ -406,6 +415,8 @@ def _validate(
         reason = spec.check(settings, model)
     if reason is not None:
         raise Conflict(reason, code="not_ready")
+    if isinstance(model, SeparateRequest):
+        engine_steps.require_finder(model.find_spans, off.get(SPAN_FINDER))
     return spec, model
 
 
@@ -424,7 +435,7 @@ def _accepted(job: Job) -> ToolJobAccepted:
 
 
 def submit(db: Session, settings: Settings, body: ToolJobRequest) -> ToolJobAccepted:
-    off = _engine_off()
+    off, finder = _engine_off(), engine_steps.span_finder()
     spec, params = _validate(db, settings, body.operation, body.params, body.wait_s, off)
     if body.recording_id is not None:
         rec = rec_repo.by_public_id(db, body.recording_id)
@@ -432,6 +443,8 @@ def submit(db: Session, settings: Settings, body: ToolJobRequest) -> ToolJobAcce
             raise NotFound("recording not found")
         if rec.status != RecordingStatus.ready:
             raise Conflict(f"the recording is {rec.status.value}", code="not_ready")
+        if isinstance(params, SeparateRequest):
+            sound_tools.check_search_length(params, rec.duration_s, finder)
         parent = _pipeline(db, body.operation, params, rec.id)
     else:
         url = str(body.source_url)

@@ -28,16 +28,16 @@ counts as none: setup and `start` stop with the reason and change nothing.
 - Transcription.
 - Extract by description, and noise removal: both are the audio engine's.
 - Language of each turn.
-- Quality scores.
+- Speech quality and sound quality.
 - Search by description.
 - "Listen" questions and captions.
 
-With `GPU_DEVICE_ID=none`, sound events, emotion, language, voice measurements and background noise are skipped
+With `GPU_DEVICE_ID=none`, sound events, emotion, language, voice measurements, background noise and sound quality are skipped
 at once, and the job says that the audio engine is not deployed. Cleaning, extraction, "Listen"
 questions and captions are refused with the reason. Any other job for the GPU worker stays queued and is marked failed after 12 hours.
 
-Only the audio engine measures the voices of speakers and background noise. With `ENGINE_URL` empty there is no
-engine at all, and a request for either is refused with that reason.
+Only the audio engine measures the voices of speakers and background noise and rates the sound. With `ENGINE_URL`
+empty there is no engine at all, and a request for one of them is refused with that reason.
 
 Uploads are analysed automatically with speech detection, speakers, measurements, quality and search. On a
 machine without a GPU, choose the steps on the Settings page. See [App settings](../configuration/app-settings.md).

@@ -30,7 +30,16 @@ from tests.job_fakes import FakeDb, FakeJobs, scope
 
 ENGINE = "http://ot-engine:8711"
 ALL: frozenset[EngineStep] = frozenset(
-    {"diarization", "transcription", "events", "emotion", "language", "voice", "noise"}
+    {
+        "diarization",
+        "transcription",
+        "events",
+        "emotion",
+        "language",
+        "voice",
+        "noise",
+        "sound_quality",
+    }
 )
 
 
@@ -93,6 +102,7 @@ def test_one_child_for_all_engine_steps(build: Any) -> None:
         "language",
         "voice",
         "noise",
+        "sound_quality",
     ]
     assert kids[0].params["options"]["event_threshold"] == 0.6
 
@@ -113,7 +123,14 @@ def test_noise_is_measured_beside_speech_that_was_looked_for(build: Any) -> None
     assert kinds(build(["noise"])) == ["vad", "understand"]
 
 
-@pytest.mark.parametrize("step", ["noise", "voice"])
+def test_the_quality_of_the_sound_needs_no_speech_and_no_default(build: Any) -> None:
+    assert kinds(build(["sound_quality"])) == ["understand"]
+    assert "sound_quality" not in AnalysisSettings().steps, (
+        "it is asked for, or chosen in the settings"
+    )
+
+
+@pytest.mark.parametrize("step", ["noise", "voice", "sound_quality"])
 def test_a_step_only_the_engine_does_is_refused_without_it(build: Any, step: str) -> None:
     with pytest.raises(Conflict, match=f"only the audio engine does {step}") as refused:
         build(["events", step], "")
@@ -159,7 +176,9 @@ def test_a_tool_request_for_voices_needs_the_engine(
     """Praat is still in the image, for a selection; it does not make this one ready."""
     monkeypatch.setattr(get_settings(), "engine_url", "")
     found = tool._engine_tasks(cast(Session, None), tool._engine_off())
-    assert found == dict.fromkeys(("voice", "noise", "enhance", "separation"), "not_deployed")
+    assert found == dict.fromkeys(
+        ("voice", "noise", "sound_quality", "enhance", "separation"), "not_deployed"
+    )
     reason = tool._tasks_off_reason(get_settings(), ("voice",), {}, found)
     assert reason == "no voice: the audio engine is not deployed on this install"
 
@@ -226,6 +245,7 @@ def test_what_is_off_has_the_engines_reason(asked: FakeEngine) -> None:
         pb.CapabilityStatus(name="spoken_language", state="on"),
         pb.CapabilityStatus(name="noise_level", state="on after restart"),
         off("delivery", "paused"),
+        off("quality", "licence", "audiobox-aesthetics"),
     ]
     assert reasons() == {
         "diarization": "does_not_fit",
@@ -233,6 +253,7 @@ def test_what_is_off_has_the_engines_reason(asked: FakeEngine) -> None:
         "emotion": "paused",
         "noise": "after_restart",
         "voice": "paused",
+        "sound_quality": "licence",
     }
 
 
@@ -240,7 +261,7 @@ def test_an_engine_that_lists_no_capabilities_does_not_offer_what_it_has_no_feat
     asked: FakeEngine,
 ) -> None:
     asked.features = ["jobs.analysis.affect", "jobs.analysis.noise", "jobs.diarize"]
-    lacking = ("transcription", "events", "language", "voice")
+    lacking = ("transcription", "events", "language", "voice", "sound_quality")
     assert reasons() == dict.fromkeys(lacking, "not_offered")
 
 

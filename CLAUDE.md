@@ -33,7 +33,7 @@ audio engine runs here), run_openwebui (chat tools call `/v1`).
   `app/ml/runtime.py`; a different serving engine replaces that layer.
 - Models: Silero VAD, pyannote community-1 (who spoke when), CED-base (sound events),
   emotion2vec+, Parakeet and Whisper turbo (words), VoxLingua107 (language per turn), CLAP2 (search by description),
-  Distill-MOS and Audiobox Aesthetics (quality), Voxtral Mini (questions).
+  Distill-MOS (speech quality), Audiobox Aesthetics (sound quality, in the engine), Voxtral Mini (questions).
 - Noise removal and separation are calls to the engine (`engine/media_calls.py`, `handlers/sound_tools.py`), at
   the first engine that says it serves them: the one at `ENGINE_SOUND_URL` (`docker-compose.engine-sound.yml`, its own
   card and secret), then `ENGINE_URL` (`engine/routing.py`). An engine that is down keeps its work; nothing falls back.

@@ -14,7 +14,6 @@ from pydantic import (
     WithJsonSchema,
     model_validator,
 )
-from pydantic.json_schema import SkipJsonSchema
 
 from app.db.enums import Derivation, ModelTask, Origin, RecordingStatus
 from app.schemas.common import Wire
@@ -34,10 +33,18 @@ AnalysisStep = Literal[
     "caption",
     "fingerprint",
     "noise",
+    "sound_quality",
 ]
 # Those the audio engine can do (`jobs.params.ENGINE_STEPS`).
 EngineStep = Literal[
-    "diarization", "transcription", "events", "emotion", "language", "voice", "noise"
+    "diarization",
+    "transcription",
+    "events",
+    "emotion",
+    "language",
+    "voice",
+    "noise",
+    "sound_quality",
 ]
 ANALYSIS_STEPS: tuple[AnalysisStep, ...] = (
     "vad",
@@ -53,11 +60,12 @@ ANALYSIS_STEPS: tuple[AnalysisStep, ...] = (
     "caption",
     "fingerprint",
     "noise",
+    "sound_quality",
 )
 
 
 Preset = Literal["fast", "balanced", "best"]
-FindSpans = Literal["auto", "off", "on"]
+FindSpans = Literal["auto", "on", "off"]
 
 
 class TimeRange(Wire):
@@ -202,7 +210,9 @@ class CleanRequest(Wire):
     strength: float = Field(default=1.0, ge=0.0, le=1.0)
     normalize_lufs: float | None = Field(default=None, ge=-40.0, le=-5.0)
     score_quality: bool = Field(
-        default=True, description="Score speech quality of the cleaned audio (and the original)"
+        default=True,
+        description="Score speech quality of the cleaned audio (and the original), and rate the sound "
+        "of both when `sound_quality` is one of the steps in the settings",
     )
 
 
@@ -224,10 +234,11 @@ class SeparateRequest(Wire):
     sound_spans: list[TimeRange] = Field(
         default_factory=list, max_length=64, description="Where the sound is, when that is known"
     )
-    # `on` insists that the engine looks, which none has a model for yet: accepted, and not offered.
-    find_spans: Literal["auto", "off"] | SkipJsonSchema[Literal["on"]] = Field(
+    find_spans: FindSpans = Field(
         default="auto",
-        description="auto: the engine looks for the sound itself when it can and no places are given",
+        description="auto: the engine looks for the sound itself when it can and no places are given; "
+        "on: it looks in any case, and adds what it finds to the places given; off: it does not look. "
+        "It looks in at most four hours at once",
     )
     preset: Preset = "balanced"
     keep_residual: bool = True
@@ -263,6 +274,12 @@ class SeparationTool(SoundTool):
     find_spans: list[FindSpans] = Field(
         description="The values of `find_spans` that this engine serves; `on` only with a model for it"
     )
+    find_spans_reason: str | None = Field(
+        default=None,
+        description="Why the engine does not look for the sound itself; empty when it does, and while it "
+        "does not answer",
+    )
+    find_spans_max_s: float = Field(description="The longest part in which it looks for a sound")
 
 
 class SoundTools(BaseModel):

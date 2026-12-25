@@ -41,7 +41,7 @@ A label class can have its own one-character key.
 
 ## Measure
 
-The **Measure** tab shows voice measurements: pitch, formants, clarity (harmonics-to-noise ratio),
+The **Measure** tab shows the [sound quality](./analysis.md#quality-scores) and voice measurements: pitch, formants, clarity (harmonics-to-noise ratio),
 jitter and shimmer. Measure a selection of up to 30 seconds, or each speaker. A selection is measured with
 Praat, on the CPU. Each speaker is measured by the audio engine, over all turns but at most the first minute of
 one; without the engine, figures from before stay and no new ones are made. The two ways differ a little, so

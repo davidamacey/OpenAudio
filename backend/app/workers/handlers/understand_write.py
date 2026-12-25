@@ -18,6 +18,7 @@ from app.engine.speech_result import Notice
 from app.jobs.params import UnderstandParams
 from app.ml.runtime import Span
 from app.repositories import analysis as repo
+from app.repositories import quality as quality_repo
 from app.repositories import run_scores
 from app.repositories import speakers as speakers_repo
 from app.schemas.recordings import EngineStep
@@ -39,6 +40,7 @@ _TASKS: Final[dict[EngineStep, ModelTask]] = {
     "language": ModelTask.language,
     "voice": ModelTask.voice,
     "noise": ModelTask.noise,
+    "sound_quality": ModelTask.sound_quality,
 }
 
 
@@ -180,6 +182,8 @@ def _write_slot(
         db, recording_id, outcome.found.voices, outcome.found.params["rules_version"]
     ):
         written.notices.append(Notice(NO_SPEAKERS))
+    if outcome.found.quality is not None:
+        quality_repo.upsert_sound(db, recording_id, outcome.found.quality)
     if outcome.table is not None:
         run_scores.add(db, run_id, outcome.table)
     written.unused += repo.make_current(db, run_id)
@@ -243,9 +247,9 @@ def describe(
 
 
 def _sentence(o: Outcome) -> str:
-    why = in_words(o.end.reason or "")
+    why, step = in_words(o.end.reason or ""), o.step.replace("_", " ")
     if o.found is None:
-        return f"No {o.step} result: {why}."
+        return f"No {step} result: {why}."
     if not o.kept:
-        return f"The new {o.step} result is not complete, so the earlier one stays: {why}."
+        return f"The new {step} result is not complete, so the earlier one stays: {why}."
     return o.found.said if o.end.reason is None else f"{o.found.said} Not complete: {why}."

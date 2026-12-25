@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 from uuid import uuid4
 
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.api.app import create_app
 from app.core.config import Settings, get_settings
-from app.core.errors import Conflict
+from app.core.errors import Conflict, Invalid
 from app.db.enums import JobKind, JobStatus, ModelTask, RequestedVia
 from app.db.session import get_db
 from app.engine._gen import engine_pb2 as pb
@@ -94,12 +95,10 @@ def test_a_seed_of_the_engine_can_be_asked_for_again() -> None:
     assert SeparateRequest(prompt="a dog", seed=2**64 - 1).seed == 2**64 - 1
 
 
-def test_looking_for_the_places_at_any_cost_is_offered_nowhere() -> None:
-    """No engine has a model for it; a caller of the contract that asks all the same gets the reason."""
+def test_the_search_for_the_places_is_a_choice_of_the_contract() -> None:
     assert SeparateRequest.model_validate({"prompt": "a", "find_spans": "on"}).find_spans == "on"
     field = SeparateRequest.model_json_schema()["properties"]["find_spans"]
-    assert field["enum"] == ["auto", "off"] and field["default"] == "auto"
-    assert "find_spans" not in tool.OPERATIONS["separate"].summary
+    assert field["enum"] == ["auto", "on", "off"] and field["default"] == "auto"
 
 
 # --- stored jobs ------------------------------------------------------------------------------------
@@ -276,26 +275,98 @@ def on(name: str) -> pb.CapabilityStatus:
     return pb.CapabilityStatus(name=name, state="on")
 
 
+NO_SEARCH = "no search for the places of a sound: "
+
+
 @pytest.mark.parametrize(
-    ("features", "spans", "offered"),
+    ("spans", "why"),
     [
-        ([], None, ["auto", "off"]),
-        ([], off("sound_spans", "not_offered"), ["auto", "off"]),
-        (["jobs.analysis.sound_spans"], off("sound_spans", "paused"), ["auto", "off"]),
-        (["jobs.analysis.sound_spans"], on("sound_spans"), ["auto", "off", "on"]),
+        (None, "the engine does not offer it"),
+        (off("sound_spans", "not_offered"), "the engine does not offer it"),
+        (off("sound_spans", "not_installed"), "its model is not installed on the engine"),
+        (off("sound_spans", "paused"), "it is paused on the engine"),
+        (on("sound_spans"), None),
     ],
 )
 def test_looking_for_the_places_is_offered_by_the_engine_alone(
-    engine: FakeEngine,
-    features: list[str],
-    spans: pb.CapabilityStatus | None,
-    offered: list[str],
+    engine: FakeEngine, spans: pb.CapabilityStatus | None, why: str | None
 ) -> None:
-    engine.features = ["media.separate", "media.denoise", *features]
+    """By its capability alone: no job looks for places, so it advertises no feature for it."""
+    engine.features = ["media.separate", "media.denoise"]
     engine.capabilities = [spans] if spans else []
-    found = sound_tools.tools()
-    assert found.separation.ready and found.enhance.ready
-    assert found.separation.find_spans == offered
+    found = sound_tools.tools().separation
+    assert found.ready
+    assert found.find_spans == (["auto", "off"] if why else ["auto", "on", "off"])
+    assert found.find_spans_reason == (why and NO_SEARCH + why)
+
+
+def test_the_feature_of_a_job_is_no_search_before_a_separation(engine: FakeEngine) -> None:
+    engine.features = ["media.separate", "jobs.analysis.sound_spans"]
+    assert sound_tools.tools().separation.find_spans == ["auto", "off"]
+
+
+@pytest.mark.parametrize("ask", ["one", "batch", "tool"])
+def test_a_search_no_model_does_is_refused_at_once(
+    engine: FakeEngine, monkeypatch: pytest.MonkeyPatch, ask: str
+) -> None:
+    monkeypatch.setattr(analysis_defaults, "switched_off", lambda _db: frozenset())
+    engine.capabilities = [off("sound_spans", "not_installed", "pe-a-frame-small")]
+    body = SeparateRequest(prompt="a dog", find_spans="on")
+    params, via = body.model_dump(), RequestedVia.ui
+    batch = BatchRequest(recording_ids=[uuid4()], operation="separate", params=params)
+    calls: dict[str, Any] = {
+        "one": lambda: work.separate(NO_DB, uuid4(), body, via=via),
+        "batch": lambda: work.batch(NO_DB, batch, via=via),
+        "tool": lambda: tool._validate(
+            NO_DB, get_settings(), "separate", params, 0, tool._engine_off()
+        ),
+    }
+    with pytest.raises(Conflict) as refused:
+        calls[ask]()
+    assert str(refused.value) == NO_SEARCH + "its model is not installed on the engine"
+    assert refused.value.code == "not_ready"
+
+
+HOURS = 3600.0
+SPAN = {"start_s": 1.0, "end_s": 2.0}
+
+
+@pytest.mark.parametrize(
+    ("finder", "duration_s", "asked", "told"),
+    [
+        (True, 5 * HOURS, {}, True),
+        (True, 4 * HOURS, {}, False),
+        (True, None, {}, False),  # the length is not known: the engine says it
+        (True, 5 * HOURS, {"end_s": 60.0}, False),
+        (True, 5 * HOURS, {"start_s": 60.0}, True),
+        (True, 5 * HOURS, {"sound_spans": [SPAN]}, False),
+        (True, 5 * HOURS, {"sound_spans": [SPAN], "find_spans": "on"}, True),
+        (True, 5 * HOURS, {"find_spans": "off"}, False),
+        (False, 5 * HOURS, {}, False),  # without a model `auto` does not look
+    ],
+)
+def test_a_recording_too_long_to_search_is_told_before_the_call(
+    engine: FakeEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    finder: bool,
+    duration_s: float | None,
+    asked: dict[str, Any],
+    told: bool,
+) -> None:
+    engine.capabilities = [on("sound_spans") if finder else off("sound_spans", "not_installed")]
+    rec = SimpleNamespace(duration_s=duration_s)
+    monkeypatch.setattr(work, "_ready", lambda _db, _id: rec)
+    monkeypatch.setattr(work, "_check_range", lambda *_: None)
+    monkeypatch.setattr(work, "_single", lambda *_: "queued")
+    body = SeparateRequest.model_validate({"prompt": "a dog", **asked})
+
+    said = "queued"
+    try:
+        work.separate(NO_DB, uuid4(), body, via=RequestedVia.ui)
+    except Invalid as refused:
+        said = str(refused)
+    assert said == (sound_tools.TOO_LONG_TO_SEARCH if told else "queued")
+    assert "at most 4 hours at once" in sound_tools.TOO_LONG_TO_SEARCH
 
 
 def test_the_page_is_told_what_a_request_would_be_told(engine: FakeEngine) -> None:
@@ -313,6 +384,7 @@ def test_an_engine_that_does_not_answer_is_no_reason_to_offer_less(engine: FakeE
     engine.major = 2
     found = sound_tools.tools()
     assert found.separation.ready and found.separation.find_spans == ["auto", "off"]
+    assert found.separation.find_spans_reason is None, "nobody knows"
 
 
 def _get(path: str, token: str, headers: dict[str, str]) -> Response:
@@ -337,6 +409,8 @@ def test_the_route_answers_who_its_neighbours_answer() -> None:
             "ready": False,
             "reason": f"no sound separation: {not_deployed}",
             "find_spans": ["auto", "off"],
+            "find_spans_reason": f"no search for the places of a sound: {not_deployed}",
+            "find_spans_max_s": 14400.0,
         },
     }
     rebound = {"Host": "rebind.evil.example:5473", "Sec-Fetch-Site": "same-origin"}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { MadeBy, Recording } from '../api/models';
+import type { FindSpans, MadeBy, Recording, SeparationTool } from '../api/models';
 import {
   detailsOf,
   emptyForm,
@@ -18,7 +18,7 @@ const form = (over: Partial<SeparationForm> = {}): SeparationForm => ({
   ...over,
 });
 const TODAY = ['auto', 'off'] as const;
-const LATER = ['auto', 'off', 'on'] as const;
+const LATER = ['auto', 'on', 'off'] as const;
 const SEED = '9223372036854775813'; // 2^63 + 5: a number would lose its last digits
 
 const made: MadeBy = {
@@ -84,7 +84,37 @@ describe('requestOf', () => {
 it('offers the search for places once the engine serves it', () => {
   expect(findChoices(undefined)).toEqual([]);
   expect(findChoices([...TODAY])).toEqual([]);
-  expect(findChoices([...LATER]).map((c) => c.value)).toEqual(['auto', 'off', 'on']);
+  expect(findChoices([...LATER]).map((c) => c.value)).toEqual(['auto', 'on', 'off']);
+});
+
+describe('a part too long to be searched', () => {
+  const tool = (find_spans: FindSpans[]): SeparationTool => ({
+    ready: true,
+    find_spans,
+    find_spans_max_s: 14400,
+  });
+  const span = { start: 30, end: 31 };
+  const hours = 3600;
+  it.each<[boolean, number, Partial<SeparationForm>]>([
+    [true, 5 * hours, {}],
+    [false, 4 * hours, {}],
+    [false, 5 * hours, { findSpans: 'off' }],
+    [false, 5 * hours, { spans: [span] }],
+    [true, 5 * hours, { spans: [span], findSpans: 'on' }],
+    [false, 5 * hours, { part: true, from: '0', to: '60' }],
+  ])('%s: is said before the request (%s s, %j)', (told, duration, over) => {
+    const said = problemOf(form(over), duration, tool([...LATER]));
+    expect(said).toBe(
+      told
+        ? 'The engine looks for a sound in at most 4 hours at once. Work on a shorter part, or mark the places yourself.'
+        : ''
+    );
+  });
+
+  it('says nothing for an engine that does not look', () => {
+    expect(problemOf(form(), 5 * hours, tool([...TODAY]))).toBe('');
+    expect(problemOf(form(), 5 * hours, undefined)).toBe('');
+  });
 });
 
 describe('problemOf', () => {
@@ -154,6 +184,7 @@ it('says how a result was made in words', () => {
     Description: 'a dog',
     'Worked on': '0:05.000 to 1:00.000',
     'Marked places': '0:06.000 to 0:07.000',
+    'Find the sound': 'When no place is marked',
     Quality: 'Best',
     Seed: SEED,
     Model: 'sam-audio-small, revision r7',

@@ -35,7 +35,7 @@ export const JOBS: Record<ModelInfo['task'], ModelJob> = {
     icon: 'sliders-horizontal',
     tint: 'bg-accent-soft text-accent-text',
   },
-  quality: { name: 'Quality score', icon: 'gauge', tint: 'bg-speaker-2/15 text-speaker-2' },
+  quality: { name: 'Speech quality', icon: 'gauge', tint: 'bg-speaker-2/15 text-speaker-2' },
   language: {
     name: 'Language per segment',
     icon: 'languages',
@@ -61,6 +61,11 @@ export const JOBS: Record<ModelInfo['task'], ModelJob> = {
     name: 'Finding a sound you name',
     icon: 'crosshair',
     tint: 'bg-speaker-5/15 text-speaker-5',
+  },
+  sound_quality: {
+    name: 'Sound quality',
+    icon: 'gauge',
+    tint: 'bg-speaker-3/15 text-speaker-3',
   },
   noise: { name: 'Background noise', icon: 'volume-x', tint: 'bg-speaker-6/15 text-speaker-6' },
 };

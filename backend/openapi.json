@@ -2,7 +2,7 @@
   "components": {
     "schemas": {
       "Aesthetics": {
-        "description": "Audiobox Aesthetics, about 1 to 10: production quality, production complexity, content\nenjoyment, content usefulness.",
+        "description": "Four ratings of the sound by one model, about 1 to 10 each, as it gives them. They compare\nrecordings and judge none.",
         "properties": {
           "ce": {
             "anyOf": [
@@ -13,6 +13,7 @@
                 "type": "null"
               }
             ],
+            "description": "Content enjoyment",
             "title": "Ce"
           },
           "cu": {
@@ -24,7 +25,43 @@
                 "type": "null"
               }
             ],
+            "description": "Content usefulness",
             "title": "Cu"
+          },
+          "licence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence"
+          },
+          "licence_use": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the licence allows, as the audio engine's code",
+            "title": "Licence Use"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for ratings made before the audio engine did this",
+            "title": "Model"
           },
           "pc": {
             "anyOf": [
@@ -35,6 +72,7 @@
                 "type": "null"
               }
             ],
+            "description": "Production complexity",
             "title": "Pc"
           },
           "pq": {
@@ -46,7 +84,19 @@
                 "type": "null"
               }
             ],
+            "description": "Production quality",
             "title": "Pq"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
           }
         },
         "title": "Aesthetics",
@@ -99,7 +149,8 @@
                 "emotion",
                 "language",
                 "voice",
-                "noise"
+                "noise",
+                "sound_quality"
               ],
               "type": "string"
             },
@@ -124,7 +175,8 @@
                 "voice",
                 "caption",
                 "fingerprint",
-                "noise"
+                "noise",
+                "sound_quality"
               ],
               "type": "string"
             },
@@ -230,7 +282,8 @@
                 "voice",
                 "caption",
                 "fingerprint",
-                "noise"
+                "noise",
+                "sound_quality"
               ],
               "type": "string"
             },
@@ -997,7 +1050,7 @@
           },
           "score_quality": {
             "default": true,
-            "description": "Score speech quality of the cleaned audio (and the original)",
+            "description": "Score speech quality of the cleaned audio (and the original), and rate the sound of both when `sound_quality` is one of the steps in the settings",
             "title": "Score Quality",
             "type": "boolean"
           },
@@ -1307,7 +1360,8 @@
                     "emotion",
                     "language",
                     "voice",
-                    "noise"
+                    "noise",
+                    "sound_quality"
                   ],
                   "type": "string"
                 },
@@ -2922,7 +2976,8 @@
           "fingerprint",
           "voice",
           "sound_spans",
-          "noise"
+          "noise",
+          "sound_quality"
         ],
         "title": "ModelTask",
         "type": "string"
@@ -2945,6 +3000,7 @@
               "describe",
               "ask",
               "quality",
+              "sound_quality",
               "languages",
               "voice",
               "find"
@@ -3396,8 +3452,16 @@
             "type": "string"
           },
           "scorer": {
-            "title": "Scorer",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model of the speech score; null when speech was not scored",
+            "title": "Scorer"
           },
           "speech_mos": {
             "anyOf": [
@@ -3425,7 +3489,6 @@
         },
         "required": [
           "speech_s",
-          "scorer",
           "scored_at",
           "windows"
         ],
@@ -3434,53 +3497,9 @@
       },
       "QualityWindow": {
         "properties": {
-          "ce": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ce"
-          },
-          "cu": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cu"
-          },
           "end_s": {
             "title": "End S",
             "type": "number"
-          },
-          "pc": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pc"
-          },
-          "pq": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pq"
           },
           "speech_mos": {
             "anyOf": [
@@ -3924,6 +3943,18 @@
                 "type": "null"
               }
             ]
+          },
+          "sound_quality_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the newest rating of the sound has no result, or a part of one: a sentence",
+            "title": "Sound Quality Reason"
           }
         },
         "title": "RecordingQuality",
@@ -4145,9 +4176,10 @@
           },
           "find_spans": {
             "default": "auto",
-            "description": "auto: the engine looks for the sound itself when it can and no places are given",
+            "description": "auto: the engine looks for the sound itself when it can and no places are given; on: it looks in any case, and adds what it finds to the places given; off: it does not look. It looks in at most four hours at once",
             "enum": [
               "auto",
+              "on",
               "off"
             ],
             "title": "Find Spans",
@@ -4237,8 +4269,8 @@
           "find_spans": {
             "enum": [
               "auto",
-              "off",
-              "on"
+              "on",
+              "off"
             ],
             "title": "Find Spans",
             "type": "string"
@@ -4326,13 +4358,30 @@
             "items": {
               "enum": [
                 "auto",
-                "off",
-                "on"
+                "on",
+                "off"
               ],
               "type": "string"
             },
             "title": "Find Spans",
             "type": "array"
+          },
+          "find_spans_max_s": {
+            "description": "The longest part in which it looks for a sound",
+            "title": "Find Spans Max S",
+            "type": "number"
+          },
+          "find_spans_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the engine does not look for the sound itself; empty when it does, and while it does not answer",
+            "title": "Find Spans Reason"
           },
           "ready": {
             "title": "Ready",
@@ -4352,7 +4401,8 @@
         },
         "required": [
           "ready",
-          "find_spans"
+          "find_spans",
+          "find_spans_max_s"
         ],
         "title": "SeparationTool",
         "type": "object"
@@ -4771,6 +4821,7 @@
               "describe",
               "ask",
               "quality",
+              "sound_quality",
               "languages",
               "voice",
               "find"
@@ -15020,6 +15071,7 @@
                       "describe",
                       "ask",
                       "quality",
+                      "sound_quality",
                       "languages",
                       "voice",
                       "find"

@@ -146,6 +146,11 @@ def _whole(partial: _Partial, last: FileMessage) -> Produced:
 # text. That text is matched here to choose a sentence of ours and never shown; one it words differently
 # gets the general sentence.
 _BY_TEXT: Final[tuple[tuple[str, str], ...]] = (
+    (
+        "^the search for the sound's spans",
+        "the sound could not be looked for by this description; word it differently, "
+        "or mark the places yourself",
+    ),
     ("the prompt has", "the description is too long for the model; use fewer words, in English"),
     ("prompt must hold", "describe the sound in English, in at most 200 characters"),
     ("span starts after", "the chosen range is outside the recording"),
@@ -155,12 +160,20 @@ _BY_TEXT: Final[tuple[tuple[str, str], ...]] = (
     ("holds no audio", "this recording has no audio"),
     ("at most \\d+ channels", "this recording has more channels than the engine takes"),
 )
+_SEARCH_LIMIT: Final = re.compile(
+    r"longer than the (\d+) seconds in which a sound's spans are looked for"
+)
 _LIMIT: Final = re.compile(r"longer than the (\d+) seconds")
 
 
 def refusal_in_words(exc: EngineRefused, *, finding_spans: bool = False) -> str:
     """Why the engine does not do it, for the user. `finding_spans`: it was told to look for the places of
     the sound itself, which only an engine with a model for that does."""
+    if (most_searched := _SEARCH_LIMIT.search(exc.detail)) is not None:
+        return (
+            f"the engine looks for a sound in at most {_length(int(most_searched[1]))} at once; "
+            "choose a shorter part, or mark the places yourself"
+        )
     limit = _LIMIT.search(exc.detail)
     if exc.reason == "DURATION_LIMIT" or limit is not None:
         most = f"at most {_length(int(limit[1]))}" if limit is not None else "less"
@@ -179,4 +192,6 @@ def refusal_in_words(exc: EngineRefused, *, finding_spans: bool = False) -> str:
 
 
 def _length(seconds: int) -> str:
+    if seconds >= 7200 and seconds % 3600 == 0:
+        return f"{seconds // 3600} hours"
     return f"{seconds // 60} minutes" if seconds >= 120 else f"{seconds} seconds"

@@ -43,7 +43,7 @@ export const KIND_LABEL: Record<JobKind, string> = {
   batch: 'Batch',
   pipeline: 'Chat tool request',
   language: 'Language',
-  quality: 'Quality score',
+  quality: 'Speech quality',
   embed: 'Search index',
   voice: 'Voice measurements',
   caption: 'Captions',

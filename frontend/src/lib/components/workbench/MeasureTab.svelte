@@ -1,4 +1,4 @@
-<!-- Voice figures: of the picked range, and of each speaker. -->
+<!-- Voice figures: of the picked range, and of each speaker; and the quality of the sound. -->
 <script lang="ts">
   import { errorText } from '#lib/api/client.js';
   import type { Measure, Speaker } from '#lib/api/models.js';
@@ -14,6 +14,7 @@
   import Icon from '../ui/Icon.svelte';
   import Skeleton from '../ui/Skeleton.svelte';
   import OperationJob from './OperationJob.svelte';
+  import SoundQuality from './SoundQuality.svelte';
 
   let { workbench }: { workbench: Workbench } = $props();
 
@@ -161,4 +162,6 @@
       {running ? 'Measuring' : tables.length ? 'Measure again' : 'Measure each speaker'}
     </button>
   </section>
+
+  <SoundQuality {workbench} />
 </div>

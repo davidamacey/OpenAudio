@@ -27,7 +27,6 @@ from app.ml.runtime import Diarization, Span, Transcript
 _NO_STEP: Final = "no step asks for it yet"
 _OF_THE_ENGINE: Final = "a measurement of the engine's own work"
 NOT_KEPT: Final[dict[str, str]] = {
-    "Analysis.quality": _NO_STEP,
     "Analysis.embeddings": _NO_STEP,
     "Analysis.sound_spans": _NO_STEP,
     "TurnVoice.id": "a joined job answers for the turns of its first request; the time finds the speaker",
@@ -38,6 +37,9 @@ NOT_KEPT: Final[dict[str, str]] = {
     "TurnVoice.speech_over_noise_db": "the report has the median; no layer shows one per turn",
     "SoundEvent.speaker": "only a job that finds the speakers itself names them",
     "LanguageWindow.id": "a language belongs to a time, not to a speaker",
+    "QualityWindow.id": "no window is named for it, so there is one entry, of the whole recording",
+    "QualityWindow.start_s": "the start of the recording",
+    "QualityWindow.end_s": "the end of the recording",
     "NoiseReport.windows": "no table for it yet",
     "AnalysisSlotReport.message": "text for a log; the reason is kept",
     "AnalysisSlotReport.seconds": _OF_THE_ENGINE,
@@ -54,6 +56,8 @@ _DIMENSIONS: Final = frozenset({"arousal", "valence", "dominance"})
 EMOTION_THRESHOLD: Final = 0.5
 # The label of a loud sound that is none of the named events.
 _LOUD: Final = "loud_sound"
+# The measures of the sound quality model, in the order it gives them.
+SOUND_QUALITY: Final = ("enjoyment", "usefulness", "complexity", "production_quality")
 # How much of a turn the engine's voice report covers at most (`VoiceReport` in the contract).
 REPORT_MAX_S: Final = 60.0
 
@@ -89,7 +93,8 @@ class SlotEnd:
 class Found:
     """The results of one part of a job: annotation rows without their recording, run and speaker, what
     else the run keeps, the scores of every window, and a sentence for the job. Of the speech parts and
-    the voice measures, what was found, whose rows depend on what is stored."""
+    the voice measures, what was found, whose rows depend on what is stored. Of the sound quality, its
+    four scores."""
 
     said: str
     rows: list[dict[str, Any]] = field(default_factory=list)
@@ -99,6 +104,7 @@ class Found:
     transcript: Transcript | None = None
     # Measured turns, which become a summary of each speaker once it is known whose they are.
     voices: Sequence[tuple[Span, Measurement]] | None = None
+    quality: dict[str, float] | None = None
 
     @property
     def count(self) -> int:
@@ -106,6 +112,8 @@ class Found:
             return len(self.voices)
         if self.speakers is not None:
             return len(self.speakers.turns)
+        if self.quality is not None:
+            return len(self.quality)
         return len(self.rows if self.transcript is None else self.transcript.segments)
 
 
@@ -354,12 +362,23 @@ def _measurement(turn: pb.TurnVoice) -> Measurement | None:
     )
 
 
+def _sound_quality(analysis: pb.Analysis, _windows: Sequence[TurnWindow]) -> Found:
+    if len(analysis.quality) != 1:
+        raise ValueError(f"{len(analysis.quality)} ratings of one recording")
+    scores = {s.label: s.score for s in analysis.quality[0].scores}
+    if scores.keys() != set(SOUND_QUALITY) or not all(map(math.isfinite, scores.values())):
+        raise ValueError("a rating without its four scores")
+    rated = ", ".join(f"{name.replace('_', ' ')} {scores[name]:.1f}" for name in SOUND_QUALITY)
+    return Found(f"Sound quality, about 1 to 10 each: {rated}.", quality=scores)
+
+
 _READERS: Final[Mapping[str, Callable[[pb.Analysis, Sequence[TurnWindow]], Found]]] = {
     "events": _events,
     "affect": _emotion,
     "language": _language,
     "noise": _noise,
     "delivery": _voice,
+    "quality": _sound_quality,
 }
 
 

@@ -9,13 +9,13 @@ The **Settings** page holds the analysis defaults. They are stored in the databa
 | Setting | Meaning |
 | --- | --- |
 | Analyze every upload | Run the chosen steps after each upload or import. On by default. |
-| Steps | Which [analysis steps](../user-guide/analysis.md) run. The default is speech detection, speakers, measurements, quality score and search by description. |
+| Steps | Which [analysis steps](../user-guide/analysis.md) run. The default is speech detection, speakers, measurements, speech quality and search by description. **Sound quality** is off until you tick it, and needs its model on the audio engine. |
 | Spoken language | Fix the language, or leave it to detection. |
 | Number of speakers | A fixed number or a range. |
 | Thresholds | How sure the sound-event and speech models must be. |
 
 `engine_steps_off` in `PUT /api/v1/settings` switches off steps of the audio engine (`events`, `emotion`,
-`language`, `voice`, `noise`). With an engine they then run nowhere, and a request for one says that it is switched off. It
+`language`, `voice`, `noise`, `sound_quality`). With an engine they then run nowhere, and a request for one says that it is switched off. It
 has no control on the page. Jobs from a chat tool follow it too.
 
 The duplicate check runs on every upload.

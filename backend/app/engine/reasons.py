@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Final
 
 from app.engine.analysis_result import MALFORMED, NO_REPORT
-from app.engine.capability import AFTER_RESTART
+from app.engine.capability import AFTER_RESTART, SPAN_FINDER
 
 # The engine's word for a step without speech, also used when nobody looked for any.
 NO_TURNS: Final = "no_turns"
@@ -78,8 +78,14 @@ def notice_in_words(code: str, detail: str = "") -> str:
     return f"Note: {said}{f' ({detail})' if detail else ''}."
 
 
-# What a job of `capability.SOUND` does, by its model task.
-_SOUND_NAMES: Final = {"enhance": "noise removal", "separation": "sound separation"}
+# What a job of `capability.SOUND` does, by its model task, what a separation may do before it, and
+# a step whose name is no word.
+_SOUND_NAMES: Final = {
+    "enhance": "noise removal",
+    "separation": "sound separation",
+    "sound_quality": "sound quality",
+    SPAN_FINDER: "search for the places of a sound",
+}
 
 
 def off_in_words(task: str, reason: str) -> str:

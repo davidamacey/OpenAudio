@@ -21,7 +21,7 @@ from app.engine.routing import Route, sound_route
 from app.jobs.params import CleanParams, SeparateParams
 from app.repositories import analysis as repo
 from app.repositories import quality as quality_repo
-from app.schemas.recordings import SeparateRequest
+from app.schemas.recordings import AnalysisStep, SeparateRequest
 from app.sound import audio as media_audio
 from app.sound import ffmpeg
 from app.workers.context import JobContext, JobFailed, NewChild, RecordingRef
@@ -90,12 +90,23 @@ def run_clean(ctx: JobContext) -> None:
 
 
 def _queue_quality(db: Session, child_id: int, parent_id: int) -> None:
-    """Score the cleaned audio, and the original when it has no score yet, so the two compare."""
+    """Score the cleaned audio, and the original where it has no score yet, so the two compare. The sound
+    is rated too when the settings have it among the steps of an upload."""
+    from app.services import analysis_defaults, engine_steps
     from app.services.work import queue_steps
 
-    queue_steps(db, child_id, ["quality"], via=RequestedVia.ui)
-    if quality_repo.of(db, parent_id) is None:
-        queue_steps(db, parent_id, ["quality"], via=RequestedVia.ui)
+    chosen = set(analysis_defaults.load(db).steps) & engine_steps.on_engine()
+    rates = "sound_quality" in chosen - analysis_defaults.switched_off(db)
+    also: list[AnalysisStep] = ["sound_quality"] if rates else []
+    queue_steps(db, child_id, ["quality", *also], via=RequestedVia.ui)
+    before = quality_repo.of(db, parent_id)
+    missing: list[AnalysisStep] = []
+    if before is None or before.scorer is None:
+        missing.append("quality")
+    if before is None or before.aes_pq is None:
+        missing += also
+    if missing:
+        queue_steps(db, parent_id, missing, via=RequestedVia.ui)
 
 
 def run_separate(ctx: JobContext) -> None:

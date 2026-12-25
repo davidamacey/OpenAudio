@@ -74,6 +74,15 @@ def test_the_voice_is_measured_on_the_turns() -> None:
     assert not others.delivery and not others.voice_report
 
 
+def test_the_quality_is_of_the_whole_recording() -> None:
+    """With windows for it the engine would score each and not the recording."""
+    alone = ask(["quality"])
+    assert needed_features(alone) == {"jobs.analysis.quality"}
+    assert alone.analysis.quality == "auto" and not alone.analysis.windows
+    beside = ask(["quality", "affect"]).analysis.windows
+    assert [list(w.slots) for w in beside] == [["affect"]] * 3
+
+
 def test_events_alone_send_no_turns() -> None:
     assert not ask(["events"]).analysis.windows
 

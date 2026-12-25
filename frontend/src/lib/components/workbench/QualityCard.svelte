@@ -8,6 +8,7 @@
   import { analyze, getQuality } from '#lib/api/recordings.js';
   import { startJob } from '#lib/jobActions.js';
   import { isFinished } from '#lib/jobs.js';
+  import { RATINGS } from '#lib/soundQuality.js';
   import { jobStore } from '#lib/stores/jobs.svelte.js';
   import ErrorState from '../ui/ErrorState.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -22,10 +23,11 @@
     delta?: Delta;
   }[] = [
     { label: 'Speech (1 to 5)', read: (s) => s.speech_mos, delta: 'speech_mos' },
-    { label: 'Production', read: (s) => s.aesthetics?.pq, delta: 'aes_pq' },
-    { label: 'Complexity', read: (s) => s.aesthetics?.pc },
-    { label: 'Enjoyment', read: (s) => s.aesthetics?.ce },
-    { label: 'Usefulness', read: (s) => s.aesthetics?.cu },
+    ...RATINGS.map(({ key, label }) => ({
+      label,
+      read: (s: QualityScore) => s.aesthetics?.[key],
+      ...(key === 'pq' && { delta: 'aes_pq' as const }),
+    })),
   ];
 
   let report = $state.raw<RecordingQuality | null>(null);
@@ -35,9 +37,12 @@
   const waiting = new SvelteSet<string>();
 
   const ids = $derived([recording.id, recording.parent_id].filter((id) => id != null));
+  /** The sound may be rated and the speech not scored. */
+  const scored = (score: QualityScore | null | undefined) => !!score?.scorer;
   const unscored = $derived(
-    !!report && (!report.current || (!!recording.parent_id && !report.parent))
+    !!report && (!scored(report.current) || (!!recording.parent_id && !scored(report.parent)))
   );
+  const rated = $derived(!!report?.current?.aesthetics || !!report?.parent?.aesthetics);
   const show = (value: number | null | undefined) => (value == null ? 'none' : value.toFixed(1));
 
   function watch(job: Job) {
@@ -71,8 +76,8 @@
     if (starting || waiting.size) return;
     starting = true;
     const missing = [
-      !report?.current ? recording.id : null,
-      !report?.parent ? recording.parent_id : null,
+      !scored(report?.current) ? recording.id : null,
+      !scored(report?.parent) ? recording.parent_id : null,
     ].filter((id) => id != null);
     for (const id of missing) {
       const job = await startJob(() => analyze(id, ['quality']));
@@ -101,7 +106,7 @@
         </tr>
       </thead>
       <tbody>
-        {#each ROWS as row (row.label)}
+        {#each rated ? ROWS : ROWS.slice(0, 1) as row (row.label)}
           {const change = $derived(row.delta ? report?.delta?.[row.delta] : null)}
           <tr class="border-b border-line last:border-0">
             <th class="py-1 text-left font-normal text-fg-2">{row.label}</th>
@@ -113,7 +118,14 @@
             </td>
             <td class="py-1 text-right tabular-nums">
               {#if change != null}
-                <span class="chip {change >= 0 ? 'chip-success' : 'chip-warn'}">
+                <!-- Only the speech score has a better and a worse end. -->
+                <span
+                  class="chip {row.delta === 'speech_mos'
+                    ? change >= 0
+                      ? 'chip-success'
+                      : 'chip-warn'
+                    : ''}"
+                >
                   {change >= 0 ? '+' : ''}{change.toFixed(1)}
                 </span>
               {/if}
@@ -123,7 +135,9 @@
       </tbody>
     </table>
     <p class="text-caption text-fg-3">
-      Speech is how clean the voice sounds. The other scores run from 1 to 10.
+      Speech is how clean the voice sounds.{rated
+        ? " The other scores are a model's impression of the sound, about 1 to 10."
+        : ''}
     </p>
   {:else}
     <p class="text-meta text-fg-3">Not scored yet.</p>

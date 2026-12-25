@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import re
 
+import pytest
 from alembic import command
 from alembic.config import Config
 
@@ -67,13 +68,14 @@ def _types_made(statements: list[str]) -> dict[str, list[str]]:
 
 
 ENGINE_RUNS = "0004_remove_synthetic:0005_engine_runs"
+SOUND_QUALITY = "0008_recording_loudness:0009_sound_quality"
 # In the database since 0005, in the application with the handler of each (apps-45, apps-49).
 WITHOUT_HANDLER = ["find_sound"]
 
 
-def _values_added(statements: list[str]) -> dict[str, list[str]]:
+def _values_added() -> dict[str, list[str]]:
     added: dict[str, list[str]] = {}
-    for s in statements:
+    for s in _statements("upgrade", ENGINE_RUNS) + _statements("upgrade", SOUND_QUALITY):
         if m := re.fullmatch(r"ALTER TYPE (\w+) ADD VALUE IF NOT EXISTS '(\w+)'", s):
             added.setdefault(m[1], []).append(m[2])
     return added
@@ -81,7 +83,7 @@ def _values_added(statements: list[str]) -> dict[str, list[str]]:
 
 def test_the_types_made_again_hold_the_values_of_the_application() -> None:
     made = _types_made(_statements("upgrade", REMOVAL))
-    added = _values_added(_statements("upgrade", ENGINE_RUNS))
+    added = _values_added()
     assert {name: values + added[name] for name, values in made.items()} == {
         "model_task": [m.value for m in ModelTask],
         "annotation_layer": [m.value for m in Layer],
@@ -89,8 +91,9 @@ def test_the_types_made_again_hold_the_values_of_the_application() -> None:
     }
 
 
-def test_the_engine_values_are_added_before_the_transaction() -> None:
-    statements = _statements("upgrade", ENGINE_RUNS)
+@pytest.mark.parametrize("revision", [ENGINE_RUNS, SOUND_QUALITY])
+def test_the_engine_values_are_added_before_the_transaction(revision: str) -> None:
+    statements = _statements("upgrade", revision)
     added = [i for i, s in enumerate(statements) if " ADD VALUE " in s]
     opened = [i for i, s in enumerate(statements) if s == "BEGIN"]
     closed = [i for i, s in enumerate(statements) if s == "COMMIT"]
@@ -111,7 +114,7 @@ def test_the_removal_is_one_transaction_that_locks_before_it_changes_rows() -> N
 def test_the_downgrade_puts_back_the_old_values_and_an_empty_column() -> None:
     statements = _statements("downgrade", RESTORE)
     made = _types_made(statements)
-    added = _values_added(_statements("upgrade", ENGINE_RUNS))
+    added = _values_added()
     for name, value, enum in (
         ("model_task", "antispoof", ModelTask),
         ("annotation_layer", "synthetic", Layer),

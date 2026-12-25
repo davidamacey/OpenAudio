@@ -23,13 +23,13 @@ from app.core.config import get_settings
 from app.core.errors import Conflict
 from app.db.enums import JobKind
 from app.engine._gen import engine_pb2 as pb
-from app.engine.capability import SOUND, SlotOff, finder_off, slots_off
+from app.engine.capability import SOUND, SPAN_FINDER, SlotOff, finder_off, slots_off
 from app.engine.client import get_client, get_sound_client
 from app.engine.errors import EngineError
 from app.engine.reasons import NOT_DEPLOYED, off_in_words
 from app.engine.routing import sound_route
 from app.jobs.params import ENGINE_STEPS
-from app.schemas.recordings import EngineStep
+from app.schemas.recordings import EngineStep, FindSpans
 
 log = logging.getLogger(__name__)
 # How long a failure stands before the engine is asked again; the client keeps an answer as long.
@@ -140,16 +140,30 @@ def why_sound_off() -> Mapping[str, SlotOff]:
     return off
 
 
-def finds_sound_spans() -> bool:
-    """Whether separation can look for the places of a sound itself, as the engine that would separate
-    advertises it: that one looks, whatever the other can do. No while that is not known."""
+@dataclass(frozen=True)
+class SpanFinder:
+    """Whether separation can look for the places of a sound itself. Neither `on` nor `off`: not known."""
+
+    on: bool = False
+    off: SlotOff | None = None
+
+
+def span_finder() -> SpanFinder:
+    """By the engine that would separate: that one looks, whatever the other can do."""
     if not (engines := _engines().values()):
-        return False
+        return SpanFinder(off=SlotOff(NOT_DEPLOYED))
     try:
         route = sound_route("separation", engines, _Asked.known)
     except EngineError:
-        return False
-    return not finder_off(route.capacity)
+        return SpanFinder()
+    off = finder_off(route.capacity)
+    return SpanFinder(on=off is None, off=off)
+
+
+def require_finder(asked: FindSpans, off: SlotOff | None) -> None:
+    """Refuse a separation that insists on a search nothing can do now, with the reason."""
+    if asked == "on" and off is not None:
+        raise Conflict(off_in_words(SPAN_FINDER, off.reason), code="not_ready")
 
 
 def require_sound(kind: JobKind) -> None:
