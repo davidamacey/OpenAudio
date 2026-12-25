@@ -143,16 +143,15 @@ def test_the_page_is_told_what_the_engine_that_separates_can_do(
         return list(sound_tools.tools().separation.find_spans)
 
     finder = pb.CapabilityStatus(name="sound_spans", state="on")
-    two.main.features += [SEPARATE, "jobs.analysis.sound_spans"]
+    two.main.features += [SEPARATE]
     two.main.capabilities = [finder]
     assert find_spans() == ["auto", "off"]
-    two.sound.features.append("jobs.analysis.sound_spans")
     two.sound.capabilities = [finder]
-    assert find_spans() == ["auto", "off", "on"]
+    assert find_spans() == ["auto", "on", "off"]
     two.sound.capabilities = [off("sound_spans", "not_installed")]
     assert find_spans() == ["auto", "off"]
     two.sound.features = [DENOISE]
-    assert find_spans() == ["auto", "off", "on"], "the first one separates now"
+    assert find_spans() == ["auto", "on", "off"], "the first one separates now"
     two.sound.capabilities = [off("noise_removal", "load_failed")]
     fresh()
     told = sound_tools.tools()

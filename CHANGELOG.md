@@ -36,6 +36,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An analysis by the audio engine is followed by one more reading of the file for its loudness (table
   `recording_loudness`), for playing and exporting at an even level later. Nothing shows it yet. A failure of it is
   a line in the log and never one of the analysis.
+- **Find the sound for me** on the Extract tab: the audio engine listens for the sound you describe and works on the
+  places where it hears it. You choose when no place is marked, always or never (`find_spans`). Where the engine has no
+  model for it, the tab and `GET /api/v1/sound-tools` (`find_spans_reason`) say why, and a request that insists is
+  refused with that sentence. More than 4 hours at once is refused before the engine is asked.
+- Analysis step `sound_quality`, off by default: enjoyment, usefulness, complexity and production quality of the whole
+  recording, about 1 to 10 each, from the audio engine. The Measure tab shows them with their meaning, the model and its
+  licence, or why there are none. `GET /recordings/{id}/quality` has the same (`aesthetics.model`,
+  `sound_quality_reason`), and `/v1` has the operation `sound_quality`.
 - Analysis step `noise`, which only the engine does: how far speech is above the background, and loud sounds.
 - Database tables for runs made by that engine: which analysis it was, how it ended and why something is
   missing, the engine's version, what the model's licence allows, and the scores of every window (a file in
@@ -62,6 +70,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The quality step scores speech only (Distill-MOS). The four ratings by Audiobox Aesthetics come from the audio engine,
+  in the step `sound_quality`, so a server whose engine lacks that model gets no new ones; those already there stay.
+  Cleaning rates the sound too only when `sound_quality` is one of the steps in the settings. In the API, `scorer` may be
+  empty, and the windows of a quality score have the speech score only. Migration `0009_sound_quality`.
 - With the audio engine, the transcript, the speakers and their voiceprints come from it, in the same job as the rest
   of the analysis. The speaker of every word is the one the engine names, no longer worked out from times; turns
   made by hand decide for their words.

@@ -24,6 +24,7 @@ OperationId = Literal[
     "describe",
     "ask",
     "quality",
+    "sound_quality",
     "languages",
     "voice",
     "find",

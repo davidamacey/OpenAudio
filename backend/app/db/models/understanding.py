@@ -70,7 +70,8 @@ class QualityScore(TimestampMixin, Base):
     aes_ce: Mapped[float | None] = mapped_column(REAL)
     aes_cu: Mapped[float | None] = mapped_column(REAL)
     speech_s: Mapped[float] = mapped_column(Double, server_default=text("0"))
-    scorer: Mapped[str] = mapped_column(Text)
+    # Of the speech score; null when only the sound was rated.
+    scorer: Mapped[str | None] = mapped_column(Text)
     windows: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
 
     __table_args__ = (

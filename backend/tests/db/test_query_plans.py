@@ -36,6 +36,7 @@ from app.repositories import jobs as jobs_repo
 from app.repositories import labels as labels_repo
 from app.repositories import loudness as loudness_repo
 from app.repositories import paging
+from app.repositories import quality as quality_repo
 from app.repositories import recordings as rec_repo
 from app.repositories import speakers as speakers_repo
 from app.repositories import voiceprints as voiceprints_repo
@@ -156,6 +157,10 @@ CASES: dict[str, tuple[str, Callable[[Session, dict[str, Any]], object]]] = {
     "whether the loudness is known": (
         "pk_recording_loudness",
         lambda db, s: loudness_repo.is_known(db, s["recs"][0].id),
+    ),
+    "the models of the sound's ratings": (
+        "uq_analysis_runs_current",
+        lambda db, s: quality_repo.sound_models(db, [r.id for r in s["recs"][:2]]),
     ),
     "recording families": (
         "ix_recordings_parent_id",

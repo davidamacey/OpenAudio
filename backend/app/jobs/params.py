@@ -151,9 +151,10 @@ ENGINE_STEPS: dict[EngineStep, str] = {
     "language": "language",
     "voice": "delivery",
     "noise": "noise",
+    "sound_quality": "quality",
 }
 # Those no model or tool of this app can do instead.
-ENGINE_ONLY: frozenset[EngineStep] = frozenset({"voice", "noise"})
+ENGINE_ONLY: frozenset[EngineStep] = frozenset({"voice", "noise", "sound_quality"})
 STEP_KINDS: dict[str, JobKind] = {
     "vad": JobKind.vad,
     "diarization": JobKind.diarization,
@@ -168,6 +169,7 @@ STEP_KINDS: dict[str, JobKind] = {
     "caption": JobKind.caption,
     "fingerprint": JobKind.fingerprint,
     "noise": JobKind.understand,
+    "sound_quality": JobKind.understand,
 }
 # Steps run in this order whatever order the request lists them in: emotion, voice and
 # transcription read diarization's speaker turns (BE M3); transcription reads the languages; the
@@ -181,6 +183,7 @@ STEP_ORDER: tuple[AnalysisStep, ...] = (
     "voice",
     "events",
     "noise",
+    "sound_quality",
     "features",
     "quality",
     "embed",

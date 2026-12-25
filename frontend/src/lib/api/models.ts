@@ -51,6 +51,7 @@ export type {
   SimilarRequest,
   SearchResults,
   RecordingMatches,
+  SeparationTool,
   SoundTools,
   Source,
   Speaker,
@@ -72,7 +73,6 @@ export type AnnotationPatch = Partial<
 /** Clean settings with both values chosen. */
 export type CleanSettings = Required<api.CleanRequest>;
 export type Preset = NonNullable<api.SeparateRequest['preset']>;
-/** What an engine may serve (`SoundTools`); the request's own type leaves out what none did yet. */
 export type FindSpans = api.SeparationTool['find_spans'][number];
 export type Separation = Omit<api.SeparateRequest, 'find_spans'> & { find_spans: FindSpans };
 export type AnnotationSet = api.BulkSet;

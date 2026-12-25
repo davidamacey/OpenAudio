@@ -17,24 +17,23 @@ from app.analysis.scoring import (
 )
 
 
-def test_mos_is_weighted_by_speech_and_aesthetics_by_length() -> None:
+def test_mos_is_weighted_by_speech() -> None:
     windows = [
-        QualityWindow(0, 10, 9.0, 4.0, {"pq": 8.0}),
-        QualityWindow(10, 20, 1.0, 2.0, {"pq": 4.0}),
-        QualityWindow(20, 25, 0.0, None, {"pq": 2.0}),
+        QualityWindow(0, 10, 9.0, 4.0),
+        QualityWindow(10, 20, 1.0, 2.0),
+        QualityWindow(20, 25, 0.0),
     ]
     total = total_quality(windows)
     assert total.speech_mos == pytest.approx((4.0 * 9 + 2.0 * 1) / 10)
-    assert total.axes["pq"] == pytest.approx((8 * 10 + 4 * 10 + 2 * 5) / 25)
-    assert total.axes["cu"] is None and total.speech_s == pytest.approx(10.0)
+    assert total.speech_s == pytest.approx(10.0)
 
 
 def test_no_speech_means_no_mos() -> None:
-    assert total_quality([QualityWindow(0, 10, 0.0, None, {"pq": 5.0})]).speech_mos is None
+    assert total_quality([QualityWindow(0, 10, 0.0)]).speech_mos is None
 
 
 def test_stored_windows_are_bounded() -> None:
-    windows = [QualityWindow(i * 10.0, i * 10.0 + 10, 5.0, 3.0, {"pq": 6.0}) for i in range(3000)]
+    windows = [QualityWindow(i * 10.0, i * 10.0 + 10, 5.0, 3.0) for i in range(3000)]
     stored = bounded(windows, 1440)
     assert len(stored) <= 1440
     assert stored[0]["start_s"] == 0.0 and stored[-1]["end_s"] == 30000.0

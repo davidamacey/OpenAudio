@@ -56,30 +56,36 @@ class Measure(BaseModel):
 
 
 class Aesthetics(BaseModel):
-    """Audiobox Aesthetics, about 1 to 10: production quality, production complexity, content
-    enjoyment, content usefulness."""
+    """Four ratings of the sound by one model, about 1 to 10 each, as it gives them. They compare
+    recordings and judge none."""
 
-    pq: float | None = None
-    pc: float | None = None
-    ce: float | None = None
-    cu: float | None = None
+    pq: float | None = Field(default=None, description="Production quality")
+    pc: float | None = Field(default=None, description="Production complexity")
+    ce: float | None = Field(default=None, description="Content enjoyment")
+    cu: float | None = Field(default=None, description="Content usefulness")
+    model: str | None = Field(
+        default=None, description="Null for ratings made before the audio engine did this"
+    )
+    revision: str | None = None
+    licence: str | None = None
+    licence_use: str | None = Field(
+        default=None, description="What the licence allows, as the audio engine's code"
+    )
 
 
 class QualityWindow(BaseModel):
     start_s: float
     end_s: float
     speech_mos: float | None = None
-    pq: float | None = None
-    pc: float | None = None
-    ce: float | None = None
-    cu: float | None = None
 
 
 class QualityScore(BaseModel):
     speech_mos: float | None = Field(default=None, description="Speech quality, 1 (bad) to 5")
     aesthetics: Aesthetics | None = None
     speech_s: float
-    scorer: str
+    scorer: str | None = Field(
+        default=None, description="The model of the speech score; null when speech was not scored"
+    )
     scored_at: datetime
     windows: list[QualityWindow]
 
@@ -95,6 +101,10 @@ class RecordingQuality(BaseModel):
     current: QualityScore | None = None
     parent: QualityScore | None = None
     delta: QualityDelta | None = None
+    sound_quality_reason: str | None = Field(
+        default=None,
+        description="Why the newest rating of the sound has no result, or a part of one: a sentence",
+    )
 
 
 # ---- search -------------------------------------------------------------------------------------

@@ -48,6 +48,7 @@ class ModelTask(StrEnum):
     voice = "voice"
     sound_spans = "sound_spans"
     noise = "noise"
+    sound_quality = "sound_quality"
 
 
 class RunStatus(StrEnum):

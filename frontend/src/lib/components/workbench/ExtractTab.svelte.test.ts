@@ -12,12 +12,18 @@ import ExtractTab from './ExtractTab.svelte';
 
 const READY: SoundTools = {
   enhance: { ready: true },
-  separation: { ready: true, find_spans: ['auto', 'off'] },
+  separation: { ready: true, find_spans: ['auto', 'off'], find_spans_max_s: 14400 },
 };
 const WHY = 'the audio engine is not deployed on this install';
 const NONE: SoundTools = {
   enhance: { ready: false, reason: `no noise removal: ${WHY}` },
-  separation: { ready: false, reason: `no sound separation: ${WHY}`, find_spans: ['auto', 'off'] },
+  separation: {
+    ready: false,
+    reason: `no sound separation: ${WHY}`,
+    find_spans: ['auto', 'off'],
+    find_spans_reason: `no search for the places of a sound: ${WHY}`,
+    find_spans_max_s: 14400,
+  },
 };
 
 let tools: SoundTools | Error;
@@ -123,12 +129,21 @@ describe('the form', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('has the choice to look for the places as soon as the engine serves it', async () => {
-    const label = 'Look for the places of the sound itself';
-    expect((await tab(READY)).el.textContent).not.toContain(label);
-    const served = { ...READY, separation: { ready: true, find_spans: ['auto', 'off', 'on'] } };
-    const { el, workbench, button } = await tab(served as SoundTools);
-    expect(el.textContent).toContain(label);
+  it('offers to find the sound, or says why it cannot', async () => {
+    const label = 'Find the sound for me';
+    const why = 'no search for the places of a sound: its model is not installed on the engine';
+    const lacks = { ...READY.separation, find_spans_reason: why };
+    const without = await tab({ ...READY, separation: lacks });
+    const where = (el: HTMLElement) => el.querySelector('section[aria-labelledby$="-where"]')!;
+    expect(where(without.el).textContent).toContain(why);
+    expect(without.button('Always')).toBeUndefined();
+    const served: SoundTools = {
+      ...READY,
+      separation: { ...READY.separation, find_spans: ['auto', 'on', 'off'] },
+    };
+    const { el, workbench, button } = await tab(served);
+    expect(where(el).textContent).toContain(label);
+    expect(el.textContent).not.toContain(why);
     workbench.separation.prompt = 'a dog';
     button('Always').click();
     flushSync();

@@ -10,7 +10,6 @@ test('quality: cleaning shows the scores before and after', async ({ page, speec
   const speechRow = quality.getByRole('row').filter({ hasText: 'Speech (1 to 5)' });
   // Before, after and the change.
   await expect(speechRow).toContainText(/\d\.\d\s*\d\.\d\s*[+-]\d\.\d/, { timeout: JOB_TIMEOUT });
-  await expect(quality.getByRole('row').filter({ hasText: 'Usefulness' })).toContainText(/\d\.\d/);
   await page.screenshot({ path: 'e2e/.artifacts/screenshots/quality.png', fullPage: true });
 
   await page.goto('/library');

@@ -51,7 +51,8 @@
   const region = $derived(player.region);
   const duration = $derived(workbench.recording?.duration_s ?? player.duration);
   const off = $derived(soundToolsStore.off('separation'));
-  const served = $derived(soundToolsStore.value?.separation.find_spans ?? []);
+  const tool = $derived(soundToolsStore.value?.separation);
+  const served = $derived(tool?.find_spans ?? []);
   const finding = $derived(findChoices(served));
   const job = $derived(workbench.latestJob('separation'));
   const running = $derived(starting || (!!job && !isFinished(job.status)));
@@ -84,7 +85,7 @@
 
   async function run() {
     if (off || running) return;
-    problem = problemOf(form, duration);
+    problem = problemOf(form, duration, tool);
     if (problem) return;
     starting = true;
     const made = await workbench.start(() =>
@@ -177,6 +178,26 @@
         {/if}
       </fieldset>
       <SpanList bind:spans={form.spans} {player} />
+      {#if finding.length}
+        <div class="space-y-1">
+          <Segmented
+            label="Find the sound for me"
+            showLabel
+            options={finding}
+            value={form.findSpans}
+            onchange={(v) => (form.findSpans = v as FindSpans)}
+          />
+          <p class="text-meta text-fg-3">
+            A model listens for the sound and works on the places where it hears it. Places you
+            marked are used too.
+          </p>
+        </div>
+      {:else if !off && tool?.find_spans_reason}
+        <div class="space-y-1">
+          <p class="label">Find the sound for me</p>
+          <p class="text-meta text-fg-3">Not available: {tool.find_spans_reason}.</p>
+        </div>
+      {/if}
     </section>
 
     <section class="space-y-2" aria-labelledby="{uid}-quality">
@@ -199,15 +220,6 @@
             <input type="checkbox" bind:checked={form.keepRest} />
             Also keep everything else (the rest)
           </label>
-          {#if finding.length}
-            <Segmented
-              label="Look for the places of the sound itself"
-              showLabel
-              options={finding}
-              value={form.findSpans}
-              onchange={(v) => (form.findSpans = v as FindSpans)}
-            />
-          {/if}
           <label class="label">
             Seed
             <input

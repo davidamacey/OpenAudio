@@ -19,12 +19,17 @@ const BY_STEP = {
     hint: 'Experimental: a guess per speech turn, often wrong or unclear',
   },
   features: { label: 'Measurements', hint: 'Loudness, peak, tempo and key' },
-  quality: { label: 'Quality score', hint: 'How clear the speech and sound are' },
+  quality: { label: 'Speech quality', hint: 'How clean the speech sounds, from 1 to 5' },
   embed: { label: 'Search by description', hint: 'Lets Search find this recording' },
   fingerprint: { label: 'Duplicates', hint: 'Copies and shared stretches' },
   noise: {
     label: 'Background noise',
     hint: 'How far speech is above it, and loud sounds',
+    optional: true,
+  },
+  sound_quality: {
+    label: 'Sound quality',
+    hint: 'A model rates enjoyment, usefulness, complexity and production quality',
     optional: true,
   },
   language: { label: 'Language', hint: 'Which language each part is in', optional: true },

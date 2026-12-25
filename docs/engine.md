@@ -1,7 +1,7 @@
 # The audio engine
 
 OpenAudio leaves its model work to OpenTranscribe's audio engine: transcription, speakers, sound events, emotion,
-language, voice measures, background noise, noise removal and extraction by description. The engine is a service of the
+language, voice measures, background noise, sound quality, noise removal and extraction by description. The engine is a service of the
 same compose project. It publishes no port, has no way out to the internet and reads your recordings, never writes them.
 
 ## One engine or two

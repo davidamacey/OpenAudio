@@ -1,6 +1,14 @@
 /** Pulling one sound out: the form, the request it makes, and how a result was made, in words. */
-import type { FindSpans, MadeBy, Preset, Recording, Separation } from '../api/models';
+import type {
+  FindSpans,
+  MadeBy,
+  Preset,
+  Recording,
+  Separation,
+  SeparationTool,
+} from '../api/models';
 import { formatTimestamp } from '../format';
+import { licenceInWords } from '../licence';
 import { toMs, type Region } from './region';
 import { overlaps, readRange } from './spans';
 
@@ -43,8 +51,8 @@ const FIND_LABEL: Record<FindSpans, string> = {
 };
 
 /**
- * Whether the engine should look for the places itself. Nothing to choose until the engine has a
- * model for it, which it says by serving `on` (`GET /sound-tools`): without one it never looks.
+ * Whether the engine should find the sound itself. Nothing to choose while it has no model for
+ * that, which it says by not serving `on` (`GET /sound-tools`): then it never looks.
  */
 export const findChoices = (served: FindSpans[] | undefined) =>
   served?.includes('on') ? served.map((value) => ({ value, label: FIND_LABEL[value] })) : [];
@@ -55,13 +63,23 @@ export const partOf = (form: SeparationForm, duration: number): Region | null | 
 
 const MAX_SEED = 2n ** 64n - 1n;
 
-/** Why the form cannot be sent, or ''. */
-export function problemOf(form: SeparationForm, duration: number): string {
+/** Whether an engine that finds sounds itself (it serves `on`) would look for this one. */
+const looks = (form: SeparationForm, tool: SeparationTool) =>
+  tool.find_spans.includes('on') &&
+  (form.findSpans === 'on' || (form.findSpans === 'auto' && !form.spans.length));
+
+/** Why the form cannot be sent, or ''. `tool`: what the engine serves, where that is known. */
+export function problemOf(form: SeparationForm, duration: number, tool?: SeparationTool): string {
   if (!form.prompt.trim()) return 'Say which sound to pull out.';
   const part = partOf(form, duration);
   if (typeof part === 'string') return `The part to work on: ${part}`;
   if (part && form.spans.length && !form.spans.some((span) => overlaps(span, part))) {
     return 'None of the marked places is in the part to work on.';
+  }
+  const worked = part ? part.end - part.start : duration;
+  if (tool && looks(form, tool) && worked > tool.find_spans_max_s) {
+    const hours = tool.find_spans_max_s / 3600;
+    return `The engine looks for a sound in at most ${hours} hours at once. Work on a shorter part, or mark the places yourself.`;
   }
   const seed = form.seed.trim();
   if (seed && (!/^\d{1,20}$/.test(seed) || BigInt(seed) > MAX_SEED)) {
@@ -133,13 +151,6 @@ export function extractions(results: Recording[]): Extraction[] {
   return [...found.values()];
 }
 
-const LICENCE_USE: Record<string, string> = {
-  any: 'any use',
-  'non-commercial': 'not for commercial use',
-  'research-only': 'for research only',
-  'custom-terms': 'its own terms apply',
-};
-
 const range = (start: number, end: number) =>
   `${formatTimestamp(start)} to ${formatTimestamp(end)}`;
 
@@ -159,13 +170,14 @@ export function detailsOf(made: MadeBy, duration: number): [string, string][] {
         'Marked places',
         asked.sound_spans.map((s) => range(s.start_s, s.end_s)).join(', ') || 'None',
       ],
+      // What was asked for: the engine does not say where it found the sound.
+      ['Find the sound', FIND_LABEL[asked.find_spans]],
       ['Quality', PRESETS.find((p) => p.value === asked.preset)?.label ?? 'Not recorded'],
       ['Seed', asked.seed ?? 'Not recorded']
     );
   }
   rows.push(['Model', `${made.model}, revision ${made.revision}`]);
-  const use = LICENCE_USE[made.licence_use ?? ''];
-  rows.push(['Licence', [made.licence ?? 'Not recorded', use].filter(Boolean).join(', ')]);
+  rows.push(['Licence', licenceInWords(made.licence, made.licence_use)]);
   if (asked) rows.push(['Watermark', asked.watermark ? `Yes, code ${asked.watermark}` : 'No']);
   return rows;
 }

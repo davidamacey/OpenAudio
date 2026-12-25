@@ -17,16 +17,17 @@ workbench, from the bulk bar in the library, or automatically after upload.
 | Sound events | Music, applause, animals, traffic and more | CED-base | yes | yes |
 | Emotion | An emotion for each speech turn | emotion2vec+ large | yes | yes |
 | Measurements | Loudness, peak, tempo and key | ffmpeg and librosa | no | yes |
-| Quality score | How clear the speech and sound are | Distill-MOS, Audiobox Aesthetics | yes | yes |
+| Speech quality | How clean the speech sounds, from 1 to 5 | Distill-MOS | yes | yes |
 | Search by description | Lets Search find the recording | CLAP2 | yes | yes |
 | Duplicates | Copies and shared stretches | Olaf | no | yes |
 | Language | The language of each part | VoxLingua107 | yes | no |
 | Voice measurements | Pitch, formants and clarity per speaker | the audio engine | no | no |
 | Captions | A sentence about what is heard | Voxtral Mini | yes | no |
 | Background noise | How far speech is above the background, and loud sounds | the audio engine | no | no |
+| Sound quality | Enjoyment, usefulness, complexity and production quality, about 1 to 10 | Audiobox Aesthetics, in the audio engine | yes | no |
 
-The last four run only when you ask for them. Background noise and voice
-measurements need the audio engine.
+The last five run only when you ask for them. Background noise, voice
+measurements and sound quality need the audio engine.
 
 The GPU runs one job at a time. A model loads when it is first needed, which can take a minute.
 
@@ -36,8 +37,8 @@ A new run replaces the marks a model made. Marks you edited are kept.
 
 ## With the audio engine
 
-When a server has the audio engine, speakers, transcript, sound events, emotion, language, voice measurements and
-background noise run as one job, "Sound and voice analysis", which reads the recording once. No
+When a server has the audio engine, speakers, transcript, sound events, emotion, language, voice measurements,
+background noise and sound quality run as one job, "Sound and voice analysis", which reads the recording once. No
 other model does one of these steps instead. One the engine cannot do is skipped, and the job says why: its model
 is not installed, it is paused or switched off, or this server has no engine. The other steps run all the same.
 When one of them has no result, or only a part of one, a complete earlier result stays and the job says why. A
@@ -100,10 +101,22 @@ one language. See [Transcription](./transcription.md#one-language-for-a-recordin
 
 ## Quality scores
 
-- **Speech quality:** a 1 to 5 opinion score (Distill-MOS).
-- **Production quality, complexity, enjoyment and usefulness:** about 1 to 10 (Audiobox Aesthetics).
+**Speech quality** is a 1 to 5 opinion score of the speech (Distill-MOS).
 
-They are a model's estimate. Use them to compare two versions of a recording, not as an absolute grade.
+**Sound quality** is four ratings of the whole recording, speech or not, about 1 to 10 each, by Audiobox Aesthetics
+in the audio engine:
+
+- **Enjoyment:** the impression on a listener: emotional impact, artistic skill and expression.
+- **Usefulness:** how likely somebody would use it as material for something new.
+- **Complexity:** how many parts the sound has. Low is not worse.
+- **Production quality:** the technical side: clarity, fidelity, dynamics, frequencies and spatial sound.
+
+The meanings are from [the paper of the model](https://arxiv.org/abs/2502.05139). The numbers are shown as the model
+gives them, with its name and licence. Press **Rate the sound** on the **Measure** tab, or tick **Sound quality** in the
+settings to rate every upload and every cleaned recording. When the model did not run, the tab says why, for example
+that it is not installed on the engine. Ratings made before the audio engine did this stay, without a model's name.
+
+Both are a model's estimate. Use them to compare two versions of a recording, not as an absolute grade.
 
 ## Settings
 

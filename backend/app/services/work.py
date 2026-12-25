@@ -40,7 +40,7 @@ from app.schemas.recordings import (
     SplitRequest,
     TrimRequest,
 )
-from app.services import analysis_defaults, engine_steps, views, voiceprints
+from app.services import analysis_defaults, engine_steps, sound_tools, views, voiceprints
 from app.services import ask as ask_service
 from app.services.recordings import get_row, require_ready
 
@@ -199,8 +199,11 @@ def separate(
     db: Session, recording_id: UUID, body: SeparateRequest, *, via: RequestedVia
 ) -> JobOut:
     engine_steps.require_sound(JobKind.separation)
+    finder = engine_steps.span_finder()
+    engine_steps.require_finder(body.find_spans, finder.off)
     rec = _ready(db, recording_id)
     _check_range(rec, body.start_s, body.end_s)
+    sound_tools.check_search_length(body, rec.duration_s, finder)
     for span in body.sound_spans:
         _check_range(rec, span.start_s, span.end_s)
     return _single(db, rec, JobKind.separation, body, via)
@@ -224,8 +227,10 @@ def redact(db: Session, recording_id: UUID, body: RedactRequest, *, via: Request
 def batch(db: Session, body: BatchRequest, *, via: RequestedVia) -> JobOut:
     """Check the request and queue the batch parent; a worker creates its children
     (`expand_batch`), so the request does a fixed amount of work whatever the number of recordings."""
-    _operation_params(body.operation, body.params)
+    asked = _operation_params(body.operation, body.params)
     engine_steps.require_sound(BATCH_KINDS[body.operation][0])
+    if isinstance(asked, SeparateRequest):
+        engine_steps.require_finder(asked.find_spans, engine_steps.span_finder().off)
     ids = rec_repo.ids_for_public(db, body.recording_ids)
     missing = [str(p) for p in body.recording_ids if p not in ids]
     if missing:

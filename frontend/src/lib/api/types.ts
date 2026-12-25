@@ -7,8 +7,12 @@ export type ClientOptions = {
 export type Aesthetics = {
   ce?: number | null;
   cu?: number | null;
+  licence?: string | null;
+  licence_use?: string | null;
+  model?: string | null;
   pc?: number | null;
   pq?: number | null;
+  revision?: string | null;
 };
 
 export type AlignRequest = {
@@ -19,7 +23,14 @@ export type AlignRequest = {
 export type AnalysisSettings = {
   auto_analyze?: boolean;
   engine_steps_off?: Array<
-    'diarization' | 'transcription' | 'events' | 'emotion' | 'language' | 'voice' | 'noise'
+    | 'diarization'
+    | 'transcription'
+    | 'events'
+    | 'emotion'
+    | 'language'
+    | 'voice'
+    | 'noise'
+    | 'sound_quality'
   >;
   options?: AnalyzeOptions;
   steps?: Array<
@@ -36,6 +47,7 @@ export type AnalysisSettings = {
     | 'caption'
     | 'fingerprint'
     | 'noise'
+    | 'sound_quality'
   >;
 };
 
@@ -64,6 +76,7 @@ export type AnalyzeRequest = {
     | 'caption'
     | 'fingerprint'
     | 'noise'
+    | 'sound_quality'
   >;
 };
 
@@ -263,6 +276,7 @@ export type EngineInfo = {
     | 'language'
     | 'voice'
     | 'noise'
+    | 'sound_quality'
     | 'enhance'
     | 'separation'
   >;
@@ -593,7 +607,8 @@ export type ModelTask =
   | 'fingerprint'
   | 'voice'
   | 'sound_spans'
-  | 'noise';
+  | 'noise'
+  | 'sound_quality';
 
 export type Operation = {
   id:
@@ -611,6 +626,7 @@ export type Operation = {
     | 'describe'
     | 'ask'
     | 'quality'
+    | 'sound_quality'
     | 'languages'
     | 'voice'
     | 'find';
@@ -700,18 +716,14 @@ export type QualityDelta = {
 export type QualityScore = {
   aesthetics?: Aesthetics | null;
   scored_at: string;
-  scorer: string;
+  scorer?: string | null;
   speech_mos?: number | null;
   speech_s: number;
   windows: Array<QualityWindow>;
 };
 
 export type QualityWindow = {
-  ce?: number | null;
-  cu?: number | null;
   end_s: number;
-  pc?: number | null;
-  pq?: number | null;
   speech_mos?: number | null;
   start_s: number;
 };
@@ -781,6 +793,7 @@ export type RecordingQuality = {
   current?: QualityScore | null;
   delta?: QualityDelta | null;
   parent?: QualityScore | null;
+  sound_quality_reason?: string | null;
 };
 
 export type RecordingStatus = 'ingesting' | 'ready' | 'failed';
@@ -831,7 +844,7 @@ export type SearchResults = {
 
 export type SeparateRequest = {
   end_s?: number | null;
-  find_spans?: 'auto' | 'off';
+  find_spans?: 'auto' | 'on' | 'off';
   keep_residual?: boolean;
   preset?: 'fast' | 'balanced' | 'best';
   prompt: string;
@@ -842,7 +855,7 @@ export type SeparateRequest = {
 
 export type Separated = {
   end_s?: number | null;
-  find_spans: 'auto' | 'off' | 'on';
+  find_spans: 'auto' | 'on' | 'off';
   keep_residual: boolean;
   preset?: 'fast' | 'balanced' | 'best' | null;
   prompt: string;
@@ -853,7 +866,9 @@ export type Separated = {
 };
 
 export type SeparationTool = {
-  find_spans: Array<'auto' | 'off' | 'on'>;
+  find_spans: Array<'auto' | 'on' | 'off'>;
+  find_spans_max_s: number;
+  find_spans_reason?: string | null;
   ready: boolean;
   reason?: string | null;
 };
@@ -953,6 +968,7 @@ export type ToolJob = {
     | 'describe'
     | 'ask'
     | 'quality'
+    | 'sound_quality'
     | 'languages'
     | 'voice'
     | 'find';

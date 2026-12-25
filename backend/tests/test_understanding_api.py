@@ -66,7 +66,7 @@ def test_the_read_engine_is_ready_once_its_url_is_set(monkeypatch: pytest.Monkey
 
 def test_old_operations_stay_and_new_ones_are_listed(client: TestClient) -> None:
     ops = {o["id"]: o for o in client.get("/v1/operations").json()["operations"]}
-    new = {"describe", "ask", "quality", "languages", "voice", "find"}
+    new = {"describe", "ask", "quality", "sound_quality", "languages", "voice", "find"}
     assert set(ops) == OLD_OPERATIONS | new
     assert ops["describe"]["ready"] is False
     assert "question" in ops["ask"]["params"]["properties"]

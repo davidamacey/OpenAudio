@@ -16,6 +16,7 @@ from app.engine.analysis_request import TurnWindow
 from app.engine.analysis_result import MALFORMED, NOT_KEPT, read_slot, score_declaration, slot_ends
 from tests.engine.analysis_samples import MODEL, event_table, report, scores
 
+RATED = {"enjoyment": 6.5, "usefulness": 5.25, "complexity": 2.5, "production_quality": 7.75}
 WINDOWS = [TurnWindow("t0", 0.0, 6.0, 71), TurnWindow("t1", 6.0, 12.0, 72)]
 
 
@@ -33,7 +34,7 @@ def full() -> pb.Analysis:
             transfer=pb.Transfer(h2d_bytes=1),
             model=pb.AnalysisModel(**MODEL),
         )
-        for slot in ("events", "affect", "language", "noise", "delivery")
+        for slot in ("events", "affect", "language", "noise", "delivery", "quality")
     ]
     table = event_table(events="WINDOW_RULE")
     table.window_rule.gap_steps, table.window_rule.offset_ms = 2, 40
@@ -73,7 +74,7 @@ def full() -> pb.Analysis:
         slots=slots,
         events=[sound],
         turns=turns,
-        quality=[pb.QualityWindow(id="q")],
+        quality=[pb.QualityWindow(id="q", start_s=1, end_s=9, scores=scores(**RATED))],
         languages=[pb.LanguageWindow(id="t0", start_s=1, end_s=5.5, languages=scores(en=0.9))],
         scores=[table],
         embeddings=[pb.EmbeddingTable(slot="audio_embed")],
@@ -111,13 +112,13 @@ def everything(analysis: pb.Analysis) -> list[Any]:
                 table.label_index,
                 score_declaration(table),
             )
-            out.append((found.said, found.rows, found.params, kept, found.voices))
+            out.append((found.said, found.rows, found.params, kept, found.voices, found.quality))
     return out
 
 
 # Messages of fields that are not kept, and the one that is only a number of the engine's work.
 LEFT = {"Transfer", "FailedWindow", "NoiseWindow"}
-LEFT |= {"QualityWindow", "EmbeddingTable", "AnalysisWindow"}
+LEFT |= {"EmbeddingTable", "AnalysisWindow"}
 
 
 def fields_of(message: Descriptor, seen: set[str]) -> Iterator[tuple[str, str]]:
@@ -266,7 +267,38 @@ def test_a_level_that_was_not_measured_is_left_out() -> None:
     }
 
 
+def test_the_four_scores_are_kept_as_they_are() -> None:
+    """The engine's own numbers, above 10 too: no scale is applied."""
+    rated = {**RATED, "production_quality": 10.25}
+    whole = pb.QualityWindow(end_s=12, scores=scores(**rated))
+    found = read("quality", pb.Analysis(quality=[whole]))
+    assert found.quality == rated and found.rows == [] and found.count == 4
+    assert found.said == (
+        "Sound quality, about 1 to 10 each: enjoyment 6.5, usefulness 5.2, complexity 2.5, "
+        "production quality 10.2."
+    )
+
+
 NAN = float("nan")
+
+
+@pytest.mark.parametrize(
+    "windows",
+    [
+        [],
+        [RATED, RATED],  # of windows nobody named
+        [{**RATED, "complexity": NAN}],
+        [{k: v for k, v in RATED.items() if k != "usefulness"}],
+        [{**RATED, "loudness": 3.0}],
+    ],
+    ids=("none", "two", "no number", "three scores", "a fifth"),
+)
+def test_an_answer_that_is_not_four_scores_of_the_recording(
+    windows: list[dict[str, float]],
+) -> None:
+    rated = [pb.QualityWindow(end_s=12, scores=scores(**w)) for w in windows]
+    with pytest.raises(ValueError):
+        read("quality", pb.Analysis(quality=rated))
 
 
 @pytest.mark.parametrize(

@@ -205,6 +205,19 @@ def test_strength_is_the_engines_work() -> None:
             "the audio is shorter than 40 milliseconds, the least that can be separated",
             "too short",
         ),
+        (
+            Code.INVALID_ARGUMENT,
+            "",
+            "the audio is longer than the 14400 seconds in which a sound's spans are looked for; "
+            "name them in sound_spans or set find_spans to off",
+            "looks for a sound in at most 4 hours at once; choose a shorter part",
+        ),
+        (
+            Code.INVALID_ARGUMENT,
+            "",
+            "the search for the sound's spans: 70 tokens",
+            "could not be looked for by this description",
+        ),
         (Code.INVALID_ARGUMENT, "", "new words", "does not accept this request"),
         (Code.FAILED_PRECONDITION, "LICENCE_NOT_ACCEPTED", "x", "licence of this model"),
         (Code.FAILED_PRECONDITION, "MODEL_NOT_INSTALLED", "x", "not installed on the engine"),
