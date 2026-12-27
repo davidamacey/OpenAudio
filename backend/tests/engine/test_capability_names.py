@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from app.engine import capability
 
-# `engine/config/capabilities.toml` of OpenTranscribe, branch next/audio-engine, commit 1d91447b4c of
-# 2026-12-24: every table, with its `slot` (the field of `AnalysisOptions`) where it has one. The engine
+# `engine/config/capabilities.toml` of OpenTranscribe, branch next/audio-engine, commit 2b652f8616 of
+# 2026-12-27: every table, with its `slot` (the field of `AnalysisOptions`) where it has one. The engine
 # advertises one row for each (`capability::rows`), whatever is installed.
 ENGINE = {
     "transcription": None,

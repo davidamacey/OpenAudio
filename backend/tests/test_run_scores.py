@@ -29,7 +29,8 @@ def _words(field: str) -> list[str]:
     """The codes the contract lists in the comment above a field of `AnalysisSlotReport`."""
     message = CONTRACT.read_text(encoding="utf-8").split("message AnalysisSlotReport {")[1]
     comment = message.split(f"string {field} = ")[0].split(";")[-1]
-    return re.findall(r"`([^`]+)`", comment)
+    remarks = r"\([^)]*\)"  # name other fields
+    return re.findall(r"`([^`]+)`", re.sub(remarks, "", comment))
 
 
 def _short(enum: Any, prefix: str) -> list[str]:

@@ -73,8 +73,9 @@ def output(row: JobOutput, recording_public: Mapping[int, UUID]) -> wire_jobs.Ou
 
 
 def _waiting(job: Job) -> str | None:
-    """What a queued job waits for, as `engine_job` noted it."""
-    why = job.params.get("waiting_for") if job.status == JobStatus.queued else None
+    """What a job waits for, as `engine_job` noted it: queued here, or running, which is in the engine."""
+    waits = job.status in (JobStatus.queued, JobStatus.running)
+    why = job.params.get("waiting_for") if waits else None
     return f"Waiting for the audio engine: {why}" if why else None
 
 

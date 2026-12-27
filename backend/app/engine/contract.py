@@ -40,9 +40,10 @@ _FIELDS: Final[dict[str, dict[str, str]]] = {
         "jobs.diarize": "diarization",
         "jobs.external_transcript": "external_transcript",
         "jobs.assembly": "assembly",
+        "jobs.collect": "hold_until_collected",
         "result.waveform": "return_waveform",
     },
-    "Source": {_ANY: "s3 scratch_path presigned_url"},
+    "Source": {_ANY: "s3 scratch_path presigned_url reduced_to_hz"},
     "S3Object": {_ANY: "bucket key version_id"},
     "TimeSpan": {_ANY: "start_s end_s"},
     "AnalysisOptions": {

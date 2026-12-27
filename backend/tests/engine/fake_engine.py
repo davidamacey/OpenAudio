@@ -9,7 +9,9 @@ registry): the script of `Submit` gives the events of a new job. One that ends t
 event is a refusal and leaves no job. Else the job is there: `accepted` goes before the script's events, and
 when the stream ends without a terminal event the job is still at work (`finish` ends it). The same id again
 finds that job, whatever the new request says: still at work, it is `accepted` as `reattached`; ended, its
-last event comes alone, except a retryable error, after which the job runs anew.
+last event comes alone, except a retryable error, after which the job runs anew. A result its request asked
+to hold (`hold_until_collected`) is held until `Collect` or `Cancel`; while `hold_most` of them are, a new job
+is refused.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ SECRET = "made-up-secret-for-tests-0123456789"
 FEATURES = (
     "admin.models",
     "jobs.analysis.events",
+    "jobs.collect",
     "media.denoise",
     "media.loudness",
     "media.separate",
@@ -77,6 +80,13 @@ class FakeJob:
 
     request: pb.SubmitRequest
     end: pb.JobEvent | None = None
+    collected: bool = False
+
+    @property
+    def held(self) -> bool:
+        """Only a result is held: a job that failed has nothing to collect."""
+        has_result = self.end is not None and self.end.HasField("result")
+        return has_result and self.request.hold_until_collected and not self.collected
 
     @property
     def runs_again(self) -> bool:
@@ -112,6 +122,7 @@ class FakeEngine(
         self.metadata: list[dict[str, str | bytes]] = []
         self.cancelled_jobs: list[str] = []
         self.jobs: dict[str, FakeJob] = {}
+        self.hold_most = 512  # `server.result_cache_max`
         self.chunk_bytes = 4 * 1024 * 1024  # `server.result_chunk_bytes`
         # Set when a streamed call has ended for the engine, whoever ended it.
         self.stream_ended = threading.Event()
@@ -148,7 +159,7 @@ class FakeEngine(
     def Capacity(self, request, context):
         self.capacity_calls += 1
         self._enter(request, context)
-        version = pb.ContractVersion(major=self.major, minor=12)
+        version = pb.ContractVersion(major=self.major, minor=22)
         return pb.CapacityResponse(
             contract_version=version,
             features=self.features,
@@ -179,6 +190,13 @@ class FakeEngine(
             else:
                 yield from chunks(job.end, self.chunk_bytes)
             return
+        if job is None and len(self.held_jobs()) >= self.hold_most:
+            refuse(
+                context,
+                grpc.StatusCode.RESOURCE_EXHAUSTED,
+                "RESULTS_UNCOLLECTED",
+                retry_after_s=1,
+            )
         script = iter(self.answers["Submit"](request, context))
         first = next(script, None)  # may refuse
         job = self.jobs[request.job_id] = FakeJob(request)
@@ -195,9 +213,20 @@ class FakeEngine(
         self._enter(request, context)
         self.cancelled_jobs.append(request.job_id)
         job = self.jobs.get(request.job_id)
-        if job is not None and job.end is None:
-            job.end = pb.JobEvent(cancelled=pb.Cancelled())
+        if job is not None:
+            job.collected = True
+            job.end = job.end or pb.JobEvent(cancelled=pb.Cancelled())
         return pb.CancelResponse(found=job is not None)
+
+    def held_jobs(self) -> list[str]:
+        return [job_id for job_id, job in self.jobs.items() if job.held]
+
+    def Collect(self, request, context):
+        self._enter(request, context)
+        released = set(self.held_jobs()) & set(request.job_ids)
+        for job_id in released:
+            self.jobs[job_id].collected = True
+        return pb.CollectResponse(released=len(released))
 
     def Separate(self, request, context):
         yield from self._stream("Separate", request, context)

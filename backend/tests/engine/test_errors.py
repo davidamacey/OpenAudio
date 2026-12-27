@@ -53,6 +53,17 @@ def test_busy_and_refused_differ(engine: FakeEngine, client: EngineClient) -> No
         (Code.UNAVAILABLE, "NOT_READY", EngineBusy),
         (Code.UNAVAILABLE, "DRAINING", EngineBusy),
         (Code.UNAVAILABLE, "GPU_FAULT", EngineBroken),
+        (Code.RESOURCE_EXHAUSTED, "RESULTS_UNCOLLECTED", EngineBusy),
+        # The work had begun and is lost: a try, not a wait.
+        (Code.RESOURCE_EXHAUSTED, "DEVICE_MEMORY_REFUSED", EngineBroken),
+        (Code.RESOURCE_EXHAUSTED, "ROOM_WAIT_OVER", EngineRefused),
+        (Code.INVALID_ARGUMENT, "SOURCE_MISSING", EngineRefused),
+        (Code.INVALID_ARGUMENT, "DECODE_LIMIT", EngineRefused),
+        # This app sends no URL that a new request could have anew.
+        (Code.UNAVAILABLE, "SOURCE_REFUSED", EngineRefused),
+        # A reason of a newer engine: its status decides, and a wait is never assumed.
+        (Code.RESOURCE_EXHAUSTED, "FROM_THE_FUTURE", EngineBroken),
+        (Code.FAILED_PRECONDITION, "FROM_THE_FUTURE", EngineRefused),
         # gRPC's own answer to a message over the size limit: waiting does not make it smaller.
         (Code.RESOURCE_EXHAUSTED, "", EngineBroken),
         (Code.INTERNAL, "", EngineBroken),
@@ -132,6 +143,51 @@ def test_a_job_error_that_is_not_retryable_is_an_answer(code: str) -> None:
     assert type(error) is EngineRefused and error.status == code
 
 
+def test_an_unknown_reason_or_code_of_a_newer_engine_is_a_failure_with_its_number() -> None:
+    """proto3 keeps a number this copy of the contract has no name for."""
+    error = from_job_error(
+        pb.JobError(code=pb.ERROR_CODE_INVALID_ARGUMENT, reason=99), "JobsService.Submit"
+    )
+    assert (type(error), error.reason) == (EngineRefused, "UNKNOWN_99")
+    assert "does not accept this request" in str(error) and "UNKNOWN_99" in str(error)
+    both = from_job_error(pb.JobError(code=77, reason=99, retryable=True), "JobsService.Submit")
+    assert (type(both), both.status) == (EngineBroken, "UNKNOWN_77")
+    named = engine_error("UNAVAILABLE", reason="FROM_THE_FUTURE")
+    assert str(named).endswith("(FROM_THE_FUTURE)")
+
+
+def test_a_reason_that_is_no_code_is_not_shown() -> None:
+    """A code of the engine is shown; whatever else stands in its place is not."""
+    error = engine_error("INTERNAL", reason="open /secret/path failed")
+    assert "secret" not in str(error)
+
+
+@pytest.mark.parametrize(
+    ("code", "reason", "retryable", "says"),
+    [
+        ("RESOURCE_EXHAUSTED", "ROOM_WAIT_OVER", False, "no room"),
+        ("INVALID_ARGUMENT", "SOURCE_MISSING", False, "file is not there"),
+        ("INVALID_ARGUMENT", "DECODE_LIMIT", False, "a shorter part"),
+        ("UNAVAILABLE", "SOURCE_REFUSED", True, "storage refused"),
+        ("FAILED_PRECONDITION", "EXCEEDS_VRAM_BUDGET", False, "never fit"),
+        ("RESOURCE_EXHAUSTED", "DEVICE_MEMORY_REFUSED", True, "less memory"),
+    ],
+)
+def test_a_reason_has_a_sentence_of_its_own(
+    code: str, reason: str, retryable: bool, says: str
+) -> None:
+    event = pb.JobError(
+        code=pb.ErrorCode.Value(f"ERROR_CODE_{code}"),
+        reason=pb.ErrorReason.Value(f"ERROR_REASON_{reason}"),
+        retryable=retryable,
+        retry_after_ms=1000,
+    )
+    error = from_job_error(event, "JobsService.Submit")
+    assert says in str(error)
+    # `run_freeing_memory` takes these words for this app's own card.
+    assert "out of memory" not in str(error).lower()
+
+
 def test_a_read_only_model_store_is_said_in_plain_words() -> None:
     """The engine's answer to an uninstall."""
     error = engine_error(
@@ -158,6 +214,6 @@ def test_every_reason_of_the_contract_has_a_group() -> None:
         "PRECISION_UNSUPPORTED",
         "UNDECLARED_CLOCK",
     }
-    decided = by_status_alone | errors._BUSY_REASONS | set(errors._BY_REASON)
+    decided = by_status_alone | errors._BUSY_REASONS | set(errors._BY_REASON) | set(errors._LOST)
     names = pb.ErrorReason.DESCRIPTOR.values_by_name
     assert {name.removeprefix("ERROR_REASON_") for name in names} == decided

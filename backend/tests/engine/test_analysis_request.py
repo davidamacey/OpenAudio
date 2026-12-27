@@ -19,7 +19,11 @@ TURNS = [(0.0, 4.0, 71), (4.0, 9.0, None), (9.0, 12.0, 72)]
 
 
 def ask(
-    slots: list[str], turns: Any = TURNS, duration_s: float | None = 12.0, **options: Any
+    slots: list[str],
+    turns: Any = TURNS,
+    duration_s: float | None = 12.0,
+    offered: tuple[str, ...] = (),
+    **options: Any,
 ) -> pb.SubmitRequest:
     return build_request(
         job_id=JOB,
@@ -30,6 +34,7 @@ def ask(
         windows=turn_windows(turns),
         options=AnalyzeOptions(**options),
         deadline_s=600,
+        offered=offered,
     )
 
 
@@ -46,6 +51,13 @@ def test_one_request_asks_for_every_slot() -> None:
     assert (request.job_id, request.file_ref) == (str(JOB), str(RECORDING))
     assert request.source.scratch_path.endswith("/media/recordings/r/original.mp3")
     assert request.priority == pb.PRIORITY_BULK and request.declared_duration_s == 12.0
+
+
+def test_the_result_is_held_until_it_is_stored_by_an_engine_that_can() -> None:
+    assert not ask(["events"]).hold_until_collected, "an older engine would refuse the job"
+    request = ask(["events"], offered=("jobs.collect",))
+    assert request.hold_until_collected
+    assert needed_features(request) == {"jobs.analysis.events", "jobs.collect"}
 
 
 @pytest.mark.parametrize(

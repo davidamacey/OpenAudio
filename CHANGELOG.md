@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The app speaks version 1.22 of the audio engine's contract (it was 1.13). A job says what it waits for inside the
+  engine (`waiting`, now also while it runs), and an engine that has no time for the loudness of a recording is asked
+  again for two minutes. The engine keeps the result of an analysis until it is stored here, so a worker that dies in
+  between costs nothing. A missing file, a file that takes too much to read, a card without room in all the time a job
+  may wait, and memory the card refused each have a sentence of their own. A reason of a newer engine is shown by its
+  code; it ended the job with an error of the program.
 - The audio engine and the GPU worker can each have a card: `ENGINE_GPU_DEVICE_ID` and `LISTEN_GPU_DEVICE_ID`;
   `GPU_DEVICE_ID` stays the default of both. Setup works out where the model that hears audio questions (Voxtral)
   runs: on its own card, on the engine's with a fixed 11 GB kept for it (`GPU_MEMORY_LIMIT_GB` and

@@ -16,6 +16,7 @@ from app.db.models import Job, Recording, RecordingLoudness
 from app.engine._gen import engine_pb2 as pb
 from app.jobs import flow
 from app.workers import context
+from app.workers.handlers import loudness
 from tests.db.conftest import alembic_config
 from tests.db.old_database import database_at
 from tests.db.understand_job import DOG, job, run_it, runs, spoken
@@ -84,9 +85,14 @@ def _refused(_request: Any, context: grpc.ServicerContext) -> pb.LoudnessRespons
     "bad", [_refused, lambda *_: pb.LoudnessResponse(integrated_lufs=float("nan"))]
 )
 def test_a_failure_never_fails_the_analysis(
-    db: Session, loud: FakeEngine, bad: Any, caplog: pytest.LogCaptureFixture
+    db: Session,
+    loud: FakeEngine,
+    bad: Any,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     caplog.set_level(logging.WARNING)
+    monkeypatch.setattr(loudness, "BUSY_FOR_S", 0)
     good = loud.answers["Loudness"]
     loud.on("Loudness", bad)
     rec = spoken(db)

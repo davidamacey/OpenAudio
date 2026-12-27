@@ -30,6 +30,8 @@ SOUND: Final[Mapping[str, tuple[str, str]]] = {
 # What finds the places of a described sound, which a separation uses when it looks for them itself. It has
 # no feature of its own there: `jobs.analysis.sound_spans` is a job's.
 SPAN_FINDER: Final = "sound_spans"
+# The engine keeps a result until this app says that it is stored (`EngineClient.collect`).
+COLLECT: Final = "jobs.collect"
 # What the engine has a switch for and this app does not ask for.
 NOT_USED: Final[Mapping[str, str]] = {
     "gender": "nothing here guesses the gender of a speaker",

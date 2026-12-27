@@ -87,6 +87,10 @@ service JobsService {
   // and behind the same secret as Forget; the erasure receipt counts it before the purge and after
   // it, and a count above zero after Forget is a residual. Feature `jobs.holdings`.
   rpc Holdings(HoldingsRequest) returns (HoldingsResponse);
+  // The caller stored the results of these jobs, or wants them no more: ends the hold that
+  // `SubmitRequest.hold_until_collected` put on them. A result stays readable while there is room.
+  // Safe to repeat; a job this engine does not hold is not an error. Feature `jobs.collect`.
+  rpc Collect(CollectRequest) returns (CollectResponse);
 }
 
 // Speaker embeddings for given windows of a recording (replaces the v0.7.0 sidecar's /embed_window), and
@@ -132,7 +136,8 @@ service MediaService {
   // The stored waveform peaks of one audio track, drawn from the decoded audio the way a job's
   // `return_waveform` draws them. Feature `media.waveform`.
   rpc Waveform(WaveformRequest) returns (WaveformResponse);
-  // Measures the loudness and true peak of the original file. Feature `media.loudness`.
+  // Measures the loudness and true peak of the original file. Feature `media.loudness`. Background
+  // work: refused with `RESOURCE_EXHAUSTED` and a retry delay while the engine has no place for it.
   rpc Loudness(LoudnessRequest) returns (LoudnessResponse);
   // Splits the recording into the sound the prompt describes and the rest. Feature
   // `media.separate`. Runs for minutes; cancelling the call stops it.
@@ -236,12 +241,16 @@ message Source {
   oneof location {
     // An object the engine reads with its own read-only storage credentials.
     S3Object s3 = 1;
-    // A file under the engine's `scratch.root` (the read-only handoff from the Python workers
-    // during the transition). Anything outside that root is refused.
+    // A file under the engine's `scratch.root`, for audio that is no stored object: the pieces of
+    // a stitch, a cloud run's WAV, an operator's probe. Anything outside that root is refused.
     string scratch_path = 2;
     // A presigned GET URL; its host must be in `decode.allowed_hosts`.
     string presigned_url = 3;
   }
+  // The samples per second the caller cut the recording down to, when this is a copy it made and
+  // not the original; 0 for the original. A copy does not show what it lost: a model that takes
+  // more is SKIPPED with `needs_original`, and never run on a part of its band.
+  uint32 reduced_to_hz = 4;
 }
 
 // A time interval of the recording.
@@ -269,6 +278,7 @@ message SubmitRequest {
   optional uint32 audio_stream_index = 4;
   // Duration the caller already knows (from preprocessing). Admission charges it before decode
   // reports the real one; unset, it charges `admission.unknown_duration_s`.
+  // A Submit that reattaches with it set corrects what the job is charged until then.
   optional double declared_duration_s = 5;
   // Speech recognition.
   AsrOptions asr = 6;
@@ -299,6 +309,12 @@ message SubmitRequest {
   // this engine does not serve) and leaves no job. What goes wrong with a slot later is in its
   // report and never fails the job.
   AnalysisOptions analysis = 16;
+  // Keep the finished result until the caller collects it (`Collect`), or `server.result_ttl_s` is
+  // over: reading it does not say that it was stored. Without it a result that was read may be
+  // dropped when the cache is full. While the results held for a caller fill its part of the cache,
+  // its new jobs are refused (`ERROR_REASON_RESULTS_UNCOLLECTED`); one the engine knows never is.
+  // Feature `jobs.collect`.
+  bool hold_until_collected = 17;
 }
 
 // How many scores a slot returns for each window.
@@ -354,8 +370,8 @@ message AnalysisOptions {
   // engine's `analysis.grace_s`. A slot still running is then reported SKIPPED, `deadline`. The
   // wait ends `analysis.deadline_margin_s` before the job's deadline, however much is left of it.
   // A job that only analyses waits for its slots until then, whatever this says, and returns those
-  // that are done. A slot of it waits this long in all for live sessions to end, and is then
-  // SKIPPED, `live_open`.
+  // that are done. A slot of it waits this long in all for live sessions to end and for room on the
+  // card, and is then SKIPPED, `live_open` or `no_room`.
   uint32 grace_s = 14;
   // Measure the voice of each turn as well (jitter, shimmer, formants); needs `delivery`. Costs CPU time.
   bool voice_report = 15;
@@ -665,12 +681,30 @@ enum ProgressStage {
   PROGRESS_STAGE_ANALYSE = 6;
 }
 
+// What a job that is not at work waits for: room on the engine's card for its speech model, or its
+// place among the jobs of the engine.
+enum RoomWait {
+  // It does not wait.
+  ROOM_WAIT_UNSPECIFIED = 0;
+  // A live session holds the card, and the model fits only once it has ended.
+  ROOM_WAIT_LIVE_SESSION = 1;
+  // Other work holds the card, and finishes or gives it up in turn.
+  ROOM_WAIT_OTHER_WORK = 2;
+  // The engine has taken the job, and works on, or holds, as many that came before it as it can.
+  ROOM_WAIT_PLACE = 3;
+}
+
 // Progress of a job.
 message Progress {
   // The stage running.
   ProgressStage stage = 1;
   // Fraction of the stage done, 0 to 1.
   double fraction = 2;
+  // Set while the job waits for its place, or for room for the model of `stage`: speech recognition,
+  // word alignment or, once the speech is done, the speakers' gender. On every event. Sent
+  // when the wait begins, when its reason changes and once a minute while it lasts; unset on the
+  // event that says it is over.
+  RoomWait waiting = 3;
 }
 
 // One part of a JobResult that was too large for one message. The parts are sent in order,
@@ -764,6 +798,27 @@ enum ErrorReason {
   // are not declared to count from there (`RedactRequest.clock`). Redacting by them could leave
   // the word audible. No retry helps; a new transcript does.
   ERROR_REASON_UNDECLARED_CLOCK = 23;
+  // RESOURCE_EXHAUSTED: the job waited in the engine for room for its model as long as a job may
+  // (admission.job_wait_s). Not retryable: it has had its wait, and a Submit of the same `job_id`
+  // gets this answer again.
+  ERROR_REASON_ROOM_WAIT_OVER = 24;
+  // UNAVAILABLE: the store refused the source's URL: it expired while the job waited, or its
+  // signature is not valid any more. The same request fails again; one with a new URL may not.
+  // A Submit of the same `job_id` runs the job again.
+  ERROR_REASON_SOURCE_REFUSED = 25;
+  // INVALID_ARGUMENT: the stored file is not there (any more). No retry helps.
+  ERROR_REASON_SOURCE_MISSING = 26;
+  // INVALID_ARGUMENT: the decode used up the CPU time or the memory one file gets. The file need
+  // not be broken; a shorter part or another format may pass.
+  ERROR_REASON_DECODE_LIMIT = 27;
+  // RESOURCE_EXHAUSTED: the finished results the caller asked to hold and has not collected fill its
+  // part of the cache. A new job is taken once it calls `Collect`, or their time is over.
+  ERROR_REASON_RESULTS_UNCOLLECTED = 28;
+  // RESOURCE_EXHAUSTED: the device refused memory to work that had been given its room, so the work
+  // began and is lost. DEVICE_BYTES says that the room is taken now, before the work. Nothing says that
+  // this one passes: a caller that tries again counts its tries. An engine before contract 1.22 says
+  // DEVICE_BYTES for both.
+  ERROR_REASON_DEVICE_MEMORY_REFUSED = 29;
 }
 
 // Why a job failed after it was accepted.
@@ -818,7 +873,8 @@ message JobResult {
   // What the analysis slots found, when `SubmitRequest.analysis` was set.
   Analysis analysis = 13;
   // What the request asked for and this engine had switched off or not installed when it admitted
-  // the job: gender and word alignment. The job ran without it. An analysis slot reports its own.
+  // the job: gender and word alignment. The job ran without it. Also one of these that was tried and
+  // did not run to its end. An analysis slot reports its own.
   // Since contract 1.12.
   repeated CapabilitySkip skipped_capabilities = 14;
 }
@@ -827,8 +883,10 @@ message JobResult {
 message CapabilitySkip {
   // The capability, as `CapabilityStatus.name`: `gender` or `word_align`.
   string capability = 1;
-  // Why, as the codes of `AnalysisSlotReport.reason`: `paused`, `not_installed`, `not_in_stack` or
-  // `not_offered`.
+  // Why, as the codes of `AnalysisSlotReport.reason`. Never offered to the job: `paused`,
+  // `not_installed`, `not_in_stack` or `not_offered`. Tried, and it did not run to its end: `no_room`
+  // (none in all the time a job waits for it), `does_not_fit` (the card's budget is too small for the
+  // model), `load_failed`, `internal`, or `no_audio_pages`, which no slot reports.
   string reason = 2;
   // For people; never parsed.
   string message = 3;
@@ -918,7 +976,7 @@ message AnalysisSlotReport {
   // How it ended.
   AnalysisSlotState state = 2;
   // A stable code when not DONE, one of this closed list: `deadline`, `does_not_fit`, `no_room`, `paused`, `live_open`, `not_in_stack`,
-  // `not_installed`, `not_offered`, `licence`, `busy`, `load_failed`, `no_turns`, `needs_original`,
+  // `not_installed`, `not_offered`, `licence`, `busy`, `load_failed`, `no_turns`, `needs_original` (see `Source.reduced_to_hz`),
   // `hits_truncated`, `result_too_large`, `internal`.
   string reason = 3;
   // For people; never parsed.
@@ -936,6 +994,16 @@ message AnalysisSlotReport {
   // The windows without a result, by start: at most 1000, the earliest. `windows_failed` is the
   // authoritative count.
   repeated FailedWindow failed_windows = 10;
+  // Windows of `audio_embed` that are silence (below -60 dB of full scale) and have no embedding:
+  // every text would find them a little. They are no failure. Exact, also when `silent_windows`
+  // is cut.
+  uint32 windows_silent = 11;
+  // Those windows, by start: at most 1000, the earliest.
+  repeated AnalysisWindow silent_windows = 12;
+  // The file has fewer samples per second than the model takes, so the model heard nothing in the
+  // highest part of its band. Of the rate the decoder puts out: Opus is always 48 kHz. False for a
+  // slot without a model.
+  bool band_limited = 13;
 }
 
 // What produced a slot's results.
@@ -1309,7 +1377,8 @@ message Provenance {
   // What the recogniser did not do as asked, as stable codes: `vocabulary_not_applied` (the job
   // had a custom vocabulary and the model that ran cannot use one) and
   // `language_forced:<requested>` (an English-only model decoded English although another
-  // language was named). Empty when the job ran as asked.
+  // language was named). Empty when the job ran as asked. At the end of a live session:
+  // `settled_language:<code>`, the language its words settled in, if any did.
   repeated string asr_warnings = 13;
   // What the times of this result count from; the caller stores it with them.
   TimesClock clock = 14;
@@ -1318,12 +1387,15 @@ message Provenance {
 // Per-job measurements (the per-job home of the efficiency budgets).
 message StageTimings {
   // Seconds per engine stage, keyed by stage name (`queue`, `fetch`, `decode`, `vad`, `asr`,
-  // `align`, `diarization`, `embed`, `assemble`, `redact`).
+  // `align`, `diarization`, `embed`, `analysis`, `assemble`, `redact`).
   map<string, double> seconds = 1;
   // Host-device transfers.
   Transfer transfer = 2;
   // Decoder figures.
   Decode decode = 3;
+  // When each stage of `seconds` first started, in Unix seconds on the engine's clock (contract
+  // 1.18; an older engine leaves it empty). Stages overlap.
+  map<string, double> started_at = 4;
 }
 
 // Host-device transfers of one job.
@@ -1404,6 +1476,18 @@ message CancelRequest {
 message CancelResponse {
   // False when the engine did not know the job.
   bool found = 1;
+}
+
+// End the hold on finished results.
+message CollectRequest {
+  // The jobs' ids; at most 1000 per call.
+  repeated string job_ids = 1;
+}
+
+// What a collect did.
+message CollectResponse {
+  // Holds it ended.
+  uint32 released = 1;
 }
 
 // Read a job's events.
@@ -2294,8 +2378,8 @@ message ModelSetStatus {
   // The install in progress, or the last one that ended since the engine started.
   ModelInstallJob job = 9;
   // The engine serves the set's model now (it is in `CapacityResponse.loaded_models`). A GPU
-  // engine serves a Whisper or Parakeet set it installs once the set verifies; a live streaming
-  // set is served from the engine's next start.
+  // engine serves a Whisper or Parakeet set it installs once the set verifies, and every engine a
+  // text set; a live streaming set is served from the engine's next start.
   bool served = 10;
   // The precisions this engine can serve the set at, listed from its build and lane: FP16 for
   // every `<model>-native` set on the CUDA lane, INT8 too where the build has the INT8 encoder;
@@ -2325,6 +2409,9 @@ message ModelSetStatus {
   // `off_reason` in words, as `ot-engine config check` prints them; empty when `off_reason` is.
   // For people; never parsed.
   string off_message = 21;
+  // The helper sets its capability needs that are not installed, in the order they install
+  // (contract 1.20). `InstallModelSet` installs them before the set, in the same job.
+  repeated string missing_helpers = 22;
 }
 
 // The storage of a native Whisper model's weights.
@@ -2401,7 +2488,8 @@ message ModelInstallJob {
   uint64 step_total = 7;
 }
 
-// Install one model set.
+// Install one model set and the helper sets it needs that are not installed. One job: its bytes are
+// those of all of them, its phase that of the set at work, and it is INSTALLED once each of them is.
 message InstallModelSetRequest {
   // The set's name in the manifest.
   string set = 1;
@@ -2900,7 +2988,9 @@ message CheckpointRequest {
   double duration_s = 3;
   reserved 4;
   reserved "segments";
-  // New final segments since seq - 1, with their generic speaker numbers.
+  // New final segments since seq - 1, with their generic speaker numbers. They are all there is
+  // from the start of the first of them on: stored segments that start there or later are replaced
+  // (settled words take the place of live ones that an earlier checkpoint carried).
   repeated LiveSegment live_segments = 6;
   // The archive so far.
   LiveArchive archive = 5;

@@ -160,6 +160,7 @@ def ai(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, media: Path) -> Iterator
     secret.write_text(SECRET)
     fake = FakeEngine()
     fake.features = [f"jobs.analysis.{slot}" for slot in ("events", "affect", "noise")]
+    fake.features.append("jobs.collect")
     with serving(fake) as target:
         client = EngineClient(target, secret, tick_s=0.01)
         for module in (understand, engine_job):

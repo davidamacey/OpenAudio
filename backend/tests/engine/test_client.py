@@ -20,7 +20,7 @@ from app.engine.client import (
     get_sound_client,
     sound_clients,
 )
-from app.engine.errors import EngineBroken, EngineRefused
+from app.engine.errors import EngineBroken, EngineBusy, EngineRefused
 from tests.engine.fake_engine import SECRET, FakeEngine, refuse, serving
 
 
@@ -90,7 +90,7 @@ def test_an_engine_that_is_not_there_is_not_a_no(secret_file: Path, engine: Fake
 
 def test_another_contract_major_is_refused(engine: FakeEngine, client: EngineClient) -> None:
     engine.major = 2
-    with pytest.raises(EngineRefused, match=r"contract 2\.12"):
+    with pytest.raises(EngineRefused, match=r"contract 2\.22"):
         client.offers("media.separate")
 
 
@@ -175,6 +175,33 @@ def test_a_broken_separation_says_whether_it_had_begun(
     ):
         assert len(list(messages)) == 1
     assert caught.value.accepted
+
+
+def test_a_result_is_held_until_it_is_collected(engine: FakeEngine, client: EngineClient) -> None:
+    whole = pb.JobResult(audio_duration_s=3)
+    engine.on("Submit", lambda *_: iter([pb.JobEvent(result=whole)]))
+    engine.hold_most = 1
+
+    def ask(job_id: str) -> pb.JobResult:
+        request = pb.SubmitRequest(job_id=job_id, hold_until_collected=True)
+        return client.run_job(request, on_tick=lambda: None, timeout_s=20)
+
+    assert ask("one") == whole == ask("one"), "reading it does not end the hold"
+    with pytest.raises(EngineBusy) as caught:
+        ask("two")
+    assert caught.value.reason == "RESULTS_UNCOLLECTED"
+    client.collect("one")
+    client.collect("one")
+    client.collect("never there")
+    assert engine.held_jobs() == [] and ask("two") == whole
+
+
+def test_an_engine_without_holds_is_not_asked_to_end_one(
+    engine: FakeEngine, client: EngineClient
+) -> None:
+    engine.features.remove("jobs.collect")
+    client.collect("one")
+    assert not any(isinstance(r, pb.CollectRequest) for r in engine.requests)
 
 
 def test_a_job_the_engine_cancelled_is_not_retried(
