@@ -45,6 +45,9 @@ NOT_KEPT: Final[dict[str, str]] = {
     "AnalysisSlotReport.seconds": _OF_THE_ENGINE,
     "AnalysisSlotReport.transfer": _OF_THE_ENGINE,
     "AnalysisSlotReport.failed_windows": "the count is kept",
+    "AnalysisSlotReport.windows_silent": "only of the embeddings, which no step asks for yet",
+    "AnalysisSlotReport.silent_windows": "only of the embeddings, which no step asks for yet",
+    "AnalysisSlotReport.band_limited": "no page says yet that a recording has no high sounds",
     "AnalysisModel.repository": "the model set's name and revision identify it",
     "ScoreTable.slot": "only events have a table",
 }

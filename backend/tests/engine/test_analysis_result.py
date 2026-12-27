@@ -31,6 +31,9 @@ def full() -> pb.Analysis:
             "deadline",
             **how,
             failed_windows=[lost],
+            windows_silent=1,
+            silent_windows=[pb.AnalysisWindow(id="t0", start_s=0, end_s=6)],
+            band_limited=True,
             transfer=pb.Transfer(h2d_bytes=1),
             model=pb.AnalysisModel(**MODEL),
         )

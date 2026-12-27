@@ -33,7 +33,18 @@ from app.storage.scores import read_scores
 from app.workers import context, engine_job
 from app.workers.handlers.asking import load_material
 from tests.db import factories
-from tests.db.understand_job import DOG, files, heard, job, labels, run_it, runs, spoken, submitted
+from tests.db.understand_job import (
+    DOG,
+    files,
+    heard,
+    job,
+    labels,
+    run_it,
+    runs,
+    spoken,
+    submitted,
+    until,
+)
 from tests.engine.analysis_samples import always, answer, event_table, report
 from tests.engine.fake_engine import FakeEngine, off, refuse
 
@@ -340,6 +351,40 @@ def test_busy_waits_and_runs(db: Session, ai: FakeEngine, sent: list) -> None:
     assert run_it(db, row).status == JobStatus.succeeded
     assert sent[-1][0] == "openaudio.features", "the chain goes on"
     assert all(s.waiting is None for s in views.job(db, chain).steps)
+
+
+def test_a_job_that_waits_in_the_engine_says_what_for_and_its_result_is_collected(
+    db: Session, ai: FakeEngine, committed: Make, sent: list
+) -> None:
+    row = job(db, spoken(db), ["events"])
+    row_id, user = row.id, committed()
+    seen: list[str | None] = []
+
+    def look() -> bool:
+        user.expire_all()
+        seen.append(views.job(user, user.get_one(Job, row_id)).waiting)
+        user.rollback()
+        return seen[-1] is not None
+
+    def waits(_request: Any, _context: grpc.ServicerContext) -> Iterator[pb.JobEvent]:
+        wait = pb.Progress(waiting=pb.ROOM_WAIT_LIVE_SESSION)
+        yield pb.JobEvent(progress=wait)
+        until(look, "the wait was not written")
+        assert not ai.held_jobs()
+        yield from answer(heard())
+
+    ai.on("Submit", waits)
+    assert run_it(db, row).status == JobStatus.succeeded
+    assert seen[-1] == "Waiting for the audio engine: a live session has its card"
+    assert row.params["waiting_for"] is None
+    assert submitted(ai)[0].hold_until_collected and ai.held_jobs() == []
+
+
+def test_a_result_of_no_use_is_not_held_either(db: Session, ai: FakeEngine, sent: list) -> None:
+    ai.on("Submit", always(answer(pb.Analysis(slots=[report("events", "SKIPPED", "no_room")]))))
+    row = run_it(db, job(db, spoken(db), ["events"]))
+    assert row.status == JobStatus.skipped and "no room" in (row.error or "")
+    assert ai.held_jobs() == []
 
 
 def test_a_refusal_is_the_users_to_read(db: Session, ai: FakeEngine, sent: list) -> None:

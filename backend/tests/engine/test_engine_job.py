@@ -15,12 +15,14 @@ from app.db.enums import JobKind, JobStatus
 from app.db.models import Job
 from app.engine._gen import engine_pb2 as pb
 from app.engine.client import EngineClient
+from app.services import views
 from app.workers import engine_job, tasks
 from app.workers.context import JobBusy, JobFailed
 from app.workers.engine_job import (
     BROKEN_WAIT_S,
     UNREACHABLE_FOR,
     EngineUnreachable,
+    EngineWait,
     cancel_jobs,
     engine_client,
 )
@@ -77,6 +79,18 @@ def breaking(*args: Any) -> Any:
     return script
 
 
+def failing(code: str, reason: str, *, retryable: bool = False, after_ms: int = 1000) -> Any:
+    """A job that ends with this error; `UNKNOWN`: a reason of a newer contract."""
+    numbers = dict(pb.ErrorReason.items())
+    error = pb.JobError(
+        code=pb.ErrorCode.Value(f"ERROR_CODE_{code}"),
+        reason=numbers.get(f"ERROR_REASON_{reason}", 99),
+        retryable=retryable,
+        retry_after_ms=after_ms,
+    )
+    return lambda *_: iter([pb.JobEvent(error=error)])
+
+
 @pytest.mark.parametrize(
     ("answer", "waits", "counted"),
     [
@@ -84,6 +98,11 @@ def breaking(*args: Any) -> Any:
         (refusing(Code.UNAVAILABLE), BROKEN_WAIT_S, False),
         (refusing(Code.UNAVAILABLE, "GPU_FAULT"), BROKEN_WAIT_S, False),
         (breaking(Code.UNAVAILABLE), BROKEN_WAIT_S, True),
+        (refusing(Code.RESOURCE_EXHAUSTED, "RESULTS_UNCOLLECTED", retry_after_s=3), 3.0, False),
+        # The room is taken now: come back. Memory refused to work that had its room: a lost try.
+        (failing("RESOURCE_EXHAUSTED", "DEVICE_BYTES", retryable=True, after_ms=4000), 4.0, False),
+        (failing("RESOURCE_EXHAUSTED", "DEVICE_MEMORY_REFUSED", retryable=True), 60.0, True),
+        (failing("RESOURCE_EXHAUSTED", "UNKNOWN", retryable=True), 60.0, True),
         # "A bug: counted against the task's retry budget" (ErrorCode of the contract).
         (refusing(Code.INTERNAL), BROKEN_WAIT_S, True),
     ],
@@ -178,8 +197,12 @@ def test_an_engine_that_answered_meanwhile_starts_the_short_wait_anew(
     [
         refusing(Code.INVALID_ARGUMENT, "MEDIA_UNREADABLE"),
         lambda *_: iter([pb.JobEvent(error=pb.JobError(code=pb.ERROR_CODE_INTERNAL))]),
+        failing("FAILED_PRECONDITION", "EXCEEDS_VRAM_BUDGET"),
+        failing("RESOURCE_EXHAUSTED", "ROOM_WAIT_OVER"),
+        failing("UNAVAILABLE", "SOURCE_REFUSED", retryable=True),
+        failing("INVALID_ARGUMENT", "UNKNOWN"),
     ],
-    ids=["refused", "failed for good"],
+    ids=["refused", "failed for good", "never fits", "has waited", "no other address", "unknown"],
 )
 def test_what_would_be_answered_again_fails_at_once(
     engine: FakeEngine, client: EngineClient, answer: Any
@@ -198,6 +221,55 @@ def test_a_retryable_error_runs_the_job_anew(engine: FakeEngine, client: EngineC
     engine.on("Submit", lambda *_: iter([pb.JobEvent(result=pb.JobResult())]))
     submit(client)
     assert engine.jobs["job"].end == pb.JobEvent(result=pb.JobResult())
+
+
+@pytest.mark.parametrize(
+    ("waiting", "says"),
+    [
+        (pb.ROOM_WAIT_LIVE_SESSION, "a live session has its card"),
+        (pb.ROOM_WAIT_OTHER_WORK, "other work has its card"),
+        (pb.ROOM_WAIT_PLACE, "other jobs come first"),
+        (99, "it has not begun"),
+    ],
+)
+def test_what_a_job_waits_for_in_the_engine_is_kept_with_it(
+    ctx: Any, waiting: int, says: str
+) -> None:
+    wait = EngineWait(ctx)
+    wait.at(pb.Progress(waiting=waiting))
+    assert ctx.job.params["waiting_for"] == says
+    assert ctx.job.params["unreachable_since"] is None
+    ctx.job.params = {**ctx.job.params, "waiting_for": "written once"}
+    wait.at(
+        pb.Progress(waiting=waiting)
+    )  # the engine says it again every minute, and on every event
+    assert ctx.job.params["waiting_for"] == "written once"
+    wait.at(pb.Progress(fraction=0.1))
+    assert ctx.job.params["waiting_for"] is None
+
+
+def test_a_running_job_says_what_it_waits_for() -> None:
+    row = Job(kind=JobKind.understand, params={"waiting_for": "x"}, status=JobStatus.running)
+    assert views._waiting(row) == "Waiting for the audio engine: x"
+    row.status = JobStatus.failed
+    assert views._waiting(row) is None
+
+
+def test_a_stored_result_is_collected_and_a_deaf_engine_costs_nothing(
+    engine: FakeEngine,
+    client: EngineClient,
+    gone: EngineClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine.on("Submit", lambda *_: iter([pb.JobEvent(result=pb.JobResult())]))
+    request = pb.SubmitRequest(job_id="job", hold_until_collected=True)
+    client.run_job(request, on_tick=lambda: None, timeout_s=20)
+    monkeypatch.setattr(engine_job, "get_client", lambda: gone)
+    engine_job.collect_result("job")
+    assert engine.held_jobs() == ["job"]
+    monkeypatch.setattr(engine_job, "get_client", lambda: client)
+    engine_job.collect_result("job")
+    assert engine.held_jobs() == []
 
 
 def test_jobs_nobody_waits_for_are_cancelled(

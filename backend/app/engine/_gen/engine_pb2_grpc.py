@@ -60,6 +60,11 @@ class JobsServiceStub:
                 request_serializer=app_dot_engine_dot___gen_dot_engine__pb2.HoldingsRequest.SerializeToString,
                 response_deserializer=app_dot_engine_dot___gen_dot_engine__pb2.HoldingsResponse.FromString,
                 _registered_method=True)
+        self.Collect = channel.unary_unary(
+                '/ot_engine.v1.JobsService/Collect',
+                request_serializer=app_dot_engine_dot___gen_dot_engine__pb2.CollectRequest.SerializeToString,
+                response_deserializer=app_dot_engine_dot___gen_dot_engine__pb2.CollectResponse.FromString,
+                _registered_method=True)
 
 
 class JobsServiceServicer:
@@ -111,6 +116,15 @@ class JobsServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def Collect(self, request, context):
+        """The caller stored the results of these jobs, or wants them no more: ends the hold that
+        `SubmitRequest.hold_until_collected` put on them. A result stays readable while there is room.
+        Safe to repeat; a job this engine does not hold is not an error. Feature `jobs.collect`.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_JobsServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -138,6 +152,11 @@ def add_JobsServiceServicer_to_server(servicer, server):
                     servicer.Holdings,
                     request_deserializer=app_dot_engine_dot___gen_dot_engine__pb2.HoldingsRequest.FromString,
                     response_serializer=app_dot_engine_dot___gen_dot_engine__pb2.HoldingsResponse.SerializeToString,
+            ),
+            'Collect': grpc.unary_unary_rpc_method_handler(
+                    servicer.Collect,
+                    request_deserializer=app_dot_engine_dot___gen_dot_engine__pb2.CollectRequest.FromString,
+                    response_serializer=app_dot_engine_dot___gen_dot_engine__pb2.CollectResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -276,6 +295,33 @@ class JobsService:
             '/ot_engine.v1.JobsService/Holdings',
             app_dot_engine_dot___gen_dot_engine__pb2.HoldingsRequest.SerializeToString,
             app_dot_engine_dot___gen_dot_engine__pb2.HoldingsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Collect(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/ot_engine.v1.JobsService/Collect',
+            app_dot_engine_dot___gen_dot_engine__pb2.CollectRequest.SerializeToString,
+            app_dot_engine_dot___gen_dot_engine__pb2.CollectResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -544,7 +590,8 @@ class MediaServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Loudness(self, request, context):
-        """Measures the loudness and true peak of the original file. Feature `media.loudness`.
+        """Measures the loudness and true peak of the original file. Feature `media.loudness`. Background
+        work: refused with `RESOURCE_EXHAUSTED` and a retry delay while the engine has no place for it.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

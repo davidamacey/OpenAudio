@@ -15,7 +15,7 @@ from typing import Final
 from uuid import UUID
 
 from app.engine._gen import engine_pb2 as pb
-from app.engine.capability import SPEECH
+from app.engine.capability import COLLECT, SPEECH
 from app.engine.source import source_for
 from app.schemas.recordings import AnalyzeOptions
 
@@ -95,6 +95,7 @@ def build_request(
         declared_duration_s=duration_s,
         priority=pb.PRIORITY_BULK,
         deadline_s=deadline_s,
+        hold_until_collected=COLLECT in offered,
     )
     _ask_for_speech(request, slots, options, offered)
     if analysis_slots := [slot for slot in slots if slot not in SPEECH]:

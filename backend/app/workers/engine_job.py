@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Final
 
+from app.engine._gen import engine_pb2 as pb
 from app.engine.client import get_client
 from app.engine.errors import EngineBroken, EngineBusy, EngineError, EngineRefused
 from app.jobs import flow
@@ -34,6 +35,12 @@ UNREACHABLE_FOR: Final = timedelta(minutes=15)
 # answer. Both end before the reaper takes the job for lost (`tasks.reap_stale_jobs`).
 DEADLINE_S: Final = 5 * 3600
 ANSWER_S: Final = 300
+# What a job that the engine has taken waits for there, for the page (`Progress.waiting`).
+_ROOM_WAIT: Final[dict[int, str]] = {
+    pb.ROOM_WAIT_LIVE_SESSION: "a live session has its card",
+    pb.ROOM_WAIT_OTHER_WORK: "other work has its card",
+    pb.ROOM_WAIT_PLACE: "other jobs come first",
+}
 
 
 class EngineUnreachable(JobFailed):
@@ -86,6 +93,35 @@ def wait_is_over(ctx: JobContext) -> None:
         job = ctx.lock_running(db)
         none = dict.fromkeys(("first_try_at", "unreachable_since", "waiting_for"))
         job.params = validate(job.kind, {**job.params, **none})
+
+
+class EngineWait:
+    """Keeps with a job what it waits for inside the engine, which bounds that wait itself."""
+
+    def __init__(self, ctx: JobContext) -> None:
+        self._ctx = ctx
+        self._told: int = pb.ROOM_WAIT_UNSPECIFIED
+
+    def at(self, progress: pb.Progress) -> None:
+        """Written when it changes: the engine says it with every event."""
+        if progress.waiting == self._told:
+            return
+        self._told = progress.waiting
+        waits = self._told != pb.ROOM_WAIT_UNSPECIFIED
+        why = _ROOM_WAIT.get(self._told, "it has not begun") if waits else None
+        with self._ctx.session() as db:
+            job = self._ctx.lock_running(db)
+            job.params = validate(job.kind, {**job.params, "waiting_for": why})
+
+
+def collect_result(job_id: str) -> None:
+    """Tell the engine that the result of this job is stored. One that does not hear it drops the result by
+    itself after some hours, so nothing here fails for it. A job that ends without success is cancelled in
+    the engine, which ends the hold too."""
+    try:
+        get_client().collect(job_id)
+    except EngineError as exc:
+        log.warning("engine job %s was not collected: %s", job_id, exc)
 
 
 def cancel_jobs(job_ids: Sequence[str]) -> list[str]:

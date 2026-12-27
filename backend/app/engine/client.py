@@ -30,6 +30,7 @@ from app.core.config import get_settings
 from app.engine._gen import engine_pb2 as pb
 from app.engine._gen import engine_pb2_grpc as rpc
 from app.engine.cancel import TICK_S, Stream, follow
+from app.engine.capability import COLLECT
 from app.engine.config import NOT_CONFIGURED, auth_metadata, grpc_target
 from app.engine.contract import StampedRequest, check_version, stamp
 from app.engine.errors import EngineError, EngineRefused, engine_error, from_job_error, from_rpc
@@ -224,6 +225,15 @@ class EngineClient:
         request = pb.CancelRequest(job_id=job_id)
         reply = self._unary("JobsService.Cancel", stub.Cancel, request, SHORT_CALL_S)
         return bool(reply.found)
+
+    def collect(self, job_id: str) -> None:
+        """The result of this job is stored here, so the engine need not hold it any more
+        (`SubmitRequest.hold_until_collected`). Safe to repeat, and for a job it does not know."""
+        if not self.offers(COLLECT):
+            return  # it held nothing
+        stub = rpc.JobsServiceStub(self._open())
+        request = pb.CollectRequest(job_ids=[job_id])
+        self._unary("JobsService.Collect", stub.Collect, request, SHORT_CALL_S)
 
     # --- one call each -------------------------------------------------------------------------
     @contextlib.contextmanager

@@ -63,6 +63,13 @@ class ProgressStage(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PROGRESS_STAGE_ASSEMBLE: _ClassVar[ProgressStage]
     PROGRESS_STAGE_ANALYSE: _ClassVar[ProgressStage]
 
+class RoomWait(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    ROOM_WAIT_UNSPECIFIED: _ClassVar[RoomWait]
+    ROOM_WAIT_LIVE_SESSION: _ClassVar[RoomWait]
+    ROOM_WAIT_OTHER_WORK: _ClassVar[RoomWait]
+    ROOM_WAIT_PLACE: _ClassVar[RoomWait]
+
 class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     ERROR_CODE_UNSPECIFIED: _ClassVar[ErrorCode]
@@ -99,6 +106,12 @@ class ErrorReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_REASON_EXCEEDS_VRAM_BUDGET: _ClassVar[ErrorReason]
     ERROR_REASON_RESULT_TOO_LARGE: _ClassVar[ErrorReason]
     ERROR_REASON_UNDECLARED_CLOCK: _ClassVar[ErrorReason]
+    ERROR_REASON_ROOM_WAIT_OVER: _ClassVar[ErrorReason]
+    ERROR_REASON_SOURCE_REFUSED: _ClassVar[ErrorReason]
+    ERROR_REASON_SOURCE_MISSING: _ClassVar[ErrorReason]
+    ERROR_REASON_DECODE_LIMIT: _ClassVar[ErrorReason]
+    ERROR_REASON_RESULTS_UNCOLLECTED: _ClassVar[ErrorReason]
+    ERROR_REASON_DEVICE_MEMORY_REFUSED: _ClassVar[ErrorReason]
 
 class AnalysisSlotState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -273,6 +286,10 @@ PROGRESS_STAGE_TRANSCRIBE: ProgressStage
 PROGRESS_STAGE_DIARIZE: ProgressStage
 PROGRESS_STAGE_ASSEMBLE: ProgressStage
 PROGRESS_STAGE_ANALYSE: ProgressStage
+ROOM_WAIT_UNSPECIFIED: RoomWait
+ROOM_WAIT_LIVE_SESSION: RoomWait
+ROOM_WAIT_OTHER_WORK: RoomWait
+ROOM_WAIT_PLACE: RoomWait
 ERROR_CODE_UNSPECIFIED: ErrorCode
 ERROR_CODE_INVALID_ARGUMENT: ErrorCode
 ERROR_CODE_DEADLINE_EXCEEDED: ErrorCode
@@ -304,6 +321,12 @@ ERROR_REASON_PRECISION_UNSUPPORTED: ErrorReason
 ERROR_REASON_EXCEEDS_VRAM_BUDGET: ErrorReason
 ERROR_REASON_RESULT_TOO_LARGE: ErrorReason
 ERROR_REASON_UNDECLARED_CLOCK: ErrorReason
+ERROR_REASON_ROOM_WAIT_OVER: ErrorReason
+ERROR_REASON_SOURCE_REFUSED: ErrorReason
+ERROR_REASON_SOURCE_MISSING: ErrorReason
+ERROR_REASON_DECODE_LIMIT: ErrorReason
+ERROR_REASON_RESULTS_UNCOLLECTED: ErrorReason
+ERROR_REASON_DEVICE_MEMORY_REFUSED: ErrorReason
 ANALYSIS_SLOT_STATE_UNSPECIFIED: AnalysisSlotState
 ANALYSIS_SLOT_STATE_DONE: AnalysisSlotState
 ANALYSIS_SLOT_STATE_PARTIAL: AnalysisSlotState
@@ -398,14 +421,16 @@ class S3Object(_message.Message):
     def __init__(self, bucket: _Optional[str] = ..., key: _Optional[str] = ..., version_id: _Optional[str] = ...) -> None: ...
 
 class Source(_message.Message):
-    __slots__ = ("s3", "scratch_path", "presigned_url")
+    __slots__ = ("s3", "scratch_path", "presigned_url", "reduced_to_hz")
     S3_FIELD_NUMBER: _ClassVar[int]
     SCRATCH_PATH_FIELD_NUMBER: _ClassVar[int]
     PRESIGNED_URL_FIELD_NUMBER: _ClassVar[int]
+    REDUCED_TO_HZ_FIELD_NUMBER: _ClassVar[int]
     s3: S3Object
     scratch_path: str
     presigned_url: str
-    def __init__(self, s3: _Optional[_Union[S3Object, _Mapping]] = ..., scratch_path: _Optional[str] = ..., presigned_url: _Optional[str] = ...) -> None: ...
+    reduced_to_hz: int
+    def __init__(self, s3: _Optional[_Union[S3Object, _Mapping]] = ..., scratch_path: _Optional[str] = ..., presigned_url: _Optional[str] = ..., reduced_to_hz: _Optional[int] = ...) -> None: ...
 
 class TimeSpan(_message.Message):
     __slots__ = ("start_s", "end_s")
@@ -416,7 +441,7 @@ class TimeSpan(_message.Message):
     def __init__(self, start_s: _Optional[float] = ..., end_s: _Optional[float] = ...) -> None: ...
 
 class SubmitRequest(_message.Message):
-    __slots__ = ("job_id", "file_ref", "source", "audio_stream_index", "declared_duration_s", "asr", "diarization", "external_transcript", "assembly", "priority", "fairness_key", "deadline_s", "required_features", "return_waveform", "catalog_profile", "analysis")
+    __slots__ = ("job_id", "file_ref", "source", "audio_stream_index", "declared_duration_s", "asr", "diarization", "external_transcript", "assembly", "priority", "fairness_key", "deadline_s", "required_features", "return_waveform", "catalog_profile", "analysis", "hold_until_collected")
     JOB_ID_FIELD_NUMBER: _ClassVar[int]
     FILE_REF_FIELD_NUMBER: _ClassVar[int]
     SOURCE_FIELD_NUMBER: _ClassVar[int]
@@ -433,6 +458,7 @@ class SubmitRequest(_message.Message):
     RETURN_WAVEFORM_FIELD_NUMBER: _ClassVar[int]
     CATALOG_PROFILE_FIELD_NUMBER: _ClassVar[int]
     ANALYSIS_FIELD_NUMBER: _ClassVar[int]
+    HOLD_UNTIL_COLLECTED_FIELD_NUMBER: _ClassVar[int]
     job_id: str
     file_ref: str
     source: Source
@@ -449,7 +475,8 @@ class SubmitRequest(_message.Message):
     return_waveform: bool
     catalog_profile: CatalogProfile
     analysis: AnalysisOptions
-    def __init__(self, job_id: _Optional[str] = ..., file_ref: _Optional[str] = ..., source: _Optional[_Union[Source, _Mapping]] = ..., audio_stream_index: _Optional[int] = ..., declared_duration_s: _Optional[float] = ..., asr: _Optional[_Union[AsrOptions, _Mapping]] = ..., diarization: _Optional[_Union[DiarizationOptions, _Mapping]] = ..., external_transcript: _Optional[_Union[ExternalTranscript, _Mapping]] = ..., assembly: _Optional[_Union[AssemblyOptions, _Mapping]] = ..., priority: _Optional[_Union[Priority, str]] = ..., fairness_key: _Optional[bytes] = ..., deadline_s: _Optional[int] = ..., required_features: _Optional[_Iterable[str]] = ..., return_waveform: _Optional[bool] = ..., catalog_profile: _Optional[_Union[CatalogProfile, str]] = ..., analysis: _Optional[_Union[AnalysisOptions, _Mapping]] = ...) -> None: ...
+    hold_until_collected: bool
+    def __init__(self, job_id: _Optional[str] = ..., file_ref: _Optional[str] = ..., source: _Optional[_Union[Source, _Mapping]] = ..., audio_stream_index: _Optional[int] = ..., declared_duration_s: _Optional[float] = ..., asr: _Optional[_Union[AsrOptions, _Mapping]] = ..., diarization: _Optional[_Union[DiarizationOptions, _Mapping]] = ..., external_transcript: _Optional[_Union[ExternalTranscript, _Mapping]] = ..., assembly: _Optional[_Union[AssemblyOptions, _Mapping]] = ..., priority: _Optional[_Union[Priority, str]] = ..., fairness_key: _Optional[bytes] = ..., deadline_s: _Optional[int] = ..., required_features: _Optional[_Iterable[str]] = ..., return_waveform: _Optional[bool] = ..., catalog_profile: _Optional[_Union[CatalogProfile, str]] = ..., analysis: _Optional[_Union[AnalysisOptions, _Mapping]] = ..., hold_until_collected: _Optional[bool] = ...) -> None: ...
 
 class AnalysisOptions(_message.Message):
     __slots__ = ("events", "affect", "quality", "language", "audio_embed", "sound_spans", "windows", "sound_prompts", "event_thresholds", "scores", "top_k", "delivery", "embeddings_f16", "grace_s", "voice_report", "event_threshold", "noise")
@@ -690,12 +717,14 @@ class Accepted(_message.Message):
     def __init__(self, queue_position: _Optional[int] = ..., reattached: _Optional[bool] = ...) -> None: ...
 
 class Progress(_message.Message):
-    __slots__ = ("stage", "fraction")
+    __slots__ = ("stage", "fraction", "waiting")
     STAGE_FIELD_NUMBER: _ClassVar[int]
     FRACTION_FIELD_NUMBER: _ClassVar[int]
+    WAITING_FIELD_NUMBER: _ClassVar[int]
     stage: ProgressStage
     fraction: float
-    def __init__(self, stage: _Optional[_Union[ProgressStage, str]] = ..., fraction: _Optional[float] = ...) -> None: ...
+    waiting: RoomWait
+    def __init__(self, stage: _Optional[_Union[ProgressStage, str]] = ..., fraction: _Optional[float] = ..., waiting: _Optional[_Union[RoomWait, str]] = ...) -> None: ...
 
 class ResultChunk(_message.Message):
     __slots__ = ("seq", "last", "data")
@@ -840,7 +869,7 @@ class FailedWindow(_message.Message):
     def __init__(self, id: _Optional[str] = ..., start_s: _Optional[float] = ..., end_s: _Optional[float] = ..., reason: _Optional[str] = ...) -> None: ...
 
 class AnalysisSlotReport(_message.Message):
-    __slots__ = ("slot", "state", "reason", "message", "model", "windows", "windows_failed", "seconds", "transfer", "failed_windows")
+    __slots__ = ("slot", "state", "reason", "message", "model", "windows", "windows_failed", "seconds", "transfer", "failed_windows", "windows_silent", "silent_windows", "band_limited")
     SLOT_FIELD_NUMBER: _ClassVar[int]
     STATE_FIELD_NUMBER: _ClassVar[int]
     REASON_FIELD_NUMBER: _ClassVar[int]
@@ -851,6 +880,9 @@ class AnalysisSlotReport(_message.Message):
     SECONDS_FIELD_NUMBER: _ClassVar[int]
     TRANSFER_FIELD_NUMBER: _ClassVar[int]
     FAILED_WINDOWS_FIELD_NUMBER: _ClassVar[int]
+    WINDOWS_SILENT_FIELD_NUMBER: _ClassVar[int]
+    SILENT_WINDOWS_FIELD_NUMBER: _ClassVar[int]
+    BAND_LIMITED_FIELD_NUMBER: _ClassVar[int]
     slot: str
     state: AnalysisSlotState
     reason: str
@@ -861,7 +893,10 @@ class AnalysisSlotReport(_message.Message):
     seconds: float
     transfer: Transfer
     failed_windows: _containers.RepeatedCompositeFieldContainer[FailedWindow]
-    def __init__(self, slot: _Optional[str] = ..., state: _Optional[_Union[AnalysisSlotState, str]] = ..., reason: _Optional[str] = ..., message: _Optional[str] = ..., model: _Optional[_Union[AnalysisModel, _Mapping]] = ..., windows: _Optional[int] = ..., windows_failed: _Optional[int] = ..., seconds: _Optional[float] = ..., transfer: _Optional[_Union[Transfer, _Mapping]] = ..., failed_windows: _Optional[_Iterable[_Union[FailedWindow, _Mapping]]] = ...) -> None: ...
+    windows_silent: int
+    silent_windows: _containers.RepeatedCompositeFieldContainer[AnalysisWindow]
+    band_limited: bool
+    def __init__(self, slot: _Optional[str] = ..., state: _Optional[_Union[AnalysisSlotState, str]] = ..., reason: _Optional[str] = ..., message: _Optional[str] = ..., model: _Optional[_Union[AnalysisModel, _Mapping]] = ..., windows: _Optional[int] = ..., windows_failed: _Optional[int] = ..., seconds: _Optional[float] = ..., transfer: _Optional[_Union[Transfer, _Mapping]] = ..., failed_windows: _Optional[_Iterable[_Union[FailedWindow, _Mapping]]] = ..., windows_silent: _Optional[int] = ..., silent_windows: _Optional[_Iterable[_Union[AnalysisWindow, _Mapping]]] = ..., band_limited: _Optional[bool] = ...) -> None: ...
 
 class AnalysisModel(_message.Message):
     __slots__ = ("id", "repository", "revision", "license", "licence_use", "device", "precision", "rules_version")
@@ -1152,8 +1187,15 @@ class Provenance(_message.Message):
     def __init__(self, diarization_provider: _Optional[str] = ..., diarization_model: _Optional[str] = ..., asr_provider: _Optional[str] = ..., asr_model: _Optional[str] = ..., asr_routing_reason: _Optional[str] = ..., engine_version: _Optional[str] = ..., kernel_tier: _Optional[str] = ..., segmentation_math: _Optional[str] = ..., embedding_math: _Optional[str] = ..., embed_window_rule: _Optional[str] = ..., word_timing: _Optional[str] = ..., asr_task: _Optional[_Union[AsrTask, str]] = ..., asr_warnings: _Optional[_Iterable[str]] = ..., clock: _Optional[_Union[TimesClock, str]] = ...) -> None: ...
 
 class StageTimings(_message.Message):
-    __slots__ = ("seconds", "transfer", "decode")
+    __slots__ = ("seconds", "transfer", "decode", "started_at")
     class SecondsEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: float
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[float] = ...) -> None: ...
+    class StartedAtEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
         VALUE_FIELD_NUMBER: _ClassVar[int]
@@ -1163,10 +1205,12 @@ class StageTimings(_message.Message):
     SECONDS_FIELD_NUMBER: _ClassVar[int]
     TRANSFER_FIELD_NUMBER: _ClassVar[int]
     DECODE_FIELD_NUMBER: _ClassVar[int]
+    STARTED_AT_FIELD_NUMBER: _ClassVar[int]
     seconds: _containers.ScalarMap[str, float]
     transfer: Transfer
     decode: Decode
-    def __init__(self, seconds: _Optional[_Mapping[str, float]] = ..., transfer: _Optional[_Union[Transfer, _Mapping]] = ..., decode: _Optional[_Union[Decode, _Mapping]] = ...) -> None: ...
+    started_at: _containers.ScalarMap[str, float]
+    def __init__(self, seconds: _Optional[_Mapping[str, float]] = ..., transfer: _Optional[_Union[Transfer, _Mapping]] = ..., decode: _Optional[_Union[Decode, _Mapping]] = ..., started_at: _Optional[_Mapping[str, float]] = ...) -> None: ...
 
 class Transfer(_message.Message):
     __slots__ = ("h2d_bytes", "d2h_bytes", "pcie_copies", "upstream_h2d_bytes", "host_waits")
@@ -1243,6 +1287,18 @@ class CancelResponse(_message.Message):
     FOUND_FIELD_NUMBER: _ClassVar[int]
     found: bool
     def __init__(self, found: _Optional[bool] = ...) -> None: ...
+
+class CollectRequest(_message.Message):
+    __slots__ = ("job_ids",)
+    JOB_IDS_FIELD_NUMBER: _ClassVar[int]
+    job_ids: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, job_ids: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class CollectResponse(_message.Message):
+    __slots__ = ("released",)
+    RELEASED_FIELD_NUMBER: _ClassVar[int]
+    released: int
+    def __init__(self, released: _Optional[int] = ...) -> None: ...
 
 class GetRequest(_message.Message):
     __slots__ = ("job_id",)
@@ -1972,7 +2028,7 @@ class ListModelSetsResponse(_message.Message):
     def __init__(self, sets: _Optional[_Iterable[_Union[ModelSetStatus, _Mapping]]] = ...) -> None: ...
 
 class ModelSetStatus(_message.Message):
-    __slots__ = ("name", "optional", "licence_required", "licence_accepted", "offered", "bytes_total", "state", "reason", "job", "served", "precisions", "precision", "precision_pending", "licence_use", "licence_checked", "in_stack", "slot", "resident", "device_bytes", "off_reason", "off_message")
+    __slots__ = ("name", "optional", "licence_required", "licence_accepted", "offered", "bytes_total", "state", "reason", "job", "served", "precisions", "precision", "precision_pending", "licence_use", "licence_checked", "in_stack", "slot", "resident", "device_bytes", "off_reason", "off_message", "missing_helpers")
     NAME_FIELD_NUMBER: _ClassVar[int]
     OPTIONAL_FIELD_NUMBER: _ClassVar[int]
     LICENCE_REQUIRED_FIELD_NUMBER: _ClassVar[int]
@@ -1994,6 +2050,7 @@ class ModelSetStatus(_message.Message):
     DEVICE_BYTES_FIELD_NUMBER: _ClassVar[int]
     OFF_REASON_FIELD_NUMBER: _ClassVar[int]
     OFF_MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    MISSING_HELPERS_FIELD_NUMBER: _ClassVar[int]
     name: str
     optional: bool
     licence_required: bool
@@ -2015,7 +2072,8 @@ class ModelSetStatus(_message.Message):
     device_bytes: int
     off_reason: str
     off_message: str
-    def __init__(self, name: _Optional[str] = ..., optional: _Optional[bool] = ..., licence_required: _Optional[bool] = ..., licence_accepted: _Optional[bool] = ..., offered: _Optional[bool] = ..., bytes_total: _Optional[int] = ..., state: _Optional[_Union[ModelSetState, str]] = ..., reason: _Optional[str] = ..., job: _Optional[_Union[ModelInstallJob, _Mapping]] = ..., served: _Optional[bool] = ..., precisions: _Optional[_Iterable[_Union[ModelPrecision, str]]] = ..., precision: _Optional[_Union[ModelPrecision, str]] = ..., precision_pending: _Optional[bool] = ..., licence_use: _Optional[str] = ..., licence_checked: _Optional[str] = ..., in_stack: _Optional[bool] = ..., slot: _Optional[str] = ..., resident: _Optional[bool] = ..., device_bytes: _Optional[int] = ..., off_reason: _Optional[str] = ..., off_message: _Optional[str] = ...) -> None: ...
+    missing_helpers: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, name: _Optional[str] = ..., optional: _Optional[bool] = ..., licence_required: _Optional[bool] = ..., licence_accepted: _Optional[bool] = ..., offered: _Optional[bool] = ..., bytes_total: _Optional[int] = ..., state: _Optional[_Union[ModelSetState, str]] = ..., reason: _Optional[str] = ..., job: _Optional[_Union[ModelInstallJob, _Mapping]] = ..., served: _Optional[bool] = ..., precisions: _Optional[_Iterable[_Union[ModelPrecision, str]]] = ..., precision: _Optional[_Union[ModelPrecision, str]] = ..., precision_pending: _Optional[bool] = ..., licence_use: _Optional[str] = ..., licence_checked: _Optional[str] = ..., in_stack: _Optional[bool] = ..., slot: _Optional[str] = ..., resident: _Optional[bool] = ..., device_bytes: _Optional[int] = ..., off_reason: _Optional[str] = ..., off_message: _Optional[str] = ..., missing_helpers: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class ModelInstallJob(_message.Message):
     __slots__ = ("phase", "bytes_done", "bytes_total", "failure", "message", "step_done", "step_total")

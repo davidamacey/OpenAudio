@@ -29,7 +29,7 @@ class JobStep(BaseModel):
     progress: float
     recording_id: UUID | None = None
     error: str | None = None
-    waiting: str | None = None  # while queued: what for
+    waiting: str | None = None  # before its work begins: what for
 
 
 class Job(BaseModel):
@@ -44,7 +44,7 @@ class Job(BaseModel):
     result: dict[str, Any]
     summary: str | None = None
     error: str | None = None
-    waiting: str | None = None  # while queued: what for
+    waiting: str | None = None  # before its work begins: what for
     requested_via: RequestedVia
     created_at: datetime
     started_at: datetime | None = None

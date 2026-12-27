@@ -41,6 +41,8 @@ from app.workers.engine_job import (
     ANSWER_S,
     DEADLINE_S,
     EngineUnreachable,
+    EngineWait,
+    collect_result,
     engine_client,
     wait_is_over,
 )
@@ -68,6 +70,8 @@ _STAGE: Final[dict[EngineStep, int]] = {
 
 def run_understand(ctx: JobContext) -> None:
     if stored_before(ctx):
+        if ctx.settings.has_engine:
+            collect_result(str(ctx.public_id))
         _finish(ctx)
         return
     params = UnderstandParams.model_validate(ctx.params)
@@ -97,6 +101,8 @@ def run_understand(ctx: JobContext) -> None:
         answer = _Answer(_without_engine(asked, "skipped", NOT_DEPLOYED))
     answer.notes[:0] = notes
     _store(ctx, answer, params)
+    if answer.held:
+        collect_result(str(ctx.public_id))
     _finish(ctx)
 
 
@@ -125,6 +131,7 @@ class _Answer:
     engine_version: str = NO_ENGINE
     notes: list[str] = field(default_factory=list)
     notices: list[Notice] = field(default_factory=list)
+    held: bool = False  # the engine keeps its result until it is stored here
 
 
 def _ask(
@@ -163,13 +170,14 @@ def _ask(
         deadline_s=DEADLINE_S,
         offered=capacity.features,
     )
-    progress = _Progress(asked)
+    progress, wait = _Progress(asked), EngineWait(ctx)
 
     def on_event(event: pb.JobEvent) -> None:
         if event.HasField("accepted"):
             wait_is_over(ctx)
         if event.HasField("progress"):
             progress.at(event.progress)
+            wait.at(event.progress)
 
     result = client.run_job(
         request,
@@ -199,6 +207,7 @@ def _ask(
         result.provenance.engine_version or capacity.engine_version,
         notes,
         _notices(params, outcomes, result.provenance),
+        held=request.hold_until_collected,
     )
 
 
