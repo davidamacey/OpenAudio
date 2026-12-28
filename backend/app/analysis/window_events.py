@@ -58,8 +58,9 @@ class WindowRule(NamedTuple):
     audio_s: float
 
     def at(self, threshold: float) -> Limits:
-        """One threshold for every label."""
-        on = np.full_like(self.own.on, threshold)
+        """One threshold for every label the engine reports. One whose limit is above every score is
+        off there, and the engine keeps it off too when it is given one threshold for all."""
+        on = np.where(self.own.on > 1, self.own.on, np.float32(threshold))
         return Limits(on, on * np.float32(self.off_of_on))
 
 

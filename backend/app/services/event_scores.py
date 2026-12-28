@@ -32,8 +32,10 @@ from app.storage.scores import StoredScores, WindowScores, read_scores
 
 # The rule of `analysis.window_events`, beside the engine's own `rules_version`. Raise it when a change
 # of the rule changes events.
-RULES_VERSION: Final = "openaudio-windows-2"
+RULES_VERSION: Final = "openaudio-windows-3"
 _EVENTS: Final = ModelTask.events
+# The reasons of an analysis that are about its table; the others are about its windows.
+_NO_TABLE: Final = frozenset({"result_too_large", "internal"})
 _LOOKS: Final = 2  # at the current run, when its file goes before it is read
 
 
@@ -65,8 +67,11 @@ def available(db: Session, store: Storage, recording_id: UUID) -> EventScores:
         why = f"The sensitivity cannot be changed: {problem.detail}."
         return EventScores(unavailable=why, approximate=run.approximate)
     if table is None:
-        why = in_words(reason) if reason else "the engine sent none"
-        return EventScores(unavailable=f"This analysis has no scores to work with: {why}.")
+        why = in_words(reason) if reason in _NO_TABLE else "its model gives none for each moment"
+        return EventScores(
+            unavailable=f"This analysis has no scores to work with: {why}. To change how many sound "
+            "events there are, set one threshold on the Settings page and analyse the recording again."
+        )
     lowest = lowest_threshold(table.scores, table.rule)
     if lowest > 1:
         return EventScores(

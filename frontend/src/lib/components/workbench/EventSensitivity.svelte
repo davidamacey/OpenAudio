@@ -51,6 +51,12 @@
     scores?.threshold == null ? null : Math.min(most, Math.round(100 - scores.threshold * 100))
   );
   const threshold = $derived((100 - sensitivity) / 100);
+  /** By a person. Before it there may be no number to show: the engine had a threshold for each sound. */
+  let moved = $state(false);
+  const measured = $derived(!!scores && scores.threshold == null);
+  const said = $derived(
+    measured && !moved ? 'each sound at its own threshold' : `threshold ${threshold.toFixed(2)}`
+  );
   const off = $derived(unread || scores?.unavailable || '');
 
   const rows = $derived(preview ? packRows(preview.events) : []);
@@ -92,6 +98,7 @@
     preview = null;
     problem = '';
     confirming = false;
+    moved = false;
     sensitivity = own ?? Math.min(most, 70);
   }
 
@@ -122,6 +129,7 @@
     stop();
     problem = '';
     sensitivity = value;
+    moved = true;
     busy = true;
     rest = setTimeout(() => void look(threshold), REST_MS);
   }
@@ -193,12 +201,12 @@
           step="1"
           value={sensitivity}
           disabled={keeping}
-          aria-valuetext="threshold {threshold.toFixed(2)}"
+          aria-valuetext={said}
           {@attach rangeFill(sensitivity)}
           oninput={(e) => move(Number(e.currentTarget.value))}
         />
       </label>
-      <span class="tabular-nums">threshold {threshold.toFixed(2)}</span>
+      <span class="tabular-nums">{said}</span>
       {#if preview || problem || busy}
         <button
           type="button"
@@ -226,7 +234,9 @@
     {#if preview}
       <p class="text-fg-3">
         Made from the stored scores of the last analysis, by the rule the audio engine states for
-        its model.
+        its model{measured
+          ? ', with one threshold for all sounds, in place of the one each had'
+          : ''}.
       </p>
     {/if}
     {#if scores.top_k != null}

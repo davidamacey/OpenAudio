@@ -90,15 +90,16 @@ def analysed(
     top_k: int | None = None,
     declared: Any = ...,
     outcome: SlotOutcome | None = SlotOutcome("events", "done", None),
+    threshold: float | None = 0.4,
 ) -> list[str]:
-    """What an analysis at 0.4 leaves behind; answers the files it retired."""
+    """What an analysis at `threshold` leaves behind, null: at the engine's own; answers the files it retired."""
     run = repo.start_run(
         db,
         recording_id=rec.id,
         job_id=None,
         kind=EVENTS,
         model_version_id=repo.model_version_id(db, "set-events", "r1", EVENTS, "MIT", "any"),
-        params={"event_threshold": 0.4, "rules_version": "1", "windows": 4},
+        params={"event_threshold": threshold, "rules_version": "1", "windows": 4},
         outcome=outcome,
         engine_version="9.9.9" if outcome else None,
     )
@@ -181,7 +182,7 @@ def test_kept_events_are_the_ones_shown_and_the_scores_stay(
     assert (old.is_current, new.is_current, new.status) == (False, True, RunStatus.succeeded)
     assert new.params == {
         "event_threshold": 0.3,
-        "rules_version": "openaudio-windows-2",
+        "rules_version": "openaudio-windows-3",
         "rethreshold": True,
         "windows": 4,
     }
@@ -193,6 +194,32 @@ def test_kept_events_are_the_ones_shown_and_the_scores_stay(
     assert (info["scores_id"], info["threshold"]) == (scores_id, 0.3)
     assert keep(api, rec, 0.4, scores_id).json() == {"count": 1}
     assert events(db, rec) == [(1.0, 2.0, "Dog", Source.model)]
+
+
+def test_events_at_the_engines_own_thresholds_have_no_number(
+    api: TestClient, committed: Make, store: LocalStorage, tmp_path: Path
+) -> None:
+    """Until a person keeps some at one of his."""
+    db = committed()
+    rec = factories.recording(db)
+    analysed(db, store, tmp_path, rec, threshold=None)
+    info = api.get(path(rec)).json()
+    assert info["threshold"] is None and info["scores_id"] is not None
+    assert keep(api, rec, 0.3, info["scores_id"]).json() == {"count": 2}
+    assert api.get(path(rec)).json()["threshold"] == 0.3
+    assert runs(db, rec, EVENTS)[0].params["event_threshold"] is None
+
+
+def test_a_sound_the_engine_does_not_report_stays_out(
+    api: TestClient, committed: Make, store: LocalStorage, tmp_path: Path
+) -> None:
+    """Its limit is above every score there is. One threshold for all does not switch it on, as in the engine."""
+    db = committed()
+    rec = factories.recording(db)
+    said = declares(label_thresholds=True)
+    said["run"] |= {"on": [0.4, 0.4, 2.0], "off": [0.4, 0.4, 2.0]}
+    analysed(db, store, tmp_path, rec, declared=said, threshold=None)
+    assert look(api, rec, 0.3).json()["events"] == [DOG_AT_03]
 
 
 def test_edited_events_stay(
@@ -375,6 +402,8 @@ def test_a_part_of_the_recording_stays_a_part(
         ("python", None),
         ("skipped", "no sound events: its model is not installed on the engine"),
         ("no table", "no scores to work with: the recording is too long to keep the score"),
+        ("model without", "its model gives none for each moment"),
+        ("part of a model without", "its model gives none for each moment"),
     ],
 )
 def test_without_scores_the_control_says_why(
@@ -387,6 +416,11 @@ def test_without_scores_the_control_says_why(
     elif state == "no table":
         too_large = SlotOutcome("events", "partial", "result_too_large")
         analysed(db, store, tmp_path, rec, None, outcome=too_large)
+    elif state == "model without":
+        analysed(db, store, tmp_path, rec, None, threshold=None)
+    elif state == "part of a model without":
+        late = SlotOutcome("events", "partial", "deadline")
+        analysed(db, store, tmp_path, rec, None, outcome=late, threshold=None)
     elif state == "skipped":
         run = repo.start_run(
             db,
