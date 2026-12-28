@@ -265,7 +265,15 @@
         "additionalProperties": false,
         "properties": {
           "options": {
-            "$ref": "#/components/schemas/AnalyzeOptions"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyzeOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: the saved defaults"
           },
           "steps": {
             "items": {

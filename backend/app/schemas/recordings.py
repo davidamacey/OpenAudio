@@ -203,7 +203,7 @@ class AnalyzeOptions(Wire):
 
 class AnalyzeRequest(Wire):
     steps: list[AnalysisStep] = Field(min_length=1)
-    options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
+    options: AnalyzeOptions | None = Field(default=None, description="Null: the saved defaults")
 
 
 class CleanRequest(Wire):

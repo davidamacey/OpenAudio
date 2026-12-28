@@ -14,6 +14,10 @@ The **Settings** page holds the analysis defaults. They are stored in the databa
 | Number of speakers | A fixed number or a range. |
 | Thresholds | How sure the sound-event and speech models must be. |
 
+An analysis you start later, of one recording or of many, uses the language, the number of speakers and the thresholds
+saved here too. A request to the API that has `options` of its own uses those alone. Jobs from a chat tool have their own
+parameters and do not read these.
+
 `engine_steps_off` in `PUT /api/v1/settings` switches off steps of the audio engine (`events`, `emotion`,
 `language`, `voice`, `noise`, `sound_quality`). With an engine they then run nowhere, and a request for one says that it is switched off. It
 has no control on the page. Jobs from a chat tool follow it too.

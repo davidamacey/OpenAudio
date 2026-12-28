@@ -61,7 +61,7 @@ export type AnalyzeOptions = {
 };
 
 export type AnalyzeRequest = {
-  options?: AnalyzeOptions;
+  options?: AnalyzeOptions | null;
   steps: Array<
     | 'vad'
     | 'diarization'

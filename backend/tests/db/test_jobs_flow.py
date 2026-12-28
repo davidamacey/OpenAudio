@@ -32,8 +32,9 @@ from app.jobs.params import StepParams
 from app.repositories import analysis as analysis_repo
 from app.repositories import jobs as jobs_repo
 from app.schemas.recordings import AnalyzeOptions, AnalyzeRequest, BatchRequest, CleanRequest
+from app.schemas.system import AnalysisSettings
+from app.services import analysis_defaults, work
 from app.services import jobs as jobs_service
-from app.services import work
 from app.workers import context
 from tests.db import factories
 
@@ -232,6 +233,36 @@ def test_rerun_replaces_model_rows_and_keeps_edited_ones(db: Session) -> None:
 
 
 # --- hardening plan, lane A ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_an_analysis_without_options_has_the_saved_ones(
+    db: Session, sent: list, named: bool
+) -> None:
+    """One recording and a batch alike; options that are named are the caller's alone."""
+    saved = AnalysisSettings(options=AnalyzeOptions(event_threshold=0.55, language="de"))
+    analysis_defaults.save(db, saved)
+    options = AnalyzeOptions(event_threshold=0.2)
+    expected = (options if named else saved.options).model_dump(mode="json")
+    rec = factories.recording(db)
+    body = AnalyzeRequest(steps=["vad"], **({"options": options} if named else {}))
+    one = work.analyze(db, rec.public_id, body, via=UI)
+    out = work.batch(
+        db,
+        BatchRequest(
+            recording_ids=[rec.public_id],
+            operation="analyze",
+            params=body.model_dump(mode="json", exclude_unset=True),
+        ),
+        via=UI,
+    )
+    batch = jobs_repo.by_public_id(db, out.id)
+    assert batch is not None
+    work.expand_batch(db, batch.id)
+    [chain] = jobs_repo.children(db, batch.id)
+    for parent in (jobs_repo.by_public_id(db, one.id), chain):
+        assert parent is not None and parent.params["options"] == expected
+        assert [k.params["options"] for k in jobs_repo.children(db, parent.id)] == [expected]
 
 
 def _analyze_batch(db: Session, n: int, steps: list[str]) -> Job:

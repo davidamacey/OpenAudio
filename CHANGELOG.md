@@ -168,6 +168,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- An analysis started from a recording or for many recordings uses the saved defaults (language, number of speakers,
+  thresholds), as the documentation said. It used the built-in ones; only uploads read the saved ones. A request to the
+  API with `options` of its own is as before.
 - That the engine could not install or convert a model because its model folder is read-only is said in the check
   `engine` on the Models page, and its refusal to remove one has the same sentence.
 - `/health/ready` answers 200 for `degraded`, as documented. It answered 503, so a server that was only limited, for

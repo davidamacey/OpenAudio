@@ -174,9 +174,13 @@ def _ready(db: Session, recording_id: UUID) -> Recording:
     return require_ready(get_row(db, recording_id))
 
 
+def _options(db: Session, asked: AnalyzeRequest) -> AnalyzeOptions:
+    return asked.options or analysis_defaults.load(db).options
+
+
 def analyze(db: Session, recording_id: UUID, body: AnalyzeRequest, *, via: RequestedVia) -> JobOut:
     rec = _ready(db, recording_id)
-    chain = build_analyze_chain(db, rec.id, body.steps, body.options, via=via)
+    chain = build_analyze_chain(db, rec.id, body.steps, _options(db, body), via=via)
     flow.start_children(db, chain)
     db.commit()
     return views.job(db, chain)
@@ -326,7 +330,7 @@ def expand_batch(db: Session, job_id: int) -> None:
             db,
             rec_ids,
             op_params.steps,
-            op_params.options,
+            _options(db, op_params),
             via=via,
             parent=parent,
         )
