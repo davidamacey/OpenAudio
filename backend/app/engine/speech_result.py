@@ -74,7 +74,7 @@ def done(slot: str, provenance: pb.Provenance) -> SlotEnd:
     key, _, revision = name.partition("@")
     if not key or not revision:
         raise ValueError(f"{slot} without the model that made it")
-    model = pb.AnalysisModel(id=key, revision=revision, license=_licence(key))
+    model = pb.AnalysisModel(id=key, revision=revision, licence=_licence(key))
     return SlotEnd(slot, "done", None, model=model)
 
 

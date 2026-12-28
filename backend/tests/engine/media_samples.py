@@ -15,13 +15,13 @@ TARGET, RESIDUAL = pb.AUDIO_PART_TARGET, pb.AUDIO_PART_RESIDUAL
 SAM = pb.AnalysisModel(
     id="sam-audio-small",
     revision="r7",
-    license="SAM-License",
+    licence="SAM-License",
     licence_use="custom-terms",
     device="cuda",
     precision="bf16",
 )
 DENOISER = pb.AnalysisModel(
-    id="dpdfnet", revision="r2", license="Apache-2.0", licence_use="any", device="cpu"
+    id="dpdfnet", revision="r2", licence="Apache-2.0", licence_use="any", device="cpu"
 )
 
 

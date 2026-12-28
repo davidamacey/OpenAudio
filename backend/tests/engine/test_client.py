@@ -90,7 +90,7 @@ def test_an_engine_that_is_not_there_is_not_a_no(secret_file: Path, engine: Fake
 
 def test_another_contract_major_is_refused(engine: FakeEngine, client: EngineClient) -> None:
     engine.major = 2
-    with pytest.raises(EngineRefused, match=r"contract 2\.22"):
+    with pytest.raises(EngineRefused, match=r"contract 2\.23"):
         client.offers("media.separate")
 
 

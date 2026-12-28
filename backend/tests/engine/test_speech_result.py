@@ -180,7 +180,7 @@ def test_a_segment_of_a_moment_costs_nothing() -> None:
 )
 def test_the_licence_of_a_recogniser(model: str, licence: str) -> None:
     end = done("transcription", provenance(asr_model=model))
-    assert end.model is not None and end.model.license == licence
+    assert end.model is not None and end.model.licence == licence
 
 
 def test_the_revision_of_the_speaker_model_has_its_recipe() -> None:

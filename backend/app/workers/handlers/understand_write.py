@@ -134,7 +134,7 @@ def _start_run(
             # Measured without a model: its rules are what can change.
             end.model.revision or end.model.rules_version,
             kind,
-            end.model.license,
+            end.model.licence,
             end.model.licence_use or None,
         )
     kept = dict(outcome.found.params) if outcome.found is not None else {}

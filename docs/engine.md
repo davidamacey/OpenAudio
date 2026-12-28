@@ -135,6 +135,7 @@ A job, the Models page and the API give these reasons in words. The code is in t
 | `live_open` | Live sessions had the card | Run it again later |
 | `not_in_stack` | The engine has no model for it | Nothing: this engine is not made for it. With two engines, look at the other one |
 | `not_offered` | The engine cannot do it, for example in this build or on this card | Update the engine, or use another card |
+| `no_job` | The engine has its model, but no job can use it yet | Update the engine when a newer one can; with two engines, the other one is asked |
 | `deadline` | It did not finish in time | Run it again; for a long recording choose a part |
 | `switched_off` | It is in `engine_steps_off` | Remove it from that setting |
 | `no_turns` | There was no speech to judge | Nothing; run speech or speaker detection first if there is speech |
@@ -144,9 +145,12 @@ A job, the Models page and the API give these reasons in words. The code is in t
 | `malformed_result` | OpenAudio could not read the engine's answer | Update both to one release |
 | `no_report` | The engine did not say how it ended | Run it again, and look at the engine's log |
 
-Two more texts are no reasons of the engine: "the engine is busy" waits up to 6 hours for a turn, and "the engine cannot
-be reached" up to 15 minutes. A job that runs can wait inside the engine too: for a live session, for other work on its
+A call or a job that fails has a reason too, and the engine says with it what to do: wait, try again, or stop. What waits
+("the engine is busy", "the engine's disk for working files is full") comes back for up to 6 hours and spends no try; an
+engine that is starting, stopping or cannot be reached is waited for up to 15 minutes. What is tried again (a fault of
+the card, a storage that did not answer, a deadline) is tried at most `JOB_MAX_DELIVERIES` times in all. What stops
+fails at once and says why. A reason or an action that OpenAudio does not know is never waited for: it stops, or it is
+tried again and counted. A job that runs can wait inside the engine too: for a live session, for other work on its
 card, or for the jobs before it. The page says which; after two hours (the engine's `admission.job_wait_s`) it fails and
-says that there was no room. "The engine's card had less memory than the engine counted on" is a lost try: the job runs
-again, at most `JOB_MAX_DELIVERIES` times in all. A code in brackets behind a sentence comes from an engine that is
+says that there was no room. A code in brackets behind a sentence comes from an engine that is
 newer than OpenAudio: update OpenAudio. With two engines the text starts with "sound engine" when it is the second.

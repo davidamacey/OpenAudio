@@ -38,7 +38,6 @@ _FIELDS: Final[dict[str, dict[str, str]]] = {
         _ANY: "job_id file_ref source audio_stream_index declared_duration_s asr priority"
         " fairness_key deadline_s required_features analysis",
         "jobs.diarize": "diarization",
-        "jobs.external_transcript": "external_transcript",
         "jobs.assembly": "assembly",
         "jobs.collect": "hold_until_collected",
         "result.waveform": "return_waveform",
@@ -72,9 +71,6 @@ _FIELDS: Final[dict[str, dict[str, str]]] = {
         _ANY: "enabled return_centroids detect_overlap overlap_min_duration_s",
         "jobs.gender": "request_gender",
     },
-    "ExternalTranscript": {_ANY: "language segments"},
-    "Segment": {_ANY: "text start_s end_s words"},
-    "Word": {_ANY: "word start_s end_s probability"},
     "AssemblyOptions": {
         _ANY: "boundary",
         "jobs.assembly.assigned": "deduplicate smoothing drop_fillers",

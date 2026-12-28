@@ -129,7 +129,6 @@ def run_separate(ctx: JobContext) -> None:
             request, on_tick=tick, timeout_s=DEADLINE_S + ANSWER_S
         ),
         frozenset(parts),
-        finding_spans=params.find_spans == "on",
     )
     made = answer.files[pb.AUDIO_PART_TARGET]
     span = _span_in_words(params, rec)
@@ -172,8 +171,6 @@ def _ask(
     task: ModelTask,
     call: Call,
     parts: frozenset[int],
-    *,
-    finding_spans: bool = False,
 ) -> _Answer:
     """The files of one call, whole and checked, in the job's folder. Leaving early, as a cancel does, ends
     the engine's work."""
@@ -195,8 +192,7 @@ def _ask(
             with call(found.engine, lambda: ctx.progress(done)) as messages:
                 files = media_calls.receive(_begun(ctx, messages), ctx.scratch, tick, parts)
         except EngineRefused as exc:
-            why_not = media_calls.refusal_in_words(exc, finding_spans=finding_spans)
-            raise JobFailed(why_not) from exc
+            raise JobFailed(media_calls.refusal_in_words(exc)) from exc
     ctx.progress(WRITING, force=True)
     return _Answer(files, found.capacity.engine_version)
 
@@ -237,7 +233,7 @@ def _store(
                 job_id=ctx.job_id,
                 kind=task,
                 model_version_id=repo.model_version_id(
-                    db, model.id, model.revision, task, model.license, model.licence_use or None
+                    db, model.id, model.revision, task, model.licence, model.licence_use or None
                 ),
                 params={**asked, "device": model.device, "precision": model.precision},
                 engine_version=answer.engine_version,

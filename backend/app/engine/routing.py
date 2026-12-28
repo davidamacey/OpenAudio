@@ -17,7 +17,7 @@ from app.engine._gen import engine_pb2 as pb
 from app.engine.capability import NOT_INSTALLED, NOT_OFFERED, SlotOff, sound_off
 
 # The reasons that say that an engine does not have the work at all.
-_NOT_ITS: Final = frozenset({NOT_OFFERED, NOT_INSTALLED, "not_in_stack"})
+_NOT_ITS: Final = frozenset({NOT_OFFERED, NOT_INSTALLED, "not_in_stack", "no_job"})
 
 
 @dataclass(frozen=True)

@@ -13,7 +13,7 @@ MODEL = {
     "id": "made-up-set",
     "repository": "made/up",
     "revision": "abc123",
-    "license": "mit",
+    "licence": "mit",
     "licence_use": "any",
     "device": "cuda",
     "precision": "fp16",
