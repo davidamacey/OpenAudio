@@ -53,6 +53,14 @@ def test_one_request_asks_for_every_slot() -> None:
     assert request.priority == pb.PRIORITY_BULK and request.declared_duration_s == 12.0
 
 
+def test_a_threshold_is_sent_only_when_somebody_chose_one() -> None:
+    """Sent, one number would replace every threshold the engine has measured for a sound."""
+    assert not ask(["events"]).analysis.HasField("event_threshold")
+    for chosen in (0.0, 0.3):
+        analysis = ask(["events"], event_threshold=chosen).analysis
+        assert analysis.HasField("event_threshold") and analysis.event_threshold == chosen
+
+
 def test_the_result_is_held_until_it_is_stored_by_an_engine_that_can() -> None:
     assert not ask(["events"]).hold_until_collected, "an older engine would refuse the job"
     request = ask(["events"], offered=("jobs.collect",))

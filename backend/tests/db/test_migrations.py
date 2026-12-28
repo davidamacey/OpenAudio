@@ -134,7 +134,7 @@ def test_there_is_exactly_one_head() -> None:
 def test_models_match_migrations(cfg: Config) -> None:
     command.upgrade(cfg, "head")
     command.check(cfg)  # raises when autogenerate would produce a change
-    assert ScriptDirectory.from_config(cfg).get_current_head() == "0008_recording_loudness"
+    assert ScriptDirectory.from_config(cfg).get_current_head() == "0010_event_threshold"
 
 
 def test_revisions_import_no_application_code(cfg: Config) -> None:

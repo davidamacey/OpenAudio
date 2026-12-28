@@ -18,7 +18,9 @@ class EventScores(BaseModel):
 
     scores_id: str | None = None
     unavailable: str | None = None
-    threshold: float | None = None  # of the events the recording has now
+    threshold: float | None = (
+        None  # of the events there are now; null: the engine's own, for each sound
+    )
     lowest_threshold: float = 0.0  # below it the stored scores cannot answer
     top_k: int | None = None  # only this many labels of each window are stored; null: all
     approximate: bool = False

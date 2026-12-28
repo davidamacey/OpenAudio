@@ -7,6 +7,7 @@
   import { getSettings, putSettings } from '#lib/api/system.js';
   import CopyBlock from '#lib/components/CopyBlock.svelte';
   import EngineStatus from '#lib/components/settings/EngineStatus.svelte';
+  import EventThreshold from '#lib/components/settings/EventThreshold.svelte';
   import StepPicker from '#lib/components/StepPicker.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -21,7 +22,7 @@
   let steps = $state<AnalysisStep[]>([]);
   let language = $state('');
   let speakers = $state<number | null>(null);
-  let events = $state(0.3);
+  let events = $state<number | null>(null);
   let vad = $state(0.5);
   let problem = $state('');
   let saving = $state(false);
@@ -31,7 +32,7 @@
     steps = offeredSteps(next.steps ?? []);
     language = next.options?.language ?? '';
     speakers = next.options?.num_speakers ?? null;
-    events = next.options?.event_threshold ?? 0.3;
+    events = next.options?.event_threshold ?? null;
     vad = next.options?.vad_threshold ?? 0.5;
   }
 
@@ -133,18 +134,7 @@ Valve api_key: API_TOKEN in the .env of this server`;
           <p id="speakers-hint" class="text-meta text-fg-3">
             The audio engine finds the number itself and does not use this one.
           </p>
-          <label class="label">
-            Sound event threshold: {events.toFixed(2)}
-            <input
-              type="range"
-              class="range"
-              min="0"
-              max="1"
-              step="0.05"
-              bind:value={events}
-              {@attach rangeFill(events)}
-            />
-          </label>
+          <EventThreshold bind:value={events} />
           <label class="label">
             Speech detection threshold: {vad.toFixed(2)}
             <input

@@ -63,8 +63,13 @@ job says that it was not used.
 
 ## Sound events
 
-Sound events use the 527 AudioSet classes. The default threshold is 0.3; raise it on the Settings page for fewer
-marks.
+The audio engine reports the sounds for which it has a threshold of their own, chosen by measurement, and uses that
+threshold for each. To have one threshold for all of them instead, choose **One for all sounds** on the Settings page:
+a higher one gives fewer marks. **Measured for each sound** goes back. A sound the engine has no threshold for is not
+reported either way.
+
+A server without the audio engine uses its own model with the 527 AudioSet classes, and 0.3 for all of them unless you
+choose another number.
 
 When the audio engine did the analysis, the timeline has a **Sound event sensitivity** slider. Moving it shows the
 events of another threshold in a preview lane at once, from the scores the analysis stored; nothing is analysed
@@ -81,8 +86,12 @@ at the threshold below which they are not enough.
 
 The slider needs a model whose events can be recomputed from its stored scores, and the audio engine says for each
 analysis whether they can. Models that hear in steps finer than a window, or whose windows overlap, do not allow
-it: for another threshold, change the one on the Settings page and analyse the recording again. The slider is also
-off when an older engine says nothing, and when there are no stored scores. The text beside it gives the reason.
+it: for another threshold, change the one on the Settings page and analyse the recording again. The engine's model for
+named sounds is one of these. It sends no scores, and its laughter needs a second model to agree, which stored scores of
+the first could not show. The slider is also off when an older engine says nothing, and when there are no stored scores.
+The text beside it gives the reason.
+
+Where the slider works, it is one threshold for all sounds. Until you move it, it says when each sound had its own.
 
 ## Emotion
 

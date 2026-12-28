@@ -40,6 +40,7 @@ from app.workers.handlers.speech_write import (
 
 EVENT_WINDOW_S = 3.0
 EVENT_HOP_S = 1.5
+EVENT_THRESHOLD = 0.3  # of every sound: nobody measured one for each with this model
 EMOTION_MAX_S = 30.0
 FEATURE_SECONDS = 600.0  # bpm, key and spectral statistics read the first 10 minutes
 
@@ -179,9 +180,8 @@ def run_diarization(ctx: JobContext) -> None:
 def run_events(ctx: JobContext) -> None:
     opts = step_options(ctx)
     rec = ctx.require_recording()
-    with model_run(
-        ctx, ModelTask.events, "mispeech/ced-base", {"threshold": opts.event_threshold}
-    ) as (
+    threshold = EVENT_THRESHOLD if opts.event_threshold is None else opts.event_threshold
+    with model_run(ctx, ModelTask.events, "mispeech/ced-base", {"threshold": threshold}) as (
         runner,
         run_id,
     ):
@@ -196,7 +196,7 @@ def run_events(ctx: JobContext) -> None:
                 continue
             scored.append(logic.Window(span.start_s, span.end_s, runner.tag_window(chunk)))
             ctx.progress(i / max(1, len(spans)))
-        events = logic.merge_events(scored, opts.event_threshold)
+        events = logic.merge_events(scored, threshold)
         rows = [
             {
                 "recording_id": rec.id,

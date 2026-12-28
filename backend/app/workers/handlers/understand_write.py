@@ -139,6 +139,7 @@ def _start_run(
         )
     kept = dict(outcome.found.params) if outcome.found is not None else {}
     if outcome.step == "events":
+        # Null: the engine had its own for each sound.
         kept["event_threshold"] = params.options.event_threshold
     if outcome.step == "transcription":
         kept |= {

@@ -197,13 +197,19 @@ class AnalyzeOptions(Wire):
     min_speakers: int | None = Field(default=None, ge=1, le=50)
     max_speakers: int | None = Field(default=None, ge=1, le=50)
     language: str | None = Field(default=None, min_length=2, max_length=8)
-    event_threshold: float = Field(default=0.3, ge=0.0, le=1.0)
+    event_threshold: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="One threshold for every sound event. Null: each sound has the one the audio engine "
+        "measured for it; without the engine, 0.3",
+    )
     vad_threshold: float = Field(default=0.5, ge=0.05, le=0.95)
 
 
 class AnalyzeRequest(Wire):
     steps: list[AnalysisStep] = Field(min_length=1)
-    options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
+    options: AnalyzeOptions | None = Field(default=None, description="Null: the saved defaults")
 
 
 class CleanRequest(Wire):

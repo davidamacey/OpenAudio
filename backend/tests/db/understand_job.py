@@ -54,11 +54,18 @@ def spoken(db: Session, **kw: Any) -> Recording:
     return rec
 
 
-def job(db: Session, rec: Recording, steps: list[str], parent: Job | None = None) -> Job:
+def job(
+    db: Session,
+    rec: Recording,
+    steps: list[str],
+    parent: Job | None = None,
+    event_threshold: float | None = 0.4,
+) -> Job:
+    options = AnalyzeOptions(event_threshold=event_threshold)
     row = flow.create(
         db,
         JobKind.understand,
-        {"steps": steps, "options": AnalyzeOptions(event_threshold=0.4).model_dump()},
+        {"steps": steps, "options": options.model_dump()},
         via=RequestedVia.ui,
         recording_id=rec.id,
         parent=parent,

@@ -29,9 +29,9 @@ from tests.db.old_database import Old, database_at
 pytestmark = pytest.mark.db
 
 BEFORE, AFTER = "0003_job_children_order", "0004_remove_synthetic"
-OPTIONS = {"event_threshold": 0.3, "vad_threshold": 0.5, "synthetic_threshold": 0.9}
+OPTIONS = {"event_threshold": 0.4, "vad_threshold": 0.5, "synthetic_threshold": 0.9}
 STEPS = ["diarization", "synthetic", "events"]
-CLEAN_OPTIONS = {"event_threshold": 0.3, "vad_threshold": 0.5}
+CLEAN_OPTIONS = {"event_threshold": 0.4, "vad_threshold": 0.5}
 TYPES = {"model_task": ModelTask, "annotation_layer": Layer, "job_kind": JobKind}
 TABLES = (
     "job_outputs",

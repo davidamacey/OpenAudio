@@ -52,7 +52,7 @@ export type AnalysisSettings = {
 };
 
 export type AnalyzeOptions = {
-  event_threshold?: number;
+  event_threshold?: number | null;
   language?: string | null;
   max_speakers?: number | null;
   min_speakers?: number | null;
@@ -61,7 +61,7 @@ export type AnalyzeOptions = {
 };
 
 export type AnalyzeRequest = {
-  options?: AnalyzeOptions;
+  options?: AnalyzeOptions | null;
   steps: Array<
     | 'vad'
     | 'diarization'

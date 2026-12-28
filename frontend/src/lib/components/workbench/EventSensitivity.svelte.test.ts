@@ -137,6 +137,22 @@ describe('EventSensitivity', () => {
     expect(ui.button('Keep this')).toBeUndefined();
   });
 
+  it('names no number for events that have the threshold of their sound', async () => {
+    const ui = await control({ threshold: null });
+    const said = () => ui.el.textContent!.replace(/\s+/g, ' ');
+    expect(ui.slider().getAttribute('aria-valuetext')).toBe('each sound at its own threshold');
+    expect(said()).toContain('each sound at its own threshold');
+    expect(said()).not.toMatch(/threshold 0\./);
+    ui.drag(65);
+    expect(ui.slider().getAttribute('aria-valuetext')).toBe('threshold 0.35');
+    await ui.rest();
+    await asked[0].answer();
+    expect(said()).toContain('one threshold for all sounds, in place of the one each had');
+    ui.button('Cancel')!.click();
+    flushSync();
+    expect(ui.slider().getAttribute('aria-valuetext')).toBe('each sound at its own threshold');
+  });
+
   it('asks once for a drag, when it rests, and shows what it finds', async () => {
     const ui = await control();
     for (const value of [62, 66, 70]) {

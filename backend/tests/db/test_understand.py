@@ -82,6 +82,20 @@ def test_one_job_writes_a_run_for_every_slot(db: Session, ai: FakeEngine, sent: 
     assert "Tagged 1 sound events (mostly Dog)." in (row.summary or "")
 
 
+def test_a_run_without_a_threshold_of_its_own_says_so(
+    db: Session, ai: FakeEngine, sent: list
+) -> None:
+    """The engine used its own for each sound: no number of ours is asked for or written down."""
+    rec = spoken(db)
+    ai.on("Submit", always(answer(heard())))
+    row = run_it(db, job(db, rec, ["events"], event_threshold=None))
+    assert row.status == JobStatus.succeeded, row.error
+    [request] = submitted(ai)
+    assert not request.analysis.HasField("event_threshold")
+    [run] = runs(db, rec, ModelTask.events)
+    assert run.params["event_threshold"] is None
+
+
 def test_a_calm_turn_is_stored_without_an_emotion(db: Session, ai: FakeEngine, sent: list) -> None:
     """The row says that the turn was judged and by which scores. Nobody is asked to review it, and a
     question about the recording is not told a mood."""

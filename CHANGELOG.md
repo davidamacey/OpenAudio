@@ -87,6 +87,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Sound events have the threshold the audio engine measured for each sound. Until now the app sent one number, 0.3, for
+  all of them with every analysis. It sends one only when somebody chose it: **One for all sounds** on the Settings
+  page (`event_threshold` in the API, null by default), and **Measured for each sound** goes back. This app's own model,
+  on a server without the engine, keeps 0.3. A run says which it was, and the sensitivity slider names no number for
+  events that had none. The slider no longer shows sounds the engine keeps off, and where a model sends no scores it
+  says so and what to do.
 - The quality step scores speech only (Distill-MOS). The four ratings by Audiobox Aesthetics come from the audio engine,
   in the step `sound_quality`, so a server whose engine lacks that model gets no new ones; those already there stay.
   Cleaning rates the sound too only when `sound_quality` is one of the steps in the settings. In the API, `scorer` may be
@@ -158,6 +164,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Upgrading
 
+- Migration `0010_event_threshold` takes a saved sound event threshold of 0.3 out of the settings and out of jobs that
+  can still run or be retried. The Settings page saved it with every other change, so it was the default and not a
+  choice. Any other number stays. Who wants 0.3 for all sounds chooses it once more on the Settings page.
 - Run `./openaudio.sh stop` before `./openaudio.sh update`: the database upgrade rewrites the labels and jobs
   tables under a lock, which can take minutes in a large library, and `update` alone leaves the old workers
   running meanwhile.
@@ -168,6 +177,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- An analysis started from a recording or for many recordings uses the saved defaults (language, number of speakers,
+  thresholds), as the documentation said. It used the built-in ones; only uploads read the saved ones. A request to the
+  API with `options` of its own is as before.
 - That the engine could not install or convert a model because its model folder is read-only is said in the check
   `engine` on the Models page, and its refusal to remove one has the same sentence.
 - `/health/ready` answers 200 for `degraded`, as documented. It answered 503, so a server that was only limited, for

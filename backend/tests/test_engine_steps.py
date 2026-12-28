@@ -394,6 +394,18 @@ def test_a_retried_step_of_a_model_here_goes_to_the_engine(
     assert new.params["options"]["event_threshold"] == 0.6
 
 
+@pytest.mark.parametrize("operation", ["tag", "label"])
+def test_a_chat_tool_that_names_no_threshold_chooses_none(
+    build: Any, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    asked: list[AnalyzeOptions] = []
+    monkeypatch.setattr(tool, "build_analyze_chain", lambda *a, **_: asked.append(a[3]))
+    spec = tool.OPERATIONS[operation]
+    for params in ({}, {"threshold": 0.3}):
+        spec.build(cast(Session, None), spec.params.model_validate(params), 1, cast(Any, None))
+    assert [o.event_threshold for o in asked] == [None, 0.3]
+
+
 def test_an_old_voice_job_goes_to_the_engine_or_says_where_it_went(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
