@@ -37,6 +37,8 @@ audio engine runs here), run_openwebui (chat tools call `/v1`).
 - Noise removal and separation are calls to the engine (`engine/media_calls.py`, `handlers/sound_tools.py`), at
   the first engine that says it serves them: the one at `ENGINE_SOUND_URL` (`docker-compose.engine-sound.yml`, its own
   card and secret), then `ENGINE_URL` (`engine/routing.py`). An engine that is down keeps its work; nothing falls back.
+- `ENGINE_SHARED` (`docker-compose.engine-shared.yml`, `scripts/shared-engine.sh`): the engine is an OpenTranscribe
+  stack's. It is started, updated and given models there; `engine/owner.py` has what a person does about it.
 - Clip finding and duplicates use Olaf, built into the backend image; its index is under the media volume and
   `python -m app.cli.fingerprints rebuild` remakes it. `python -m app.cli.backfill --steps ...` fills old recordings.
 - "Read" questions send analysis text to `TEXT_LLM_URL`; "listen" questions send audio to Voxtral.

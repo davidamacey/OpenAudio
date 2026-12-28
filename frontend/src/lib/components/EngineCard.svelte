@@ -12,7 +12,13 @@
 
   const title = (engine: EngineInfo): string => {
     if (engine.name === 'sound') return 'Second engine, for Clean and Extract';
+    if (engine.shared) return "OpenTranscribe's engine, shared with this app";
     return engines.length > 1 ? 'First engine' : 'Engine';
+  };
+
+  const work = (engine: EngineInfo): string => {
+    if (engine.serves.length) return engine.serves.map(label).join(', ');
+    return engine.shared ? 'No model for this app is installed.' : 'No model is installed.';
   };
 </script>
 
@@ -31,7 +37,7 @@
           {#if !engine.answers}
             {engine.problem}. Its jobs wait for up to 15 minutes, then fail.
           {:else}
-            {engine.serves.length ? engine.serves.map(label).join(', ') : 'No model is installed.'}
+            {work(engine)}
             <span class="block">
               {engine.card ?? 'No card'}{engine.memory_total_mb
                 ? `, ${(engine.memory_total_mb / 1024).toFixed(1)} GB`
@@ -40,6 +46,12 @@
             {#if engine.loaded_models.length}
               <span class="block break-words">Loaded: {engine.loaded_models.join(', ')}</span>
             {/if}
+          {/if}
+          {#if engine.shared}
+            <span class="block">
+              OpenTranscribe installs, removes and pauses its models, in its model library
+              (Settings, Transcription). Nothing can be changed here.
+            </span>
           {/if}
         </span>
       </li>

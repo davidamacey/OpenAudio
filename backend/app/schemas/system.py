@@ -61,6 +61,7 @@ class EngineInfo(BaseModel):
     """One audio engine of this install, as it describes itself."""
 
     name: Literal["main", "sound"]  # `sound`: the second one, which only makes files
+    shared: bool  # it is that of an OpenTranscribe stack, which manages its models
     answers: bool
     problem: str | None = None  # why it does not answer; the rest is then not known
     version: str | None = None

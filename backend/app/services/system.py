@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core import redis_client
 from app.core.celery import ENGINE_QUEUE
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.version import app_version
 from app.db.session import get_engine
 from app.engine.capability import SOUND, slots_off, sound_off
@@ -269,14 +269,22 @@ def engines() -> list[EngineInfo]:
 
 def _engine_info(name: engine_steps.EngineName, answer: engine_steps.Answer) -> EngineInfo:
     capacity = answer.capacity
+    shared = name == "main" and get_settings().engine_shared
     if capacity is None:
         return EngineInfo(
-            name=name, answers=False, problem=answer.problem, serves=[], loaded_models=[], queued=0
+            name=name,
+            shared=shared,
+            answers=False,
+            problem=answer.problem,
+            serves=[],
+            loaded_models=[],
+            queued=0,
         )
     slots, sounds = slots_off(capacity), sound_off(capacity)
     has_card = capacity.HasField("gpu")
     return EngineInfo(
         name=name,
+        shared=shared,
         answers=True,
         version=capacity.engine_version,
         card=capacity.gpu.name if has_card else None,

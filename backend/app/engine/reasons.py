@@ -7,6 +7,7 @@ from typing import Final
 
 from app.engine.analysis_result import MALFORMED, NO_REPORT
 from app.engine.capability import AFTER_RESTART, SPAN_FINDER
+from app.engine.owner import with_advice
 
 # The engine's word for a step without speech, also used when nobody looked for any.
 NO_TURNS: Final = "no_turns"
@@ -96,4 +97,4 @@ def off_in_words(task: str, reason: str) -> str:
 
 def in_words(reason: str) -> str:
     """The engine's code or ours; a newer engine may have codes this list lacks."""
-    return WHY.get(reason, f"the engine says {reason}")
+    return with_advice(WHY.get(reason, f"the engine says {reason}"), reason)

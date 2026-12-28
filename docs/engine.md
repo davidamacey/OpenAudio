@@ -4,6 +4,9 @@ OpenAudio leaves its model work to OpenTranscribe's audio engine: transcription,
 language, voice measures, background noise, sound quality, noise removal and extraction by description. The engine is a service of the
 same compose project. It publishes no port, has no way out to the internet and reads your recordings, never writes them.
 
+If you run OpenTranscribe on the same machine, OpenAudio can use its engine instead of a second one: see
+[The engine of OpenTranscribe](#the-engine-of-opentranscribe).
+
 ## One engine or two
 
 | | A: one engine | B: two engines |
@@ -67,6 +70,67 @@ OpenAudio's API and its worker for the engine read `ENGINE_SOUND_URL` (`http://<
 start with an address without a secret file, with a file that is not there, with the first engine's secret file, or with
 the first engine's address.
 
+## The engine of OpenTranscribe
+
+One engine then works for both apps. OpenAudio starts none, needs no card for it and downloads no engine models.
+
+### Set it up
+
+In the folder of OpenTranscribe, with every app that shares its engine in the list:
+
+```bash
+./opentr.sh start prod --with-engine-share openaudio
+```
+
+It stops when it does not know the volume of your recordings yet. The first setup below makes that volume, also when it
+then stops because the secret is missing. So for a new OpenAudio run the setup first, then the line above, then the setup again:
+
+```bash
+./setup-openaudio.sh --engine shared --opentranscribe <folder of OpenTranscribe>
+./openaudio.sh start
+```
+
+Without options, setup of a new install asks. `--opentranscribe` also takes the secret file itself, when you may not
+read the folder. Setup copies that secret to `secrets/ot_engine_client_openaudio_shared` (mode 0600), checks that the network
+`ot-engine-shared` is there, and adds `docker-compose.engine-shared.yml` to `COMPOSE_FILE`. When one of them is missing it
+stops, says what to do in OpenTranscribe and leaves OpenAudio as it was. The next runs of setup keep the shared engine.
+
+An instance that is not called `openaudio` has another volume. Setup then names the line for the `.env` of OpenTranscribe
+(`ENGINE_SHARE_LIBRARY_VOLUME=<instance>_media`). Only one OpenAudio can share an engine.
+
+### What changes
+
+- **Start OpenTranscribe first.** While it is stopped, `./openaudio.sh start` stops with the reason. When its engine goes
+  away later, the engine's jobs wait up to 15 minutes, as with an engine of your own.
+- **OpenTranscribe manages the models**, in its model library (Settings, Transcription). `./openaudio.sh engine-models` is
+  refused, and the Models page and every message about a missing model send you there. It also decides which speech model runs.
+- **Four jobs at a time, after what a person waits for in OpenTranscribe.** More jobs wait in OpenAudio's queue; a busy
+  engine is asked again for up to 6 hours. Nothing fails because the engine is shared.
+- **Without a card** (`GPU_DEVICE_ID=none`) everything the engine does works. Only the GPU worker's part is missing: "Listen"
+  questions, captions, speech quality and search by description.
+- **Audio questions (Voxtral)** need a card that the shared engine does not use, because that engine does not know of
+  Voxtral's memory. On the same card they are off (`LISTEN_LAYOUT=off_shared_engine`).
+- **There is no second engine.** `ENGINE_SOUND_GPU_DEVICE_ID` is emptied; the shared engine removes noise and extracts too.
+- **The other apps that share the engine can reach OpenAudio's API** over that network, as anybody on your own network can.
+  OpenAudio has no user accounts, so share only with apps you trust.
+
+### Back to an engine of your own
+
+```bash
+./setup-openaudio.sh --engine own
+./openaudio.sh engine-models      # when its models were never installed here
+./openaudio.sh start
+```
+
+Setup asks for a card when none was chosen. Recordings, labels and results are in OpenAudio's own volumes and stay, both
+ways. Then start OpenTranscribe without `openaudio` in its list, or without the flag. Do that before `./openaudio.sh purge` too:
+Docker does not delete a volume that the shared engine still has, so `purge` stops first and names the container.
+
+### When OpenTranscribe has a new secret
+
+OpenAudio says that the engine does not accept its secret. Run `./setup-openaudio.sh`, which copies the new one, then
+`./openaudio.sh restart`.
+
 ## Memory
 
 | What | Memory of the card |
@@ -99,18 +163,22 @@ it beside the models. See also the cards in `models/cards/`.
 Results come back over the network of the compose project, and OpenAudio writes them. Each engine has only its own
 secret. To replace one, delete its file and run `./openaudio.sh restart`.
 
+The engine of OpenTranscribe sees the same volume at `/scratch/clients/openaudio`, read-only, and has the secret from
+`secrets/ot_engine_client_openaudio` in OpenTranscribe's folder. Everything else of it is in OpenTranscribe.
+
 ## Update
 
 The engine's image is `ENGINE_IMAGE` in `.env`, pinned by its digest, and both engines run the same one. A release of
 OpenAudio names the digest it was tested with: setup of the new release writes it, and `./openaudio.sh update` fetches it.
 See [Update](../README.md#update). To run another build: `ENGINE_IMAGE=<name>@sha256:<digest> ./setup-openaudio.sh`,
 then `./openaudio.sh engine-models` and `./openaudio.sh restart`. An engine whose contract is too old is refused with the
-two versions.
+two versions. An engine shared with OpenTranscribe is updated there: update OpenTranscribe first, then OpenAudio.
 
 ## Switch parts off
 
 | To switch off | Do |
 | --- | --- |
+| The engine of OpenTranscribe | `./setup-openaudio.sh --engine own`, then `./openaudio.sh start` |
 | The second engine | `ENGINE_SOUND_GPU_DEVICE_ID=none ./setup-openaudio.sh`, then restart |
 | Noise removal or extraction | Do not install its models: leave it out in `./openaudio.sh engine-models --choose` |
 | A step of the analysis | `engine_steps_off` in the settings of the API (`PUT /api/v1/settings`) |
@@ -119,7 +187,9 @@ two versions.
 
 ## Reasons, and what to do
 
-A job, the Models page and the API give these reasons in words. The code is in the API and in the engine's log.
+A job, the Models page and the API give these reasons in words. The code is in the API and in the engine's log. With the
+engine of OpenTranscribe, models and licences are its model library's, and its log and restart are `./opentr.sh`'s, not
+`./openaudio.sh`'s.
 
 | Code | Meaning | What to do |
 | --- | --- | --- |

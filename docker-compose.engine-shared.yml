@@ -1,0 +1,39 @@
+# The audio engine of an OpenTranscribe stack on this machine instead of one of our own. `./setup-openaudio.sh
+# --engine shared` adds this file to COMPOSE_FILE and `--engine own` takes it out; docs/engine.md says what sharing
+# means. OpenTranscribe runs the engine, chooses its card and manages its models.
+#
+# `!reset` and `!override`: https://docs.docker.com/reference/compose-file/merge/#reset-value
+
+# For every container that reads the application's settings: they must agree on where the engine is.
+x-shared: &shared
+  environment:
+    ENGINE_SHARED: "true"
+    ENGINE_URL: http://ot-engine:8711
+    # The media volume as that engine has it: read-only, in the folder of its client `openaudio`.
+    ENGINE_FILES_ROOT: /scratch/clients/openaudio
+
+services:
+  # Not here at all, so no command can start them, and nothing asks for their image, their card or their models.
+  ot-engine: !reset null
+  engine-models: !reset null
+  engine-config: !reset null
+
+  backend: *shared
+  celery-cpu-worker: *shared
+  celery-engine-worker: *shared
+  celery-gpu-worker: *shared
+  celery-query-worker: *shared
+  celery-beat: *shared
+  flower: *shared
+
+networks:
+  # The network our own callers of the engine are on becomes the one the shared engine is on. OpenTranscribe
+  # makes it; other applications that share the engine are on it too.
+  engine: !override
+    external: true
+    name: ${ENGINE_SHARED_NETWORK:-ot-engine-shared}
+
+secrets:
+  # The same name for the containers, another file: setup's copy of OpenTranscribe's secret for this application.
+  ot_engine_client_openaudio:
+    file: ./secrets/ot_engine_client_openaudio_shared

@@ -65,6 +65,10 @@ The engine publishes no port. The API, the `cpu` and the `engine` worker show it
 replace it, delete the file and run `./openaudio.sh restart`. A second engine has a secret of its own,
 `secrets/ot_engine_client_openaudio_sound`.
 
+With [the engine of OpenTranscribe](../installation/gpu-cards.md#the-engine-of-opentranscribe) there is no service `ot-engine`
+here, `engine-models` is refused, and the secret is setup's copy of OpenTranscribe's:
+`secrets/ot_engine_client_openaudio_shared`. The check `engine` then sends you to OpenTranscribe's model library.
+
 > Screenshot pending: the Models page.
 
 ## Flower

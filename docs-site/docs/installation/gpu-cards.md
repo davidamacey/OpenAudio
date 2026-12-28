@@ -55,6 +55,20 @@ ENGINE_SOUND_GPU_DEVICE_ID=2 ./setup-openaudio.sh
 do not share a card. [The audio engine](https://github.com/davidamacey/OpenAudio/blob/main/docs/engine.md) has the
 layouts, the memory they need, and what each reason code means.
 
+## The engine of OpenTranscribe
+
+If OpenTranscribe runs on the same machine, OpenAudio can use its engine and start none:
+
+```bash
+./setup-openaudio.sh --engine shared --opentranscribe ~/OpenTranscribe
+./openaudio.sh start
+```
+
+OpenTranscribe must run with `--with-engine-share openaudio`. `GPU_DEVICE_ID` is then the GPU worker's card alone, and may be
+`none`. Voxtral needs a card that the shared engine does not use. `./setup-openaudio.sh --engine own` goes back, and no
+recording or result is lost. All steps, and what changes:
+[The audio engine](https://github.com/davidamacey/OpenAudio/blob/main/docs/engine.md#the-engine-of-opentranscribe).
+
 ## What "off" means
 
 "Listen" questions and captions are not offered, and the Ask tab, the step list and the API say why. No job is queued for
@@ -68,6 +82,7 @@ them. An analysis with captions among its steps does the other steps and marks c
 | `off_no_room` | The card is too small. Use a larger one, or a second one. |
 | `off_need_unknown` | The engine could not be asked what it needs. Run setup again. |
 | `off_sound_card` | The card you named for Voxtral is the second engine's, which takes all the memory it finds. Name another. |
+| `off_shared_engine` | OpenTranscribe's engine works on that card, or did not run to say which card it has. Name another, or start it and run setup again. |
 | `off` | You switched it off. |
 
 To switch it off yourself: `LISTEN_LAYOUT=off ./setup-openaudio.sh`. Setup keeps that. To have setup decide again:

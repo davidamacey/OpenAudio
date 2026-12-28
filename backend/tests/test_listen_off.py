@@ -31,6 +31,7 @@ OFF: dict[str, tuple[str, str]] = {
     "off_no_room": ("off_no_room", "no room"),
     "off_need_unknown": ("off_need_unknown", "run ./setup-openaudio.sh again"),
     "off_sound_card": ("off_sound_card", "sound separation"),
+    "off_shared_engine": ("off_shared_engine", "OpenTranscribe's audio engine does not use"),
 }
 
 

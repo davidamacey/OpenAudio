@@ -9,14 +9,17 @@ source scripts/common.sh
 source scripts/cards.sh
 # shellcheck source=scripts/sound-engine.sh
 source scripts/sound-engine.sh
+# shellcheck source=scripts/shared-engine.sh
+source scripts/shared-engine.sh
 
 PROJECT="$(project_name)"
 ENGINE_MODELS_DIR="$(engine_models_dir)"
 export ENGINE_MODELS_DIR
-SERVICES=(postgres redis backend celery-cpu-worker celery-engine-worker ot-engine celery-gpu-worker
-    celery-query-worker celery-beat flower frontend)
+SERVICES=(postgres redis backend celery-cpu-worker celery-engine-worker)
+has_shared_engine || SERVICES+=(ot-engine)
+SERVICES+=(celery-gpu-worker celery-query-worker celery-beat flower frontend)
 ! has_sound_engine || SERVICES+=("$SOUND_SERVICE")
-# The named volumes of the compose files, also of a second engine that is no longer used. The model stores are not among them and are
+# The named volumes of the compose files, also of an engine that is no longer used. The model stores are not among them and are
 # never removed.
 VOLUMES=("${PROJECT}_pg18_data" "${PROJECT}_media" "${PROJECT}_redis8_data" "${PROJECT}_engine_spool"
     "${PROJECT}_engine_sound_spool")
@@ -76,12 +79,13 @@ check_start() {
     require_engine_settings
     require_sound_engine
     docker compose config -q || die "settings are missing in .env: run ./setup-openaudio.sh"
-    ensure_engine_secret
+    require_shared_engine
+    has_shared_engine || ensure_engine_secret
     ensure_sound_secret
     uses_gpu || return 0
     require_gpu
     # Written by the engine's own check of the first set. Some sets missing is no reason to stop.
-    [[ -s "$ENGINE_MODELS_DIR/engine-provision.json" ]] \
+    ! runs_own_engine || [[ -s "$ENGINE_MODELS_DIR/engine-provision.json" ]] \
         || die "the audio engine has no models in $ENGINE_MODELS_DIR: run ./openaudio.sh engine-models first"
     require_listen_layout
     require_free_cards
@@ -89,11 +93,15 @@ check_start() {
 
 bring_up() {
     local args=(up -d --wait --wait-timeout 900 "$@") service
-    drop_old_sound_engine
+    drop_old_engines
     if ! uses_gpu; then
-        log_warn "GPU_DEVICE_ID=none: the GPU worker and the audio engine are not started, so diarization,"
-        log_warn "events, emotion and transcription jobs will wait; cleaning and extraction are refused."
-        docker compose rm --stop --force ot-engine
+        if has_shared_engine; then
+            log_warn "GPU_DEVICE_ID=none: the GPU worker is not started. The shared engine does its part all the same."
+        else
+            log_warn "GPU_DEVICE_ID=none: the GPU worker and the audio engine are not started, so diarization,"
+            log_warn "events, emotion and transcription jobs will wait; cleaning and extraction are refused."
+            docker compose rm --stop --force ot-engine
+        fi
         # By name, so compose does not look for the image of an engine that will not run.
         args+=(--scale celery-gpu-worker=0)
         for service in "${SERVICES[@]}"; do
@@ -103,7 +111,7 @@ bring_up() {
     if ! docker compose "${args[@]}"; then
         log_error "Not every service became healthy:"
         health || true
-        log_info "Without ot-engine alone the app works, and what the engine does waits: ./openaudio.sh logs ot-engine"
+        has_shared_engine || log_info "Without ot-engine alone the app works, and what the engine does waits: ./openaudio.sh logs ot-engine"
         ! has_sound_engine \
             || log_info "Without $SOUND_SERVICE noise removal and extraction wait, and the rest works: ./openaudio.sh logs $SOUND_SERVICE"
         return 1
@@ -150,7 +158,7 @@ update() {
         done
         docker compose pull "${services[@]}"
         # One image for both engines. Pinned by its digest, or an image built on this machine that no registry has.
-        ! uses_gpu || docker compose pull --policy missing ot-engine
+        ! runs_own_engine || docker compose pull --policy missing ot-engine
     else
         # Built from this checkout: pulling the published images would replace the build.
         docker compose build --pull
@@ -218,8 +226,19 @@ clean() {
     docker image prune -f --filter "$filter"
 }
 
+# media_borrowers: containers of other apps that have the recordings, as a shared engine has.
+media_borrowers() {
+    docker ps --all --filter "volume=${PROJECT}_media" \
+        --format '{{.Label "com.docker.compose.project"}} {{.Names}}' | awk -v own="$PROJECT" '$1 != own { print $NF }'
+}
+
 purge() {
     require_env
+    local borrowers
+    borrowers="$(media_borrowers | paste -sd' ')"
+    # Docker does not remove a volume in use, and half of the data would be gone by then.
+    [[ -z "$borrowers" ]] || die "the recordings are still used by $borrowers. Stop sharing there first (docs/engine.md). \
+Nothing was removed."
     confirm "Remove the containers of $PROJECT and ALL its data (${VOLUMES[*]})?" || die "cancelled"
     docker compose down --remove-orphans
     local volume
@@ -237,7 +256,7 @@ main() {
         start) start "$@" ;;
         stop)
             require_env
-            drop_old_sound_engine
+            drop_old_engines
             docker compose down
             ;;
         restart)

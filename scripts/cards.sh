@@ -56,7 +56,8 @@ choose_card() {
         return 0
     fi
     old="$(get_env_value GPU_DEVICE_ID)"
-    if [[ "$old" == none ]] || { [[ -n "$old" ]] && ! engine_is_new; }; then
+    # Beside a shared engine the card is the GPU worker's, as it was before there was an engine.
+    if [[ "$old" == none ]] || { [[ -n "$old" ]] && { has_shared_engine || ! engine_is_new; }; }; then
         return 0
     fi
     if [[ -n "${ENGINE_GPU_DEVICE_ID:-}" && -n "${LISTEN_GPU_DEVICE_ID:-}" ]]; then
@@ -91,6 +92,12 @@ on a machine without one: GPU_DEVICE_ID=none ./setup-openaudio.sh"
     if [[ -z "$answer" ]]; then
         [[ -z "$old" ]] || die "GPU_DEVICE_ID=$old is from before the audio engine, and nobody confirmed that card. \
 Name one: GPU_DEVICE_ID=<number> ./setup-openaudio.sh"
+        if has_shared_engine; then
+            take_card none
+            log_warn "GPU_DEVICE_ID=none: the shared engine needs no card here, but the GPU worker does, for audio questions,"
+            log_warn "and search by description. Name one: GPU_DEVICE_ID=<number> ./setup-openaudio.sh"
+            return 0
+        fi
         log_warn "No card chosen. Name one: GPU_DEVICE_ID=<number> ./setup-openaudio.sh"
         return 0
     fi
@@ -107,8 +114,9 @@ Name one: GPU_DEVICE_ID=<number> ./setup-openaudio.sh"
 
 # own_cards: the cards that this instance's running containers hold, one a line.
 own_cards() {
-    local ids
-    mapfile -t ids < <(docker compose ps --status running -q ot-engine celery-gpu-worker && sound_containers)
+    local ids services=(celery-gpu-worker)
+    has_shared_engine || services=(ot-engine "${services[@]}")
+    mapfile -t ids < <(docker compose ps --status running -q "${services[@]}" && engine_containers "$SOUND_SERVICE")
     ((${#ids[@]} == 0)) || [[ -z "${ids[0]}" ]] || docker inspect --format \
         '{{range .HostConfig.DeviceRequests}}{{range .DeviceIDs}}{{println .}}{{end}}{{end}}' "${ids[@]}"
 }
@@ -120,7 +128,7 @@ require_free_cards() {
     [[ "$(env_or_file GPU_SHARE_CARD)" != true ]] || return 0
     own="$(own_cards)" || die "the running containers cannot be listed"
     listed="$(gpu_cards)" || die "nvidia-smi does not list the cards; nothing was started"
-    require_free_card "$(engine_card)" "$own" "$listed"
+    has_shared_engine || require_free_card "$(engine_card)" "$own" "$listed"
     require_free_card "$(listen_card)" "$own" "$listed"
     ! has_sound_engine || require_free_card "$(sound_card)" "$own" "$listed" ENGINE_SOUND_GPU_DEVICE_ID
 }
@@ -194,6 +202,8 @@ engine_memory() {
 choose_listen_layout() {
     local chosen engine listen sound engine_facts listen_facts memory="" layout
     chosen="$(get_env_value LISTEN_LAYOUT)"
+    # What was found beside a shared engine says nothing of our own.
+    [[ "$chosen" != off_shared_engine ]] || chosen=""
     engine="$(engine_card)" listen="$(listen_card)"
     if ! uses_gpu; then
         [[ "$chosen" == off ]] || chosen=""
@@ -204,6 +214,12 @@ choose_listen_layout() {
     if [[ "$chosen" == off ]]; then
         write_listen_layout off
         log_info "Audio questions (Voxtral) stay switched off. To have setup decide: LISTEN_LAYOUT=auto ./setup-openaudio.sh"
+        return 0
+    fi
+    if has_shared_engine; then
+        layout="$(layout_beside_shared_engine "$listen" "$(card_facts "$listen")")"
+        write_listen_layout "$layout"
+        report_listen_layout "$layout" ""
         return 0
     fi
     # The card of the second audio engine, on an install that has one.
@@ -228,6 +244,29 @@ choose_listen_layout() {
     fi
     layout="$(listen_layout "$engine" "${memory%|*}" "${memory#*|}" "$listen" "${listen_facts#*|}" "$sound")"
     write_listen_layout "$layout"
+    report_listen_layout "$layout" "$memory"
+}
+
+# layout_beside_shared_engine CARD FACTS: as listen_layout, for the card chosen for Voxtral and its card_facts, and
+#   off_shared_engine  the shared engine works on that card, or its card is not known
+# That engine plans its memory without us, so nothing on its card can be kept for Voxtral.
+layout_beside_shared_engine() {
+    local uuid="${2%|*}" cards card
+    cards="$(shared_engine_cards)" || cards=all
+    [[ -n "$uuid" ]] || cards=all
+    while read -r card; do
+        [[ -n "$card" ]] || continue
+        if [[ "$card" == all || "$(card_facts "$card" | cut -d'|' -f1)" == "$uuid" ]]; then
+            echo off_shared_engine
+            return 0
+        fi
+    done <<< "$cards"
+    listen_layout "" "" "" "$1" "${2#*|}"
+}
+
+# report_listen_layout LAYOUT MEMORY: MEMORY as engine_memory gives it, empty when it was not asked.
+report_listen_layout() {
+    local layout="$1" memory="$2"
     case "$layout" in
         own) log_success "Audio questions (Voxtral) have a card of their own" ;;
         shared)
@@ -243,6 +282,10 @@ choose_listen_layout() {
             ;;
         off_sound_card)
             log_warn "Audio questions (Voxtral) are off: their card is the one for separation. Name another in LISTEN_GPU_DEVICE_ID."
+            ;;
+        off_shared_engine)
+            log_warn "Audio questions (Voxtral) are off: OpenTranscribe's engine works on their card, or does not run now to say"
+            log_warn "which card it has. Name another one: LISTEN_GPU_DEVICE_ID=<number> ./setup-openaudio.sh"
             ;;
     esac
     [[ "$layout" != off_* ]] || log_info "Text questions work all the same, with a text model at TEXT_LLM_URL."
@@ -269,10 +312,13 @@ require_listen_layout() {
     layout="$(env_or_file LISTEN_LAYOUT)"
     case "$layout" in
         shared)
+            ! has_shared_engine || die "LISTEN_LAYOUT=shared is for an engine of our own: $again"
             [[ -n "$(env_or_file GPU_MEMORY_LIMIT_GB)" && -n "$(env_or_file ENGINE_RESERVED_EXTERNAL_MB)" ]] \
                 || die "LISTEN_LAYOUT=shared needs GPU_MEMORY_LIMIT_GB and ENGINE_RESERVED_EXTERNAL_MB: $again"
             ;;
         "" | auto | own)
+            # require_free_cards sees whether the shared engine works on this card.
+            ! has_shared_engine || return 0
             engine="$(engine_card)" listen="$(listen_card)"
             facts="$(card_facts "$engine")" || facts=""
             [[ "$engine" == "$listen" ]] || { [[ -n "$facts" ]] && [[ "$facts" == "$(card_facts "$listen")" ]]; } || return 0
@@ -280,7 +326,7 @@ require_listen_layout() {
                 || die "LISTEN_LAYOUT=own, but the engine and the GPU worker have the same card: $again"
             log_warn "Nothing keeps audio questions (Voxtral) and the audio engine apart on their card: $again"
             ;;
-        off | off_no_room | off_need_unknown | off_sound_card) ;;
+        off | off_no_room | off_need_unknown | off_sound_card | off_shared_engine) ;;
         *) die "LISTEN_LAYOUT has an unknown value: $again with LISTEN_LAYOUT=auto" ;;
     esac
 }

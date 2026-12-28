@@ -93,6 +93,10 @@ its own, which setup offers to fill and which it needs before the first start:
 One engine does everything on one card. With a second card, a second engine can remove noise and extract sounds while
 the first goes on with speech: see [The audio engine](docs/engine.md).
 
+If OpenTranscribe runs on the same machine, OpenAudio can use its engine and start none:
+`./setup-openaudio.sh --engine shared --opentranscribe <folder>`. See
+[The engine of OpenTranscribe](docs/engine.md#the-engine-of-opentranscribe).
+
 Some licences are non-commercial: see the
 cards in `models/cards/`.
 

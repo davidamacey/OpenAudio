@@ -6,6 +6,7 @@ import EngineCard from './EngineCard.svelte';
 
 const engine = (more: Partial<EngineInfo>): EngineInfo => ({
   name: 'main',
+  shared: false,
   answers: true,
   problem: null,
   version: '1.2.3',
@@ -35,6 +36,16 @@ it('tells the engine that is down from the one that works', () => {
   expect(second).toBe(
     'No answer Second engine, for Clean and Extract it cannot be reached. Its jobs wait for up to 15 minutes, then fail.'
   );
+});
+
+it('says who manages a shared engine, also when it is down or has no models', () => {
+  const [idle] = shown([engine({ shared: true, serves: [] })]);
+  expect(idle).toMatch(/^Answers OpenTranscribe's engine/);
+  expect(idle).toContain('No model for this app is installed.');
+  expect(idle).toContain('OpenTranscribe installs, removes and pauses its models');
+  const away = engine({ shared: true, answers: false, problem: 'it cannot be reached' });
+  expect(shown([away])[0]).toContain('OpenTranscribe installs, removes and pauses its models');
+  expect(shown([engine({})])[0]).not.toContain('OpenTranscribe');
 });
 
 it('says that an engine without models has nothing to do, and that there may be none', () => {

@@ -213,6 +213,8 @@ main() {
     esac
     require_docker
     [[ -f .env ]] || die "no .env here; run ./setup-openaudio.sh first"
+    ! has_shared_engine || die "the audio engine is OpenTranscribe's: its models are installed and removed in \
+OpenTranscribe's model library (Settings, Transcription). The Models page here says which are missing"
     require_engine_image
     dir="$(engine_models_dir)"
     export ENGINE_MODELS_DIR="$dir"

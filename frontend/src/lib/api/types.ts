@@ -280,6 +280,7 @@ export type EngineInfo = {
     | 'enhance'
     | 'separation'
   >;
+  shared: boolean;
   version?: string | null;
 };
 
