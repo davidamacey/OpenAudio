@@ -1377,6 +1377,10 @@
             "title": "Serves",
             "type": "array"
           },
+          "shared": {
+            "title": "Shared",
+            "type": "boolean"
+          },
           "version": {
             "anyOf": [
               {
@@ -1391,6 +1395,7 @@
         },
         "required": [
           "name",
+          "shared",
           "answers",
           "serves",
           "loaded_models",

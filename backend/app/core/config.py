@@ -18,7 +18,15 @@ from app.core.engine_address import host_port
 
 # LISTEN_LAYOUT, as scripts/cards.sh writes it; empty or `auto`: setup has not decided yet.
 ListenLayout = Literal[
-    "", "auto", "own", "shared", "off", "off_no_room", "off_need_unknown", "off_sound_card"
+    "",
+    "auto",
+    "own",
+    "shared",
+    "off",
+    "off_no_room",
+    "off_need_unknown",
+    "off_sound_card",
+    "off_shared_engine",
 ]
 
 # Values that setup scripts and old examples used. A deployment that still carries one was never set up.
@@ -88,7 +96,7 @@ class Settings(BaseSettings):
     # Load the search model when the worker starts (the query worker), so no search waits for it.
     query_preload: bool = False
 
-    # GPU_DEVICE_ID as the launcher reads it: `none` starts neither the GPU worker nor the audio engine.
+    # GPU_DEVICE_ID as the launcher reads it: `none` starts neither the GPU worker nor an audio engine here.
     gpu_choice: str = Field(default="", validation_alias="GPU_DEVICE_ID")
 
     # The audio engine's gRPC address (http://ot-engine:8711); no engine while it is empty. A second engine
@@ -97,8 +105,10 @@ class Settings(BaseSettings):
     engine_sound_url: str = ""
     engine_sound_secret_file: Path | None = None
     engine_secret_file: Path = Path("/run/secrets/ot_engine_client_openaudio")
-    # Where the engine sees the media volume (/scratch/clients/openaudio in an engine shared with
-    # OpenTranscribe).
+    # The engine is that of an OpenTranscribe stack (docker-compose.engine-shared.yml): it runs whatever card this
+    # install has, and its models are managed there.
+    engine_shared: bool = False
+    # Where the engine sees the media volume (/scratch/clients/openaudio in a shared one).
     engine_files_root: str = "/scratch/openaudio"
 
     # The "read" ask engine: an OpenAI-compatible server (vLLM); off while the URL is empty.
@@ -186,8 +196,8 @@ class Settings(BaseSettings):
     def has_engine(self) -> bool:
         """Whether an engine should answer at `engine_url`: known from how this install was started, never
         guessed from a connection that failed. The launcher refuses a card that is not there, so `none` is
-        the one way to run without."""
-        return self.gpu_choice.strip() != "none"
+        the one way to run without one of our own."""
+        return self.engine_shared or self.gpu_choice.strip() != "none"
 
     @property
     def has_sound_engine(self) -> bool:

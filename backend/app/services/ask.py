@@ -37,6 +37,8 @@ LAYOUT_OFF: dict[ListenLayout, str] = {
     "run ./setup-openaudio.sh again",
     "off_sound_card": "the card chosen for it is the one for sound separation; name another in "
     "LISTEN_GPU_DEVICE_ID",
+    "off_shared_engine": "the model that hears audio needs a card that OpenTranscribe's audio engine does not "
+    "use; name one in LISTEN_GPU_DEVICE_ID and run ./setup-openaudio.sh again",
 }
 
 

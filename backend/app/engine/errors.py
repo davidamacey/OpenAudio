@@ -23,6 +23,7 @@ from google.rpc import error_details_pb2
 from grpc_status import rpc_status
 
 from app.engine._gen import engine_pb2 as pb
+from app.engine.owner import with_advice
 
 ERROR_DOMAIN: Final = "ot-engine.v1"
 # Wait before asking a busy engine again when it named no delay.
@@ -160,11 +161,12 @@ _BY_REASON: Final[dict[str, str]] = {
 }
 # The form of `ErrorInfo.reason` (google/rpc/error_details.proto); only a code is ever shown.
 _CODE: Final = re.compile(r"[A-Z][A-Z0-9_]{0,62}")
+_UNKNOWN_CALLER: Final = "UNAUTHENTICATED"
 _BY_STATUS: Final[dict[str, str]] = {
     "INVALID_ARGUMENT": "the engine does not accept this request",
     "FAILED_PRECONDITION": "the engine cannot do this as it is set up",
     "PERMISSION_DENIED": "the engine does not allow this app to make this call",
-    "UNAUTHENTICATED": "the engine does not accept this app's secret",
+    _UNKNOWN_CALLER: "the engine does not accept this app's secret",
     "UNIMPLEMENTED": "the engine does not know this call",
     "NOT_FOUND": "the engine does not know this job",
     "UNAVAILABLE": "the engine cannot be reached or had to stop",
@@ -184,7 +186,9 @@ def engine_error(
     """The exception for a gRPC status name and the names of an `ErrorReason` and an `ErrorAction` without
     their prefixes. `action` None: the error is the transport's, not the engine's."""
     group = _group(status, reason, action)
-    message = _BY_REASON.get(reason) or _BY_STATUS.get(status, FAILED)
+    # An unknown secret has the reason of every call that is not allowed.
+    said = None if status == _UNKNOWN_CALLER else _BY_REASON.get(reason)
+    message = with_advice(said or _BY_STATUS.get(status, FAILED), reason if said else status)
     if newer := _newer(reason, action):
         message += f" ({', '.join(newer)})"
     if group is EngineBusy and retry_after_s is None:

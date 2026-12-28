@@ -9,9 +9,11 @@ from collections.abc import Collection, Mapping
 from threading import Lock
 from typing import Final
 
+from app.core.config import get_settings
 from app.engine.capability import NOT_INSTALLED, SOUND, SlotOff
 from app.engine.client import EngineModel, get_client
 from app.engine.errors import STORE_READ_ONLY, EngineError
+from app.engine.owner import LIBRARY
 from app.engine.reasons import in_words, off_in_words
 from app.schemas.recordings import EngineStep
 from app.services import engine_steps
@@ -27,23 +29,25 @@ _seen: tuple[float, list[EngineModel] | str] | None = None
 
 
 def problem(steps: Collection[EngineStep]) -> str | None:
-    """The sets the engine cannot serve although its stack or one of `steps` needs them, with the command
-    that installs them, and what is there and does not run. None when all is well. Ask it only of an engine
+    """The sets the engine cannot serve although its stack or one of `steps` needs them, with how to
+    install them, and what is there and does not run. None when all is well. Ask it only of an engine
     that answers."""
     sets = _sets()
     if isinstance(sets, str):
         return f"its models are not known: {sets}"
+    # In a shared engine the sets that no step here needs are OpenTranscribe's business.
+    ours = [] if get_settings().engine_shared else sets
     off = engine_steps.why_off()
     off = {step: off[step] for step in sorted(steps) if step in off}
     installing = {s.name: s.installing for s in sets if s.installing}
     of_steps = {
         name: words for step, why in off.items() for name, words in _missing(step, why).items()
     }
-    lacking = {s.name: _words(s) for s in sets if _needed(s) and not s.installed} | of_steps
+    lacking = {s.name: _words(s) for s in ours if _needed(s) and not s.installed} | of_steps
     waiting = {name: words for name, words in installing.items() if name in lacking}
     waiting |= {
         s.name: in_words(s.off_reason)
-        for s in sets
+        for s in ours
         if s.in_stack and s.installed and s.off_reason in NOT_READY
     }
     waiting |= {
@@ -53,8 +57,8 @@ def problem(steps: Collection[EngineStep]) -> str | None:
     }
     parts = []
     if missing := [words for name, words in lacking.items() if name not in installing]:
-        command = f"{_COMMAND} --choose" if of_steps.keys() - installing.keys() else _COMMAND
-        parts.append(f"models not installed: {', '.join(missing)}; run {command}")
+        chosen = bool(of_steps.keys() - installing.keys())
+        parts.append(f"models not installed: {', '.join(missing)}; {_how_to_install(chosen)}")
     if waiting:
         what = ", ".join(f"{name} ({words})" for name, words in waiting.items())
         parts.append(f"engine not ready: {what}")
@@ -64,6 +68,8 @@ def problem(steps: Collection[EngineStep]) -> str | None:
 def failed_change() -> str | None:
     """Why a model that somebody wanted to install or convert through the engine is not, when its folder is
     read-only. No fault of the engine: what it has runs as before."""
+    if get_settings().engine_shared:
+        return None  # nobody changes its models here
     sets = _sets()
     failed = not isinstance(sets, str) and any(s.store_read_only for s in sets)
     return STORE_READ_ONLY if failed else None
@@ -79,6 +85,13 @@ def sound_problem() -> str | None:
     if any(why.reason == NOT_INSTALLED for why in off.values()):
         parts.append(f"run {_COMMAND} --choose")
     return "; ".join(parts)
+
+
+def _how_to_install(chosen: bool) -> str:
+    """`chosen`: a set that is only installed when somebody asks for it is among them."""
+    if get_settings().engine_shared:
+        return f"install them in {LIBRARY}"
+    return f"run {_COMMAND}{' --choose' if chosen else ''}"
 
 
 def forget() -> None:

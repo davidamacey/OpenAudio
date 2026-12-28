@@ -14,6 +14,7 @@ from math import ceil
 from typing import Final
 from uuid import UUID
 
+from app.core.config import get_settings
 from app.engine._gen import engine_pb2 as pb
 from app.engine.capability import COLLECT, SPEECH
 from app.engine.source import source_for
@@ -127,7 +128,9 @@ def _ask_for_speech(
             task=pb.ASR_TASK_TRANSCRIBE,
             vad=pb.Vad(enabled=True, onset=options.vad_threshold),
             word_timestamps=True,
-            deployment_choice="jobs.asr.deployment_choice" in offered,
+            # It says which model the card keeps, and a shared engine refuses that from us.
+            deployment_choice="jobs.asr.deployment_choice" in offered
+            and not get_settings().engine_shared,
         )
     )
     # Without speakers an assigned transcript would call everybody SPEAKER_00.

@@ -191,7 +191,7 @@ class FakeEngine(
         self.metadata.append(metadata)
         self.requests.append(request)
         if metadata.get("authorization") != f"Bearer {self.secret}":
-            context.abort(grpc.StatusCode.UNAUTHENTICATED, "missing or wrong internal secret")
+            refuse(context, grpc.StatusCode.UNAUTHENTICATED, "NOT_ALLOWED")
         if getattr(request, "job_id", None) in self.jobs:
             return  # what it needs was checked when the job came
         unknown = set(getattr(request, "required_features", ())) - set(self.features)
