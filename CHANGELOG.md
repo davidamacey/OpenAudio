@@ -6,6 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- OpenAudio can use the audio engine of an OpenTranscribe on the same machine instead of starting one:
+  `./setup-openaudio.sh --engine shared --opentranscribe <folder>`, and `--engine own` goes back without losing a
+  recording or a result. Setup copies the secret OpenTranscribe made for this app, checks its network and adds
+  `docker-compose.engine-shared.yml`; it changes nothing when one is missing. No card, engine image or engine models are
+  needed for it, and with `GPU_DEVICE_ID=none` the engine's steps run. The Models page and every message about a missing
+  model name OpenTranscribe's model library, and `engine-models` is refused. Voxtral needs a card the shared engine does
+  not use (`LISTEN_LAYOUT=off_shared_engine`). `purge` does not begin while the shared engine has the recordings.
 - The app speaks version 1.23 of the audio engine's contract (it was 1.13). The engine says with every error whether
   to wait, to try again or to stop, and the app does that: a full disk of the engine is waited for, a fault of its
   card is a counted try, and a fault of its program ends the job at once. Every reason has a sentence; the engine's

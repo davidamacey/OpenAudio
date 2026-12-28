@@ -87,11 +87,15 @@ Migrations have no statement or lock timeout.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `ENGINE_SHARED_FROM` | empty | Folder of the OpenTranscribe whose engine is used, or its secret file. Change it with `./setup-openaudio.sh --engine shared --opentranscribe <folder>`. See [The engine of OpenTranscribe](../installation/gpu-cards.md#the-engine-of-opentranscribe). |
+| `ENGINE_SHARED_NETWORK` | `ot-engine-shared` | Docker network that OpenTranscribe makes for the apps that share its engine. |
 | `ENGINE_IMAGE` | empty | Image of the audio engine. Setup writes the one of the release, or a local build. `start` refuses while it is empty, unless `GPU_DEVICE_ID` is `none`. |
 | `ENGINE_MODELS_DIR` | `./engine_models` | Host folder of the engine's models, mounted read-only into the engine. `~` is your home folder; a relative path starts at the installation folder. |
 | `ENGINE_CAPABILITIES` | empty | Capabilities to install beside those the engine starts with, comma-separated. |
 | `ENGINE_MODEL_SETS` | empty | Single model sets to install, comma-separated, for a choice within a capability. |
 | `ENGINE_ACCEPT_LICENCES` | empty | Licences accepted without a prompt, comma-separated, as `./openaudio.sh engine-models --list` prints them. |
+
+With the engine of OpenTranscribe, `ENGINE_IMAGE` and the settings of its models have no effect.
 
 See [The audio engine's models](../installation/download-models.md#the-audio-engines-models).
 

@@ -94,6 +94,9 @@ The Models page gives the reason. The rest of the app works meanwhile, and the e
 - It does not accept the secret: `./openaudio.sh restart`, so that both sides read the same file.
 - "sound engine" in the text: it is the second one, `./openaudio.sh logs ot-engine-sound`. Only noise removal and
   extraction wait for it.
+- It is [OpenTranscribe's](../installation/gpu-cards.md#the-engine-of-opentranscribe): start OpenTranscribe with
+  `--with-engine-share openaudio`; its log is `./opentr.sh logs ot-engine` there. When it does not accept the secret, run
+  `./setup-openaudio.sh`, which copies it again, then `./openaudio.sh restart`.
 - `start` says that the secret belongs to another user: `sudo chown 1000 secrets/ot_engine_client_openaudio`.
 
 ## The database password no longer matches

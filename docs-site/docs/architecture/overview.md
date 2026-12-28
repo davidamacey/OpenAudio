@@ -43,7 +43,7 @@ flowchart LR
 | `celery-gpu-worker` | GPU jobs, one at a time. |
 | `celery-query-worker` | Short requests someone waits for, such as embedding a search query. |
 | `celery-engine-worker` | Sends jobs to the audio engine and waits for them, up to four at a time. |
-| `ot-engine` | The audio engine of OpenTranscribe, on the GPU. It reads the media volume and never writes to it. |
+| `ot-engine` | The audio engine of OpenTranscribe, on the GPU. It reads the media volume and never writes to it. Not there when the engine is [that of an OpenTranscribe stack](../installation/gpu-cards.md#the-engine-of-opentranscribe). |
 | `celery-beat` | Schedules the clean-up of stale jobs. |
 | `postgres` | Data and vector search. |
 | `redis` | Job queue and results. |

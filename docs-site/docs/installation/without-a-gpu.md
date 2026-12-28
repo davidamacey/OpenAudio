@@ -9,6 +9,9 @@ With `GPU_DEVICE_ID=none` in `.env`, `./openaudio.sh start` leaves the GPU worke
 machine you say so yourself: `GPU_DEVICE_ID=none ./setup-openaudio.sh`. A card that does not answer never
 counts as none: setup and `start` stop with the reason and change nothing.
 
+With [the engine of OpenTranscribe](./gpu-cards.md#the-engine-of-opentranscribe) most of the second list below works
+without a card for OpenAudio. Only speech quality, search by description, "Listen" questions and captions are missing.
+
 ## What works
 
 - Upload and import.
