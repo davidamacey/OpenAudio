@@ -14,9 +14,7 @@ sound_card() {
     [[ "$card" == none ]] || printf '%s\n' "$card"
 }
 
-has_sound_engine() {
-    [[ ":$(env_or_file COMPOSE_FILE):" == *":$SOUND_OVERLAY:"* ]]
-}
+has_sound_engine() { has_overlay "$SOUND_OVERLAY"; }
 
 # same_card A B: whether two settings, each a number or a UUID, name one card. Stops when that cannot be told.
 same_card() {
@@ -42,20 +40,21 @@ Name another card, or ENGINE_SOUND_GPU_DEVICE_ID=none: one engine then does ever
 
 # choose_sound_engine: make COMPOSE_FILE what ENGINE_SOUND_GPU_DEVICE_ID says.
 choose_sound_engine() {
-    local files card
+    local card
     card="$(sound_card)"
-    if [[ -n "$card" ]] && ! uses_gpu; then
+    if [[ -n "$card" ]] && has_shared_engine; then
+        log_warn "ENGINE_SOUND_GPU_DEVICE_ID=$card has no effect with a shared engine, which does this work too, and was emptied."
+        card=""
+    elif [[ -n "$card" ]] && ! uses_gpu; then
         log_warn "ENGINE_SOUND_GPU_DEVICE_ID=$card has no effect with GPU_DEVICE_ID=none, and was emptied."
         card=""
     fi
     set_env_value ENGINE_SOUND_GPU_DEVICE_ID "$card"
-    files="$(get_env_value COMPOSE_FILE)"
     if [[ -n "$card" ]]; then
-        [[ ":$files:" == *":$SOUND_OVERLAY:"* ]] \
-            || set_env_value COMPOSE_FILE "${files:-docker-compose.yml:docker-compose.override.yml}:$SOUND_OVERLAY"
+        add_overlay "$SOUND_OVERLAY"
         log_success "A second audio engine, for noise removal and extraction, on card $card"
-    elif [[ ":$files:" == *":$SOUND_OVERLAY:"* ]]; then
-        set_env_value COMPOSE_FILE "${files//:$SOUND_OVERLAY/}"
+    elif has_sound_engine; then
+        remove_overlay "$SOUND_OVERLAY"
         log_info "One audio engine does everything. ./openaudio.sh start removes the second one."
     fi
 }
@@ -80,24 +79,30 @@ require_sound_engine() {
     esac
 }
 
-# sound_containers [docker ps options]: the ids of this instance's second engine, also when COMPOSE_FILE no longer
-# has it and compose does not know it any more.
-sound_containers() {
+# engine_containers SERVICE [docker ps options]: the ids of an engine of this instance, also when COMPOSE_FILE no
+# longer has it and compose does not know it any more.
+engine_containers() {
+    local service="$1"
+    shift
     docker ps -q "$@" --filter "label=com.docker.compose.project=$(project_name)" \
-        --filter "label=com.docker.compose.service=$SOUND_SERVICE"
+        --filter "label=com.docker.compose.service=$service"
 }
 
 ensure_sound_secret() {
     ! has_sound_engine || ensure_engine_secret "$SOUND_SECRET_FILE"
 }
 
-# drop_old_sound_engine: one that COMPOSE_FILE no longer has would keep its card and its memory.
-drop_old_sound_engine() {
+# drop_old_engines: one that COMPOSE_FILE no longer has would keep its card and its memory.
+drop_old_engines() {
+    has_sound_engine || drop_engine "$SOUND_SERVICE"
+    ! has_shared_engine || drop_engine ot-engine
+}
+
+drop_engine() {
     local ids
-    ! has_sound_engine || return 0
-    mapfile -t ids < <(sound_containers --all)
+    mapfile -t ids < <(engine_containers "$1" --all)
     ((${#ids[@]} > 0)) || return 0
-    log_info "Removing the second audio engine, which COMPOSE_FILE no longer has"
+    log_info "Removing our own audio engine $1, which COMPOSE_FILE no longer has"
     docker stop --time 30 "${ids[@]}" > /dev/null
     docker rm "${ids[@]}" > /dev/null
 }

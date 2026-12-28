@@ -236,6 +236,13 @@ GPU_DEVICE_ID=none ./setup-openaudio.sh"
 # The settings that starting the engine needs. Reading and stopping commands need none of them.
 require_engine_settings() {
     uses_gpu || return 0
+    if has_shared_engine; then
+        # The card is the GPU worker's alone, and the engine's image is not ours to run.
+        [[ -n "$(listen_card)" && "$(listen_card)" != none ]] \
+            || die "no card chosen for the GPU worker: GPU_DEVICE_ID=<number> ./setup-openaudio.sh (nvidia-smi lists \
+them), or GPU_DEVICE_ID=none to go without one"
+        return 0
+    fi
     if engine_is_new && [[ -z "${GPU_DEVICE_ID:-}" ]]; then
         die "this .env is from before the audio engine: run ./setup-openaudio.sh once, to choose its card"
     fi
@@ -261,6 +268,25 @@ uses_published_images() {
     [[ "$(env_or_file COMPOSE_FILE)" == *docker-compose.prod.yml* ]]
 }
 
+# has_overlay FILE: whether COMPOSE_FILE has it. add_overlay and remove_overlay change .env, last in the list.
+has_overlay() { [[ ":$(env_or_file COMPOSE_FILE):" == *":$1:"* ]]; }
+add_overlay() {
+    local files
+    files="$(get_env_value COMPOSE_FILE)"
+    [[ ":$files:" == *":$1:"* ]] \
+        || set_env_value COMPOSE_FILE "${files:-docker-compose.yml:docker-compose.override.yml}:$1"
+}
+remove_overlay() {
+    local files
+    files="$(get_env_value COMPOSE_FILE)"
+    [[ ":$files:" != *":$1:"* ]] || set_env_value COMPOSE_FILE "${files//:$1/}"
+}
+
+# Whose audio engine it is: that of an OpenTranscribe stack (scripts/shared-engine.sh), or our own, which needs a card.
+SHARED_OVERLAY=docker-compose.engine-shared.yml
+has_shared_engine() { has_overlay "$SHARED_OVERLAY"; }
+runs_own_engine() { uses_gpu && ! has_shared_engine; }
+
 # host_path PATH: a folder on this machine as compose reads it in a volume, absolute: `~` is the home folder,
 # and a relative path starts at the project folder, where every script runs.
 host_path() {
@@ -283,7 +309,7 @@ ENGINE_SECRET_FILE=secrets/ot_engine_client_openaudio
 
 # ensure_engine_secret [FILE]
 ensure_engine_secret() {
-    local file="${1:-$ENGINE_SECRET_FILE}" owner
+    local file="${1:-$ENGINE_SECRET_FILE}"
     if [[ ! -s "$file" ]]; then
         (
             umask 077
@@ -293,6 +319,11 @@ ensure_engine_secret() {
         )
         log_success "Generated the audio engine's secret ($file)"
     fi
+    require_secret_owner "$file"
+}
+
+require_secret_owner() {
+    local file="$1" owner
     [[ "$(id -u)" != 0 ]] || chown 1000:1000 "$file"
     # Compose mounts it with its owner and mode, and the containers run as uid 1000.
     owner="$(stat -c %u "$file")"

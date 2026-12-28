@@ -30,7 +30,8 @@ def _plain(loader: yaml.SafeLoader, node: yaml.Node) -> object:
         return loader.construct_mapping(node, deep=True)
     if isinstance(node, yaml.SequenceNode):
         return loader.construct_sequence(node, deep=True)
-    return loader.construct_scalar(node)
+    # The tag hides what `null` or a number would be without it.
+    return yaml.safe_load(str(loader.construct_scalar(node)))
 
 
 for _tag in ("!override", "!reset"):

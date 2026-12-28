@@ -33,8 +33,10 @@ check_contains() {
 # lists the cards of $GPUS and the busy ones of $GPU_APPS, and fails when GPU_FAULT is set. A `stat` says that
 # files belong to uid $FAKE_UID (default 1000), whoever runs the tests. The fake docker answers:
 #   compose ps         $DOCKER_PS; with -q the running containers $DOCKER_OWN
-#   ps                 $DOCKER_SOUND, the containers of a second engine
-#   inspect            $DOCKER_OWN_CARDS, the cards those hold
+#   ps                 $DOCKER_SOUND, the containers of a second engine; $DOCKER_OLD_ENGINE, those of our first one;
+#                      $DOCKER_SHARED on another app's network; $DOCKER_BORROWERS (`project name`) by a volume
+#   inspect            $DOCKER_OWN_CARDS, the cards those hold; of $DOCKER_SHARED, $DOCKER_SHARED_CARDS
+#   network inspect, volume inspect   fail when the name is a word of $DOCKER_ABSENT
 #   compose config     $DOCKER_IMAGES (the --images list); -q fails when DOCKER_CONFIG_FAIL is set
 #   compose up         fails when DOCKER_UP_FAIL is set
 #   info               the NVIDIA runtime, unless NO_RUNTIME is set, and a long rest; fails with DOCKER_DOWN
@@ -49,6 +51,11 @@ fake_docker() {
 echo "$*" >> "$DOCKER_LOG"
 case "$*" in
     "compose ps"*" -q "*) [[ -z "${DOCKER_OWN:-}" ]] || printf '%s\n' $DOCKER_OWN ;;
+    "ps "*"network="*) [[ -z "${DOCKER_SHARED:-}" ]] || printf '%s\n' $DOCKER_SHARED ;;
+    "ps "*"volume="*) [[ -z "${DOCKER_BORROWERS:-}" ]] || printf '%s\n' "$DOCKER_BORROWERS" ;;
+    "ps "*"service=ot-engine") [[ -z "${DOCKER_OLD_ENGINE:-}" ]] || printf '%s\n' $DOCKER_OLD_ENGINE ;;
+    "network inspect "* | "volume inspect "*) [[ " ${DOCKER_ABSENT:-} " != *" $3 "* ]] ;;
+    "inspect "*" ${DOCKER_SHARED:-none}") printf '%s\n' ${DOCKER_SHARED_CARDS:-} ;;
     "ps "*) [[ -z "${DOCKER_SOUND:-}" ]] || printf '%s\n' $DOCKER_SOUND ;;
     "inspect "*) printf '%s\n' ${DOCKER_OWN_CARDS:-} ;;
     "compose ps"*) printf '%s\n' "${DOCKER_PS:-}" ;;
@@ -102,8 +109,8 @@ without_nvidia() {
 project_copy() {
     mkdir -p "$1/scripts" "$1/backend" "$1/frontend"
     cp "$ROOT/openaudio.sh" "$ROOT/setup-openaudio.sh" "$ROOT/.env.example" "$ROOT/docker-compose.yml" \
-        "$ROOT/docker-compose.engine-sound.yml" "$1/"
-    cp "$ROOT"/scripts/{common,cards,sound-engine,download-models,engine-models}.sh "$1/scripts/"
+        "$ROOT/docker-compose.engine-sound.yml" "$ROOT/docker-compose.engine-shared.yml" "$1/"
+    cp "$ROOT"/scripts/{common,cards,sound-engine,shared-engine,download-models,engine-models}.sh "$1/scripts/"
     cp "$ROOT/backend/Dockerfile" "$1/backend/"
     cp "$ROOT/frontend/Dockerfile.prod" "$1/frontend/"
 }

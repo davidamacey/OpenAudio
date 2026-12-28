@@ -15,12 +15,14 @@ STANDALONE_FILES=(
     docker-compose.prod.yml
     docker-compose.openwebui.yml
     docker-compose.engine-sound.yml
+    docker-compose.engine-shared.yml
     .env.example
     openaudio.sh
     setup-openaudio.sh
     scripts/common.sh
     scripts/cards.sh
     scripts/sound-engine.sh
+    scripts/shared-engine.sh
     scripts/download-models.sh
     scripts/engine-models.sh
     scripts/model_store.py
@@ -32,7 +34,8 @@ export ASSUME_YES=false
 ENV_ONLY=false
 NEW_PASSWORDS=false
 NO_MODELS=false
-MODE="" # empty (keep .env; published images when it is new), dev or build
+ENGINE_CHOICE="" # empty (keep it, or ask when .env is new), own or shared
+MODE=""          # empty (keep .env; published images when it is new), dev or build
 
 usage() {
     cat << 'EOF'
@@ -42,6 +45,11 @@ The one-line installer (README.md) takes the same options after `bash -s --`.
 Without a mode a new .env uses the published images, and an existing .env keeps its mode.
   --dev            development: local images, source mounted, live reload (needs a clone)
   --build          production images built from this checkout (needs a clone)
+
+  --engine own     an audio engine of our own, on a card of this machine (the default)
+  --engine shared  that of an OpenTranscribe on this machine, started with --with-engine-share openaudio: no
+                   engine and no engine models here (docs/engine.md)
+  --opentranscribe PATH   the folder of OpenTranscribe, or its secret file for this app; means --engine shared
 
   --yes            answer yes to every question (no prompts)
   --env-only       write .env and the folders, then stop
@@ -72,10 +80,27 @@ set_mode() {
     MODE="$1"
 }
 
+bad_option() {
+    echo "$1" >&2
+    exit 1
+}
+
 parse_args() {
-    local arg
-    for arg in "$@"; do
-        case "$arg" in
+    while (($# > 0)); do
+        case "$1" in
+            --engine)
+                [[ "${2:-}" =~ ^(own|shared)$ ]] || bad_option "--engine takes own or shared"
+                ENGINE_CHOICE="$2"
+                shift
+                ;;
+            --opentranscribe)
+                [[ -n "${2:-}" && "$2" != --* ]] || bad_option "--opentranscribe takes a folder or a file"
+                # From where the person is, before this script changes the folder.
+                ENGINE_SHARED_FROM="$2"
+                [[ "$2" == /* || "$2" == \~* ]] || ENGINE_SHARED_FROM="$PWD/$2"
+                ENGINE_CHOICE="${ENGINE_CHOICE:-shared}"
+                shift
+                ;;
             --yes | -y) ASSUME_YES=true ;;
             --env-only) ENV_ONLY=true ;;
             --no-models) NO_MODELS=true ;;
@@ -86,11 +111,9 @@ parse_args() {
                 usage
                 exit 0
                 ;;
-            *)
-                echo "unknown option: $arg" >&2
-                exit 1
-                ;;
+            *) bad_option "unknown option: $1" ;;
         esac
+        shift
     done
 }
 
@@ -128,6 +151,8 @@ locate_project() {
         source scripts/cards.sh
         # shellcheck source=scripts/sound-engine.sh
         source scripts/sound-engine.sh
+        # shellcheck source=scripts/shared-engine.sh
+        source scripts/shared-engine.sh
         [[ -z "$MODE" ]] || has_source || need_source
         return
     fi
@@ -155,6 +180,8 @@ locate_project() {
     source scripts/cards.sh
     # shellcheck source=scripts/sound-engine.sh
     source scripts/sound-engine.sh
+    # shellcheck source=scripts/shared-engine.sh
+    source scripts/shared-engine.sh
 }
 
 # Every setting .env.example names, also the commented-out optional ones.
@@ -201,7 +228,7 @@ pin_engine_image() {
 }
 
 # A --dev or --build asked for on the command line; the Open WebUI overlay stays, and
-# choose_sound_engine puts back that of the second engine.
+# write_engine_choice and choose_sound_engine put back those of the engines.
 apply_mode() {
     local files
     case "$MODE" in
@@ -291,25 +318,30 @@ ask_settings() {
 }
 
 setup_env() {
+    local is_new=false
     log_header "Settings"
     if [[ ! -f .env ]]; then
         (
             umask 077
             cp .env.example .env
         )
+        is_new=true
         log_success "Created .env"
     else
         log_info "Keeping the existing .env"
     fi
     # Before anything is written, and again for the card a person names now.
     require_a_second_card
-    # First: what follows may write ENGINE_IMAGE, by which it knows that the engine is new here.
+    # Before the card: an engine that is shared needs none here.
+    choose_engine "$is_new"
+    # Before the rest: what follows may write ENGINE_IMAGE, by which it knows that the engine is new here.
     choose_card
     require_a_second_card
     apply_environment
     pin_images
-    pin_engine_image
+    has_shared_engine || pin_engine_image
     apply_mode
+    write_engine_choice
     choose_sound_engine
     fill_passwords
     fill_access
@@ -328,6 +360,8 @@ setup_folders() {
         log_warn "$store is not owned by uid 1000; the model downloader may not be able to write there."
     fi
     log_success "Model store: $store"
+    ensure_sound_secret
+    ! has_shared_engine || return 0
     store="$(engine_models_dir)"
     mkdir -p "$store"
     if [[ "$(stat -c %u "$store")" != 1000 ]]; then
@@ -335,7 +369,6 @@ setup_folders() {
     fi
     log_success "Models of the audio engine: $store"
     ensure_engine_secret
-    ensure_sound_secret
 }
 
 # Pull only what is not there. `docker compose pull`, also with `--policy missing`, refreshes a `latest` tag
@@ -386,7 +419,9 @@ setup_models() {
 }
 
 setup_engine_models() {
-    if ! uses_gpu; then
+    if has_shared_engine; then
+        log_info "The audio engine's models are installed in OpenTranscribe's model library (Settings, Transcription)."
+    elif ! uses_gpu; then
         log_info "The audio engine needs an NVIDIA GPU: its models are not installed."
     elif [[ "$NO_MODELS" != true ]] && confirm "Choose and download the models of the audio engine now?"; then
         scripts/engine-models.sh --choose \
