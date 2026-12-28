@@ -148,7 +148,9 @@ def _analysis(
     for slot in slots:
         setattr(analysis, slot, True if slot in _MEASURES else "auto")
     if "events" in slots:
-        analysis.event_threshold = options.event_threshold
+        # Any number here takes the place of all the engine measured, one for each sound.
+        if options.event_threshold is not None:
+            analysis.event_threshold = options.event_threshold
         if _all_scores_fit(duration_s):
             analysis.scores = pb.ANALYSIS_SCORES_ALL
         else:

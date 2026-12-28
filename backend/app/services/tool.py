@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from itertools import chain
-from typing import Any, BinaryIO, Literal, cast
+from typing import Annotated, Any, BinaryIO, Literal, cast
 from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationError
@@ -76,13 +76,21 @@ class TranscribeParams(BaseModel):
     language: str | None = Field(default=None, description="ISO 639-1 code; omit to detect")
 
 
+EventThreshold = Annotated[
+    float | None,
+    Field(
+        ge=0, le=1, description="Lowest confidence to keep; omit for the measured one of each sound"
+    ),
+]
+
+
 class TagParams(BaseModel):
-    threshold: float = Field(default=0.3, ge=0, le=1, description="Lowest confidence to keep")
+    threshold: EventThreshold = None
 
 
 class LabelParams(BaseModel):
     language: str | None = None
-    threshold: float = Field(default=0.3, ge=0, le=1)
+    threshold: EventThreshold = None
 
 
 class EmotionParams(BaseModel):
@@ -140,7 +148,7 @@ def _analyze(steps: list[AnalysisStep]) -> Builder:
             min_speakers=values.get("min_speakers"),
             max_speakers=values.get("max_speakers"),
             language=values.get("language"),
-            event_threshold=values.get("threshold", 0.3),
+            event_threshold=values.get("threshold"),
         )
         return build_analyze_chain(db, rec, steps, options, via=VIA, parent=parent)
 

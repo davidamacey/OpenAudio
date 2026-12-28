@@ -192,11 +192,18 @@
         "description": "The speaker counts are for an install without the audio engine: the engine finds the number of\nspeakers itself, and a job that was given one says that it was not used.",
         "properties": {
           "event_threshold": {
-            "default": 0.3,
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Event Threshold",
-            "type": "number"
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One threshold for every sound event. Null: each sound has the one the audio engine measured for it; without the engine, 0.3",
+            "title": "Event Threshold"
           },
           "language": {
             "anyOf": [

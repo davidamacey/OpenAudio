@@ -52,7 +52,7 @@ export type AnalysisSettings = {
 };
 
 export type AnalyzeOptions = {
-  event_threshold?: number;
+  event_threshold?: number | null;
   language?: string | null;
   max_speakers?: number | null;
   min_speakers?: number | null;
