@@ -80,6 +80,13 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_INTERNAL: _ClassVar[ErrorCode]
     ERROR_CODE_UNAVAILABLE: _ClassVar[ErrorCode]
 
+class ErrorAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    ERROR_ACTION_UNSPECIFIED: _ClassVar[ErrorAction]
+    ERROR_ACTION_WAIT: _ClassVar[ErrorAction]
+    ERROR_ACTION_COUNTED_RETRY: _ClassVar[ErrorAction]
+    ERROR_ACTION_FINAL: _ClassVar[ErrorAction]
+
 class ErrorReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     ERROR_REASON_UNSPECIFIED: _ClassVar[ErrorReason]
@@ -112,6 +119,29 @@ class ErrorReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_REASON_DECODE_LIMIT: _ClassVar[ErrorReason]
     ERROR_REASON_RESULTS_UNCOLLECTED: _ClassVar[ErrorReason]
     ERROR_REASON_DEVICE_MEMORY_REFUSED: _ClassVar[ErrorReason]
+    ERROR_REASON_INVALID_REQUEST: _ClassVar[ErrorReason]
+    ERROR_REASON_ENGINE_SETUP: _ClassVar[ErrorReason]
+    ERROR_REASON_UNAVAILABLE: _ClassVar[ErrorReason]
+    ERROR_REASON_DEVICE_FAULT: _ClassVar[ErrorReason]
+    ERROR_REASON_DEADLINE_OVER: _ClassVar[ErrorReason]
+    ERROR_REASON_CANCELLED: _ClassVar[ErrorReason]
+    ERROR_REASON_INTERNAL: _ClassVar[ErrorReason]
+    ERROR_REASON_SCRATCH_FULL: _ClassVar[ErrorReason]
+    ERROR_REASON_PROMPT_TOO_LONG: _ClassVar[ErrorReason]
+    ERROR_REASON_NO_SPAN_MODEL: _ClassVar[ErrorReason]
+    ERROR_REASON_SPAN_OUTSIDE: _ClassVar[ErrorReason]
+    ERROR_REASON_AUDIO_TOO_SHORT: _ClassVar[ErrorReason]
+    ERROR_REASON_TOO_MANY_CHANNELS: _ClassVar[ErrorReason]
+    ERROR_REASON_LENGTH_UNKNOWN: _ClassVar[ErrorReason]
+    ERROR_REASON_FORMAT_UNSUPPORTED: _ClassVar[ErrorReason]
+    ERROR_REASON_MEDIA_PROTECTED: _ClassVar[ErrorReason]
+    ERROR_REASON_SPAN_SEARCH_LIMIT: _ClassVar[ErrorReason]
+    ERROR_REASON_NO_VIDEO_TRACK: _ClassVar[ErrorReason]
+    ERROR_REASON_REQUEST_TOO_LARGE: _ClassVar[ErrorReason]
+    ERROR_REASON_JOB_UNKNOWN: _ClassVar[ErrorReason]
+    ERROR_REASON_NOT_ALLOWED: _ClassVar[ErrorReason]
+    ERROR_REASON_DECODE_FAILED: _ClassVar[ErrorReason]
+    ERROR_REASON_TEXT_DOES_NOT_FIT: _ClassVar[ErrorReason]
 
 class AnalysisSlotState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -297,6 +327,10 @@ ERROR_CODE_RESOURCE_EXHAUSTED: ErrorCode
 ERROR_CODE_FAILED_PRECONDITION: ErrorCode
 ERROR_CODE_INTERNAL: ErrorCode
 ERROR_CODE_UNAVAILABLE: ErrorCode
+ERROR_ACTION_UNSPECIFIED: ErrorAction
+ERROR_ACTION_WAIT: ErrorAction
+ERROR_ACTION_COUNTED_RETRY: ErrorAction
+ERROR_ACTION_FINAL: ErrorAction
 ERROR_REASON_UNSPECIFIED: ErrorReason
 ERROR_REASON_QUEUE_FULL: ErrorReason
 ERROR_REASON_AUDIO_BUDGET: ErrorReason
@@ -327,6 +361,29 @@ ERROR_REASON_SOURCE_MISSING: ErrorReason
 ERROR_REASON_DECODE_LIMIT: ErrorReason
 ERROR_REASON_RESULTS_UNCOLLECTED: ErrorReason
 ERROR_REASON_DEVICE_MEMORY_REFUSED: ErrorReason
+ERROR_REASON_INVALID_REQUEST: ErrorReason
+ERROR_REASON_ENGINE_SETUP: ErrorReason
+ERROR_REASON_UNAVAILABLE: ErrorReason
+ERROR_REASON_DEVICE_FAULT: ErrorReason
+ERROR_REASON_DEADLINE_OVER: ErrorReason
+ERROR_REASON_CANCELLED: ErrorReason
+ERROR_REASON_INTERNAL: ErrorReason
+ERROR_REASON_SCRATCH_FULL: ErrorReason
+ERROR_REASON_PROMPT_TOO_LONG: ErrorReason
+ERROR_REASON_NO_SPAN_MODEL: ErrorReason
+ERROR_REASON_SPAN_OUTSIDE: ErrorReason
+ERROR_REASON_AUDIO_TOO_SHORT: ErrorReason
+ERROR_REASON_TOO_MANY_CHANNELS: ErrorReason
+ERROR_REASON_LENGTH_UNKNOWN: ErrorReason
+ERROR_REASON_FORMAT_UNSUPPORTED: ErrorReason
+ERROR_REASON_MEDIA_PROTECTED: ErrorReason
+ERROR_REASON_SPAN_SEARCH_LIMIT: ErrorReason
+ERROR_REASON_NO_VIDEO_TRACK: ErrorReason
+ERROR_REASON_REQUEST_TOO_LARGE: ErrorReason
+ERROR_REASON_JOB_UNKNOWN: ErrorReason
+ERROR_REASON_NOT_ALLOWED: ErrorReason
+ERROR_REASON_DECODE_FAILED: ErrorReason
+ERROR_REASON_TEXT_DOES_NOT_FIT: ErrorReason
 ANALYSIS_SLOT_STATE_UNSPECIFIED: AnalysisSlotState
 ANALYSIS_SLOT_STATE_DONE: AnalysisSlotState
 ANALYSIS_SLOT_STATE_PARTIAL: AnalysisSlotState
@@ -441,7 +498,7 @@ class TimeSpan(_message.Message):
     def __init__(self, start_s: _Optional[float] = ..., end_s: _Optional[float] = ...) -> None: ...
 
 class SubmitRequest(_message.Message):
-    __slots__ = ("job_id", "file_ref", "source", "audio_stream_index", "declared_duration_s", "asr", "diarization", "external_transcript", "assembly", "priority", "fairness_key", "deadline_s", "required_features", "return_waveform", "catalog_profile", "analysis", "hold_until_collected")
+    __slots__ = ("job_id", "file_ref", "source", "audio_stream_index", "declared_duration_s", "asr", "diarization", "assembly", "priority", "fairness_key", "deadline_s", "required_features", "return_waveform", "catalog_profile", "analysis", "hold_until_collected")
     JOB_ID_FIELD_NUMBER: _ClassVar[int]
     FILE_REF_FIELD_NUMBER: _ClassVar[int]
     SOURCE_FIELD_NUMBER: _ClassVar[int]
@@ -449,7 +506,6 @@ class SubmitRequest(_message.Message):
     DECLARED_DURATION_S_FIELD_NUMBER: _ClassVar[int]
     ASR_FIELD_NUMBER: _ClassVar[int]
     DIARIZATION_FIELD_NUMBER: _ClassVar[int]
-    EXTERNAL_TRANSCRIPT_FIELD_NUMBER: _ClassVar[int]
     ASSEMBLY_FIELD_NUMBER: _ClassVar[int]
     PRIORITY_FIELD_NUMBER: _ClassVar[int]
     FAIRNESS_KEY_FIELD_NUMBER: _ClassVar[int]
@@ -466,7 +522,6 @@ class SubmitRequest(_message.Message):
     declared_duration_s: float
     asr: AsrOptions
     diarization: DiarizationOptions
-    external_transcript: ExternalTranscript
     assembly: AssemblyOptions
     priority: Priority
     fairness_key: bytes
@@ -476,7 +531,7 @@ class SubmitRequest(_message.Message):
     catalog_profile: CatalogProfile
     analysis: AnalysisOptions
     hold_until_collected: bool
-    def __init__(self, job_id: _Optional[str] = ..., file_ref: _Optional[str] = ..., source: _Optional[_Union[Source, _Mapping]] = ..., audio_stream_index: _Optional[int] = ..., declared_duration_s: _Optional[float] = ..., asr: _Optional[_Union[AsrOptions, _Mapping]] = ..., diarization: _Optional[_Union[DiarizationOptions, _Mapping]] = ..., external_transcript: _Optional[_Union[ExternalTranscript, _Mapping]] = ..., assembly: _Optional[_Union[AssemblyOptions, _Mapping]] = ..., priority: _Optional[_Union[Priority, str]] = ..., fairness_key: _Optional[bytes] = ..., deadline_s: _Optional[int] = ..., required_features: _Optional[_Iterable[str]] = ..., return_waveform: _Optional[bool] = ..., catalog_profile: _Optional[_Union[CatalogProfile, str]] = ..., analysis: _Optional[_Union[AnalysisOptions, _Mapping]] = ..., hold_until_collected: _Optional[bool] = ...) -> None: ...
+    def __init__(self, job_id: _Optional[str] = ..., file_ref: _Optional[str] = ..., source: _Optional[_Union[Source, _Mapping]] = ..., audio_stream_index: _Optional[int] = ..., declared_duration_s: _Optional[float] = ..., asr: _Optional[_Union[AsrOptions, _Mapping]] = ..., diarization: _Optional[_Union[DiarizationOptions, _Mapping]] = ..., assembly: _Optional[_Union[AssemblyOptions, _Mapping]] = ..., priority: _Optional[_Union[Priority, str]] = ..., fairness_key: _Optional[bytes] = ..., deadline_s: _Optional[int] = ..., required_features: _Optional[_Iterable[str]] = ..., return_waveform: _Optional[bool] = ..., catalog_profile: _Optional[_Union[CatalogProfile, str]] = ..., analysis: _Optional[_Union[AnalysisOptions, _Mapping]] = ..., hold_until_collected: _Optional[bool] = ...) -> None: ...
 
 class AnalysisOptions(_message.Message):
     __slots__ = ("events", "affect", "quality", "language", "audio_embed", "sound_spans", "windows", "sound_prompts", "event_thresholds", "scores", "top_k", "delivery", "embeddings_f16", "grace_s", "voice_report", "event_threshold", "noise")
@@ -604,14 +659,6 @@ class DiarizationOptions(_message.Message):
     overlap_min_duration_s: float
     def __init__(self, enabled: _Optional[bool] = ..., return_centroids: _Optional[bool] = ..., request_gender: _Optional[bool] = ..., detect_overlap: _Optional[bool] = ..., overlap_min_duration_s: _Optional[float] = ...) -> None: ...
 
-class ExternalTranscript(_message.Message):
-    __slots__ = ("language", "segments")
-    LANGUAGE_FIELD_NUMBER: _ClassVar[int]
-    SEGMENTS_FIELD_NUMBER: _ClassVar[int]
-    language: str
-    segments: _containers.RepeatedCompositeFieldContainer[Segment]
-    def __init__(self, language: _Optional[str] = ..., segments: _Optional[_Iterable[_Union[Segment, _Mapping]]] = ...) -> None: ...
-
 class AssemblyOptions(_message.Message):
     __slots__ = ("mode", "boundary", "deduplicate", "smoothing", "drop_fillers")
     MODE_FIELD_NUMBER: _ClassVar[int]
@@ -737,18 +784,20 @@ class ResultChunk(_message.Message):
     def __init__(self, seq: _Optional[int] = ..., last: _Optional[bool] = ..., data: _Optional[bytes] = ...) -> None: ...
 
 class JobError(_message.Message):
-    __slots__ = ("code", "retryable", "message", "retry_after_ms", "reason")
+    __slots__ = ("code", "retryable", "message", "retry_after_ms", "reason", "action")
     CODE_FIELD_NUMBER: _ClassVar[int]
     RETRYABLE_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     RETRY_AFTER_MS_FIELD_NUMBER: _ClassVar[int]
     REASON_FIELD_NUMBER: _ClassVar[int]
+    ACTION_FIELD_NUMBER: _ClassVar[int]
     code: ErrorCode
     retryable: bool
     message: str
     retry_after_ms: int
     reason: ErrorReason
-    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., retryable: _Optional[bool] = ..., message: _Optional[str] = ..., retry_after_ms: _Optional[int] = ..., reason: _Optional[_Union[ErrorReason, str]] = ...) -> None: ...
+    action: ErrorAction
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., retryable: _Optional[bool] = ..., message: _Optional[str] = ..., retry_after_ms: _Optional[int] = ..., reason: _Optional[_Union[ErrorReason, str]] = ..., action: _Optional[_Union[ErrorAction, str]] = ...) -> None: ...
 
 class Cancelled(_message.Message):
     __slots__ = ()
@@ -899,11 +948,11 @@ class AnalysisSlotReport(_message.Message):
     def __init__(self, slot: _Optional[str] = ..., state: _Optional[_Union[AnalysisSlotState, str]] = ..., reason: _Optional[str] = ..., message: _Optional[str] = ..., model: _Optional[_Union[AnalysisModel, _Mapping]] = ..., windows: _Optional[int] = ..., windows_failed: _Optional[int] = ..., seconds: _Optional[float] = ..., transfer: _Optional[_Union[Transfer, _Mapping]] = ..., failed_windows: _Optional[_Iterable[_Union[FailedWindow, _Mapping]]] = ..., windows_silent: _Optional[int] = ..., silent_windows: _Optional[_Iterable[_Union[AnalysisWindow, _Mapping]]] = ..., band_limited: _Optional[bool] = ...) -> None: ...
 
 class AnalysisModel(_message.Message):
-    __slots__ = ("id", "repository", "revision", "license", "licence_use", "device", "precision", "rules_version")
+    __slots__ = ("id", "repository", "revision", "licence", "licence_use", "device", "precision", "rules_version")
     ID_FIELD_NUMBER: _ClassVar[int]
     REPOSITORY_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
-    LICENSE_FIELD_NUMBER: _ClassVar[int]
+    LICENCE_FIELD_NUMBER: _ClassVar[int]
     LICENCE_USE_FIELD_NUMBER: _ClassVar[int]
     DEVICE_FIELD_NUMBER: _ClassVar[int]
     PRECISION_FIELD_NUMBER: _ClassVar[int]
@@ -911,12 +960,12 @@ class AnalysisModel(_message.Message):
     id: str
     repository: str
     revision: str
-    license: str
+    licence: str
     licence_use: str
     device: str
     precision: str
     rules_version: str
-    def __init__(self, id: _Optional[str] = ..., repository: _Optional[str] = ..., revision: _Optional[str] = ..., license: _Optional[str] = ..., licence_use: _Optional[str] = ..., device: _Optional[str] = ..., precision: _Optional[str] = ..., rules_version: _Optional[str] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ..., repository: _Optional[str] = ..., revision: _Optional[str] = ..., licence: _Optional[str] = ..., licence_use: _Optional[str] = ..., device: _Optional[str] = ..., precision: _Optional[str] = ..., rules_version: _Optional[str] = ...) -> None: ...
 
 class SoundEvent(_message.Message):
     __slots__ = ("label", "start_s", "end_s", "score", "speaker", "loudness_db", "over_background_db")

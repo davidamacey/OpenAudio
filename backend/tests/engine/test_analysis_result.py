@@ -101,7 +101,7 @@ def everything(analysis: pb.Analysis) -> list[Any]:
     out: list[Any] = []
     for slot, end in slot_ends(analysis).items():
         model = end.model
-        known = model and (model.id, model.revision, model.license, model.licence_use)
+        known = model and (model.id, model.revision, model.licence, model.licence_use)
         out.append((slot, end.state, end.reason, known))
         if end.has_result:
             found = read_slot(end, analysis, WINDOWS)

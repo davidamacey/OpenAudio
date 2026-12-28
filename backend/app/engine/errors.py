@@ -2,14 +2,14 @@
 
 * `EngineBusy`: nothing is wrong; ask again after `retry_after_s`.
 * `EngineRefused`: asking again gives the same answer; `str(exc)` says why and may be shown to the user.
-* `EngineBroken`: the engine failed or is not there; one more try is worth it. `accepted` tells the two
-  apart: whether the engine had taken the work when it broke.
+* `EngineBroken`: the engine failed or is not there; one more try is worth it, and `counted` says whether it
+  is one of the job's tries.
 
-The group comes from the status and the machine-readable reason, never from the engine's text, which can
-quote a path: that text is only in `detail`, for the log. A failed call carries `google.rpc.ErrorInfo` and
-`google.rpc.RetryInfo` (https://grpc.io/docs/guides/error/); a job that failed after it was accepted
-carries the same values in a `JobError`, which also says whether the same request may succeed later
-(`retryable`): the engine answers the same id with the same error again when it may not.
+This is the one place that decides it. The engine says with every error what to do (`ErrorAction`) and why
+(`ErrorReason`): a failed call in `google.rpc.ErrorInfo` (https://grpc.io/docs/guides/error/), a job that
+failed after it was accepted in a `JobError`. The action gives the group and the reason the sentence. A status
+without them is the transport's, and is all there is to go by. The engine's text decides nothing and is not
+shown, for it can quote a path: it is only in `detail`, for the log.
 """
 
 from __future__ import annotations
@@ -29,6 +29,9 @@ ERROR_DOMAIN: Final = "ot-engine.v1"
 DEFAULT_RETRY_AFTER_S: Final = 5.0
 FAILED: Final = "the engine failed"
 _REASON_PREFIX: Final = "ERROR_REASON_"
+_ACTION_PREFIX: Final = "ERROR_ACTION_"
+# What gRPC says when nothing answers at the engine's address.
+_NOT_THERE: Final = frozenset({"UNAVAILABLE", "DEADLINE_EXCEEDED"})
 
 
 class EngineError(RuntimeError):
@@ -69,20 +72,14 @@ class EngineRefused(EngineError):
 
 
 class EngineBroken(EngineError):
-    pass
+    @property
+    def counted(self) -> bool:
+        """Whether this was a try of the job. It was none when nothing answered at the engine's address; what
+        the engine itself reports, and any other failure, which is a bug of one side, was one."""
+        return self.accepted or bool(self.reason) or self.status not in _NOT_THERE
 
 
-_BUSY_REASONS: Final = frozenset(
-    {
-        "QUEUE_FULL",
-        "AUDIO_BUDGET",
-        "DEVICE_BYTES",
-        "NOT_READY",
-        "DRAINING",
-        # Results this app did not collect fill its part of the engine; it drops them after some hours.
-        "RESULTS_UNCOLLECTED",
-    }
-)
+# Of the transport, which says no more.
 _REFUSED_STATUSES: Final = frozenset(
     {
         "INVALID_ARGUMENT",
@@ -96,30 +93,70 @@ _REFUSED_STATUSES: Final = frozenset(
 )
 # Also what an install or a change of precision says that failed on it, which has a code of its own.
 STORE_READ_ONLY: Final = "the engine's model folder is read-only, so models cannot be installed, removed or converted from here"
+_BUSY: Final = "the engine is busy"
+CANCELLED: Final = "the job was cancelled in the engine; start it again"
+# A sentence for every reason of the contract. Never the words "out of memory", which
+# `context.run_freeing_memory` takes for this app's own models.
 _BY_REASON: Final[dict[str, str]] = {
+    "QUEUE_FULL": _BUSY,
+    "AUDIO_BUDGET": _BUSY,
+    "DEVICE_BYTES": _BUSY,
+    # Results this app did not collect fill its part of the engine; it drops them after some hours.
+    "RESULTS_UNCOLLECTED": _BUSY,
+    "NOT_READY": "the engine is starting",
+    "DRAINING": "the engine is stopping",
+    "INSTALL_IN_PROGRESS": "the engine is installing a model",
+    "SCRATCH_FULL": "the engine's disk for working files is full",
+    # Broke at its work, which had begun and is lost.
+    "GPU_FAULT": "the engine's card had a fault and is being reset",
+    "DEVICE_FAULT": "the engine's card failed at this work",
+    "DEVICE_MEMORY_REFUSED": "the engine's card had less memory than the engine counted on",
+    "UNAVAILABLE": "the recording's storage or a model did not answer the engine",
+    "DEADLINE_OVER": "the engine did not finish in time",
+    "INTERNAL": "the engine had a fault of its own; its log says which",
+    "CANCELLED": CANCELLED,
+    # The engine, as it is.
     "UNKNOWN_FEATURE": "the engine does not have a feature this needs",
+    "ENGINE_SETUP": "the engine cannot do this as it is set up",
     "MODEL_REVISION": "the engine has another revision of this model",
-    "MEDIA_UNREADABLE": "the engine cannot read this recording",
-    "NO_AUDIO_TRACK": "this recording has no such audio track",
-    "DURATION_LIMIT": "this recording is longer than the engine accepts",
     "MODEL_NOT_SERVED": "the engine does not serve this model",
     "MODEL_NOT_OFFERED": "the engine is not set up to offer this model",
     "LICENCE_NOT_ACCEPTED": "the licence of this model has not been accepted on the engine",
     "MODEL_NOT_INSTALLED": "this model is not installed on the engine",
+    "MODEL_IN_USE": "the engine is using this model",
+    "MODEL_REQUIRED": "this model is part of every install of the engine",
     "MODEL_STORE_NOT_WRITABLE": STORE_READ_ONLY,
+    "PRECISION_UNSUPPORTED": "the engine cannot run this model at the precision asked for",
     "EXCEEDS_VRAM_BUDGET": "this can never fit into the memory the engine may use on its card",
-    "RESULT_TOO_LARGE": "the result would be larger than the engine returns; ask for less",
     "ROOM_WAIT_OVER": "there was no room on the engine's card in all the time a job may wait for it; try again later",
-    "SOURCE_MISSING": "the recording's file is not there for the engine",
-    # The engine calls it worth another try with a new URL. This app names a file, so it would send the same.
-    "SOURCE_REFUSED": "the storage refused the engine this recording",
+    "NO_SPAN_MODEL": "the engine has no model that finds where a sound is; mark the places, or leave it out",
+    "NOT_ALLOWED": "the engine does not allow this app to make this call",
+    # The recording.
+    "MEDIA_UNREADABLE": "the engine cannot read this recording",
+    "MEDIA_PROTECTED": "this recording is encrypted or protected",
+    "FORMAT_UNSUPPORTED": "the engine does not read this format",
+    "DECODE_FAILED": "the engine failed to read this recording",
     "DECODE_LIMIT": "reading this recording took more time or memory than the engine gives one file; "
     "a shorter part or another format may work",
-}
-# Broke at its work, which had begun and is lost: another try is counted. Not in the words "out of memory",
-# which `context.run_freeing_memory` takes for this app's own models.
-_LOST: Final[dict[str, str]] = {
-    "DEVICE_MEMORY_REFUSED": "the engine's card had less memory than the engine counted on",
+    "NO_AUDIO_TRACK": "this recording has no such audio track",
+    "NO_VIDEO_TRACK": "this recording has no video",
+    "TOO_MANY_CHANNELS": "this recording has more channels than the engine takes",
+    "LENGTH_UNKNOWN": "this file does not say how long it is; choose a range with an end",
+    "DURATION_LIMIT": "this recording is longer than the engine accepts",
+    "AUDIO_TOO_SHORT": "this is too short to work on; choose a longer range",
+    "SOURCE_MISSING": "the recording's file is not there for the engine",
+    "SOURCE_REFUSED": "the storage refused the engine this recording",
+    # The request.
+    "INVALID_REQUEST": "the engine does not accept this request",
+    "REQUEST_TOO_LARGE": "this is more than the engine takes at once; ask for less",
+    "RESULT_TOO_LARGE": "the result would be larger than the engine returns; ask for less",
+    "PROMPT_TOO_LONG": "the description is too long for the model; use fewer words, in English",
+    "SPAN_OUTSIDE": "the chosen range is outside the recording, or none of the marked places is in it",
+    "SPAN_SEARCH_LIMIT": "this is too long to look for a sound in at once; choose a shorter part, "
+    "or mark the places yourself",
+    "UNDECLARED_CLOCK": "the times of this transcript may not be those of the recording; transcribe it again",
+    "TEXT_DOES_NOT_FIT": "the text does not fit what is said there",
+    "JOB_UNKNOWN": "the engine does not know this job",
 }
 # The form of `ErrorInfo.reason` (google/rpc/error_details.proto); only a code is ever shown.
 _CODE: Final = re.compile(r"[A-Z][A-Z0-9_]{0,62}")
@@ -139,43 +176,58 @@ def engine_error(
     status: str,
     *,
     reason: str = "",
+    action: str | None = None,
     method: str = "",
     detail: str = "",
     retry_after_s: float | None = None,
-    retryable: bool = True,
 ) -> EngineError:
-    """The exception for a gRPC status name and an `ErrorReason` name without its prefix.
-    `retryable` False: the engine itself says that asking again gives the same answer. A reason of a newer
-    engine leaves it to the status, and is never taken for a wait: that has no limit on tries.
+    """The exception for a gRPC status name and the names of an `ErrorReason` and an `ErrorAction` without
+    their prefixes. `action` None: the error is the transport's, not the engine's."""
+    group = _group(status, reason, action)
+    message = _BY_REASON.get(reason) or _BY_STATUS.get(status, FAILED)
+    if newer := _newer(reason, action):
+        message += f" ({', '.join(newer)})"
+    if group is EngineBusy and retry_after_s is None:
+        retry_after_s = DEFAULT_RETRY_AFTER_S
+    return group(
+        message,
+        method=method,
+        status=status,
+        reason=reason,
+        detail=detail,
+        retry_after_s=retry_after_s if group is EngineBusy else None,
+    )
 
-    RESOURCE_EXHAUSTED without a reason is not the engine's admission: gRPC itself gives it for a message
-    over the size limit, and waiting does not help that.
-    """
-    if retryable and reason in _BUSY_REASONS:
-        delay = DEFAULT_RETRY_AFTER_S if retry_after_s is None else retry_after_s
-        return EngineBusy(
-            "the engine is busy",
-            method=method,
-            status=status,
-            reason=reason,
-            detail=detail,
-            retry_after_s=delay,
-        )
-    refused = not retryable or reason in _BY_REASON or status in _REFUSED_STATUSES
-    cls = EngineRefused if refused else EngineBroken
-    message = _BY_REASON.get(reason) or _LOST.get(reason) or _BY_STATUS.get(status, FAILED)
+
+def _group(status: str, reason: str, action: str | None) -> type[EngineError]:
+    if action is None:
+        # RESOURCE_EXHAUSTED is here a message over gRPC's size limit, which no wait makes smaller.
+        return EngineRefused if status in _REFUSED_STATUSES else EngineBroken
+    if action == "FINAL":
+        return EngineRefused
+    # A wait counts no tries, so it is only for a reason this app knows. All else, also an action of a newer
+    # engine, is another try that counts.
+    return EngineBusy if action == "WAIT" and reason in _BY_REASON else EngineBroken
+
+
+def _newer(reason: str, action: str | None) -> list[str]:
+    """The names this copy of the contract does not have, for the message."""
+    found = []
     if f"{_REASON_PREFIX}{reason}" not in pb.ErrorReason.DESCRIPTOR.values_by_name:
-        message += f" ({reason})" if _CODE.fullmatch(reason) else ""  # of a newer engine
-    return cls(message, method=method, status=status, reason=reason, detail=detail)
+        found.append((reason, reason))
+    if action and f"{_ACTION_PREFIX}{action}" not in pb.ErrorAction.DESCRIPTOR.values_by_name:
+        found.append((action, f"action {action}"))
+    return [said for name, said in found if _CODE.fullmatch(name)]
 
 
 def from_rpc(exc: grpc.RpcError, method: str) -> EngineError:
     """The exception for a call that ended with a status."""
     # Every RpcError a call raises is that call too (gRPC Python API, "RpcError"); the stubs do not say so.
-    reason, retry_after_s = _rich_details(cast(grpc.Call, exc))
+    reason, action, retry_after_s = _rich_details(cast(grpc.Call, exc))
     return engine_error(
         exc.code().name,
         reason=reason,
+        action=action,
         method=method,
         detail=exc.details() or "",
         retry_after_s=retry_after_s,
@@ -187,10 +239,10 @@ def from_job_error(error: pb.JobError, method: str) -> EngineError:
     return engine_error(
         _name(pb.ErrorCode.DESCRIPTOR, error.code).removeprefix("ERROR_CODE_"),
         reason=_reason(_name(pb.ErrorReason.DESCRIPTOR, error.reason)),
+        action=_name(pb.ErrorAction.DESCRIPTOR, error.action).removeprefix(_ACTION_PREFIX),
         method=method,
         detail=error.message,
         retry_after_s=error.retry_after_ms / 1000 or None,
-        retryable=error.retryable,
     )
 
 
@@ -204,16 +256,18 @@ def _reason(name: str) -> str:
     return "" if name.endswith("_UNSPECIFIED") else name.removeprefix(_REASON_PREFIX)
 
 
-def _rich_details(call: grpc.Call) -> tuple[str, float | None]:
+def _rich_details(call: grpc.Call) -> tuple[str, str | None, float | None]:
+    """The reason, the action (None: no word of the engine) and the delay."""
     try:
         status = rpc_status.from_call(call)
     except ValueError:  # the details do not match the status: use the status alone
-        return "", None
-    reason, retry_after_s = "", None
+        return "", None, None
+    reason, action, retry_after_s = "", None, None
     info, retry = error_details_pb2.ErrorInfo(), error_details_pb2.RetryInfo()
     for item in status.details if status is not None else ():
         if item.Unpack(info) and info.domain == ERROR_DOMAIN:
             reason = _reason(info.reason)
+            action = info.metadata.get("action", "").removeprefix(_ACTION_PREFIX)
         elif item.Unpack(retry):
             retry_after_s = retry.retry_delay.ToTimedelta().total_seconds()
-    return reason, retry_after_s
+    return reason, action, retry_after_s

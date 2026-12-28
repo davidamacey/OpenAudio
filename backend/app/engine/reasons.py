@@ -26,6 +26,7 @@ WHY: Final[dict[str, str]] = {
     "not_in_stack": "the engine has no model for it",
     "not_installed": "its model is not installed on the engine",
     "not_offered": "the engine does not offer it",
+    "no_job": "the engine has its model, but no job can use it yet",
     "licence": "the licence of its model is not accepted on the engine",
     "load_failed": "its model could not be loaded",
     NO_TURNS: "there was no speech to judge",

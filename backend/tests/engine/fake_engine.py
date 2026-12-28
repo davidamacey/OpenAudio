@@ -9,7 +9,7 @@ registry): the script of `Submit` gives the events of a new job. One that ends t
 event is a refusal and leaves no job. Else the job is there: `accepted` goes before the script's events, and
 when the stream ends without a terminal event the job is still at work (`finish` ends it). The same id again
 finds that job, whatever the new request says: still at work, it is `accepted` as `reattached`; ended, its
-last event comes alone, except a retryable error, after which the job runs anew. A result its request asked
+last event comes alone, except an error that another try may pass, after which the job runs anew. A result its request asked
 to hold (`hold_until_collected`) is held until `Collect` or `Cancel`; while `hold_most` of them are, a new job
 is refused.
 """
@@ -44,20 +44,66 @@ FEATURES = (
 )
 
 
+# What the engine says of a reason: `action` in its `grpc/status.rs`, which has one line for each. All the
+# others are FINAL.
+WAIT = [
+    "QUEUE_FULL",
+    "AUDIO_BUDGET",
+    "DEVICE_BYTES",
+    "NOT_READY",
+    "DRAINING",
+    "INSTALL_IN_PROGRESS",
+    "RESULTS_UNCOLLECTED",
+    "SCRATCH_FULL",
+]
+COUNTED_RETRY = [
+    "GPU_FAULT",
+    "DEVICE_MEMORY_REFUSED",
+    "DEVICE_FAULT",
+    "UNAVAILABLE",
+    "DEADLINE_OVER",
+]
+
+
+def action_of(reason: str) -> str:
+    if reason in WAIT:
+        return "WAIT"
+    return "COUNTED_RETRY" if reason in COUNTED_RETRY else "FINAL"
+
+
+def job_error(code: str, reason: str, *, action: str = "", after_ms: int = 0) -> pb.JobError:
+    """As the engine ends a job. `UNKNOWN` for the reason or the action: a number of a newer contract."""
+    does = action or action_of(reason)
+    return pb.JobError(
+        code=pb.ErrorCode.Value(f"ERROR_CODE_{code}"),
+        reason=dict(pb.ErrorReason.items()).get(f"ERROR_REASON_{reason}", 99),
+        action=dict(pb.ErrorAction.items()).get(f"ERROR_ACTION_{does}", 9),
+        retryable=does != "FINAL",
+        retry_after_ms=after_ms,
+    )
+
+
 def refuse(
     context: grpc.ServicerContext,
     code: grpc.StatusCode,
     reason: str = "",
     *,
+    action: str = "",
     retry_after_s: float | None = None,
     message: str = "engine text",
     domain: str = "ot-engine.v1",
 ) -> None:
-    """End the call as the engine does: a status with ErrorInfo and, for a busy one, RetryInfo."""
+    """End the call as the engine does: a status with ErrorInfo and, for a busy one, RetryInfo. Without a
+    reason, as the transport does: a status alone."""
     details = []
     if reason:
         info = any_pb2.Any()
-        info.Pack(error_details_pb2.ErrorInfo(reason=f"ERROR_REASON_{reason}", domain=domain))
+        said = {"action": f"ERROR_ACTION_{action or action_of(reason)}"}
+        info.Pack(
+            error_details_pb2.ErrorInfo(
+                reason=f"ERROR_REASON_{reason}", domain=domain, metadata=said
+            )
+        )
         details.append(info)
     if retry_after_s is not None:
         delay = duration_pb2.Duration()
@@ -90,7 +136,11 @@ class FakeJob:
 
     @property
     def runs_again(self) -> bool:
-        return self.end is not None and self.end.HasField("error") and self.end.error.retryable
+        if self.end is None or not self.end.HasField("error"):
+            return False
+        # Final for the request as it was sent; the new one may have another URL.
+        refused_url = self.end.error.reason == pb.ERROR_REASON_SOURCE_REFUSED
+        return self.end.error.retryable or refused_url
 
 
 def chunks(end: pb.JobEvent, size: int) -> list[pb.JobEvent]:
@@ -159,7 +209,7 @@ class FakeEngine(
     def Capacity(self, request, context):
         self.capacity_calls += 1
         self._enter(request, context)
-        version = pb.ContractVersion(major=self.major, minor=22)
+        version = pb.ContractVersion(major=self.major, minor=23)
         return pb.CapacityResponse(
             contract_version=version,
             features=self.features,

@@ -34,7 +34,7 @@ pytestmark = pytest.mark.db
 
 PRAAT = {"f0_median_hz": 99.0, "voiced_fraction": 0.5, "measured_s": 60.0}
 RULES = pb.AnalysisModel(
-    id="ot-prosody", revision="9.9.9", license="Apache-2.0", rules_version="delivery-1"
+    id="ot-prosody", revision="9.9.9", licence="Apache-2.0", rules_version="delivery-1"
 )
 
 

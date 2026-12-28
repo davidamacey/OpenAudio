@@ -1,5 +1,5 @@
-"""What a worker does when the audio engine cannot do its work: the one place that turns a failed call into
-what the job does next. For every kind of `jobs.params.ENGINE_KINDS`.
+"""What a worker does when the audio engine cannot do its work: the one place that turns a failed call, which
+`engine.errors` has put in a group, into what the job does next. For every kind of `jobs.params.ENGINE_KINDS`.
 """
 
 from __future__ import annotations
@@ -21,10 +21,7 @@ log = logging.getLogger(__name__)
 
 # Before another try with an engine that broke or is not there, for its restart.
 BROKEN_WAIT_S: Final = 60.0
-# What gRPC says when nothing answers at the engine's address, and the contract of an engine that is
-# starting or stopping: no try of the job. Any other failure before the engine took it is a bug of one
-# side, which the contract counts.
-_NOT_THERE: Final = frozenset({"UNAVAILABLE", "DEADLINE_EXCEEDED"})
+# An engine that is starting or stopping is waited for as one that is not there.
 _NOT_UP: Final = frozenset({"NOT_READY", "DRAINING"})
 # The one bound on waiting for an engine that is not there: as long as `openaudio.sh start` gives every
 # service to become healthy, so an engine that is only starting is not given up. The much longer
@@ -67,9 +64,8 @@ def engine_client[C](ctx: JobContext, connect: Callable[[], C]) -> Iterator[C]:
     except EngineRefused as exc:
         raise JobFailed(str(exc)) from exc
     except EngineBroken as exc:
-        counted = exc.accepted or exc.status not in _NOT_THERE
-        _note_wait(ctx, exc, away=not counted)
-        raise JobBusy(str(exc), BROKEN_WAIT_S, counted=counted) from exc
+        _note_wait(ctx, exc, away=not exc.counted)
+        raise JobBusy(str(exc), BROKEN_WAIT_S, counted=exc.counted) from exc
 
 
 def _note_wait(ctx: JobContext, exc: EngineError, *, away: bool) -> None:

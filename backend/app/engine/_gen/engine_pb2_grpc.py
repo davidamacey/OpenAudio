@@ -76,7 +76,8 @@ class JobsServiceServicer:
         call is idempotent on `job_id`). The stream ends after one terminal event: `result` (or the
         ResultChunk with `last` set), `error` or `cancelled`. The job keeps running when the stream
         is dropped; re-submitting reattaches to it. A job that finished with a retryable `error`
-        (`JobError.retryable`) is run again by the next Submit of its `job_id`, not replayed.
+        (`JobError.retryable`), or with ERROR_REASON_SOURCE_REFUSED, is run again by the next Submit of
+        its `job_id`, not replayed.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -84,7 +85,8 @@ class JobsServiceServicer:
 
     def Cancel(self, request, context):
         """Cancels a job. Idempotent; cancelling a finished job is not an error, and neither is an
-        unknown job: the reply carries `found = false` (there is no NOT_FOUND status).
+        unknown job: the reply carries `found = false` (there is no NOT_FOUND status). It also ends a
+        hold (`SubmitRequest.hold_until_collected`): a caller that wants no result needs no Collect.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -599,7 +601,14 @@ class MediaServiceServicer:
 
     def Separate(self, request, context):
         """Splits the recording into the sound the prompt describes and the rest. Feature
-        `media.separate`. Runs for minutes; cancelling the call stops it.
+        `media.separate`. Runs for minutes; cancelling the call stops it. A search that finds the sound
+        nowhere is no refusal: the separation goes by the words alone.
+        A request that cannot run, a full queue, a full disk and a model this card never holds are
+        refused before the stream opens. For the card's room an accepted call waits inside its stream.
+        After its first message it can still end with any of these: MEDIA_UNREADABLE, SPAN_OUTSIDE,
+        DURATION_LIMIT, AUDIO_TOO_SHORT, PROMPT_TOO_LONG (in tokens) and SPAN_SEARCH_LIMIT, which only the
+        decoded recording shows; SOURCE_REFUSED, DEVICE_BYTES, DEVICE_MEMORY_REFUSED, AUDIO_BUDGET, DRAINING,
+        GPU_FAULT, UNAVAILABLE, DEADLINE_OVER, INTERNAL. `ErrorAction` says what to do, as before the stream.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -607,6 +616,12 @@ class MediaServiceServicer:
 
     def Denoise(self, request, context):
         """Removes noise from the recording's speech. Feature `media.denoise`.
+        The card's room is taken before the stream opens (since contract 1.23), so a full card refuses
+        the call and not the stream. After its first message the stream can still end with
+        MEDIA_UNREADABLE, SPAN_OUTSIDE or DURATION_LIMIT, which only the decoded recording shows; with
+        SOURCE_REFUSED, DEVICE_MEMORY_REFUSED, AUDIO_BUDGET, DRAINING, GPU_FAULT, UNAVAILABLE,
+        DEADLINE_OVER or INTERNAL; and with DEVICE_BYTES when a live session took the card meanwhile.
+        `ErrorAction` says what to do, as before the stream.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

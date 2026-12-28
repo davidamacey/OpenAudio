@@ -165,73 +165,33 @@ def test_strength_is_the_engines_work() -> None:
 
 
 @pytest.mark.parametrize(
-    ("code", "reason", "text", "said"),
+    ("reason", "said"),
     [
-        (
-            Code.INVALID_ARGUMENT,
-            "DURATION_LIMIT",
-            "the audio is longer than the 1250 seconds this call takes",
-            "at most 20 minutes; choose a shorter part",
-        ),
-        (
-            Code.INVALID_ARGUMENT,
-            "",
-            "the audio is longer than the 90 seconds this engine separates",
-            "at most 90 seconds",
-        ),
-        (Code.INVALID_ARGUMENT, "DURATION_LIMIT", "new words", "choose a shorter part"),
-        (
-            Code.INVALID_ARGUMENT,
-            "",
-            "the prompt has 900 tokens; at most 512 are taken",
-            "use fewer words, in English",
-        ),
-        (Code.INVALID_ARGUMENT, "", "prompt must hold 1..=200 characters", "in English"),
-        (
-            Code.INVALID_ARGUMENT,
-            "",
-            "the span starts after the recording ends",
-            "outside the recording",
-        ),
-        (
-            Code.INVALID_ARGUMENT,
-            "",
-            "no sound span lies in the part of the recording that is separated",
-            "none of the marked places",
-        ),
-        (
-            Code.INVALID_ARGUMENT,
-            "",
-            "the audio is shorter than 40 milliseconds, the least that can be separated",
-            "too short",
-        ),
-        (
-            Code.INVALID_ARGUMENT,
-            "",
-            "the audio is longer than the 14400 seconds in which a sound's spans are looked for; "
-            "name them in sound_spans or set find_spans to off",
-            "looks for a sound in at most 4 hours at once; choose a shorter part",
-        ),
-        (
-            Code.INVALID_ARGUMENT,
-            "",
-            "the search for the sound's spans: 70 tokens",
-            "could not be looked for by this description",
-        ),
-        (Code.INVALID_ARGUMENT, "", "new words", "does not accept this request"),
-        (Code.FAILED_PRECONDITION, "LICENCE_NOT_ACCEPTED", "x", "licence of this model"),
-        (Code.FAILED_PRECONDITION, "MODEL_NOT_INSTALLED", "x", "not installed on the engine"),
-        (Code.FAILED_PRECONDITION, "MODEL_NOT_SERVED", "x", "does not serve this model"),
-        (Code.FAILED_PRECONDITION, "UNKNOWN_FEATURE", "x", "does not offer this now"),
-        (Code.FAILED_PRECONDITION, "EXCEEDS_VRAM_BUDGET", "x", "never fit into the memory"),
-        (Code.FAILED_PRECONDITION, "", "no span model", "cannot do this as it is set up"),
+        ("DURATION_LIMIT", "too long to do at once; choose a shorter part"),
+        ("PROMPT_TOO_LONG", "use fewer words, in English"),
+        ("INVALID_REQUEST", "does not accept this request"),
+        ("SPAN_OUTSIDE", "outside the recording"),
+        ("AUDIO_TOO_SHORT", "too short"),
+        ("LENGTH_UNKNOWN", "choose a range with an end"),
+        ("NO_AUDIO_TRACK", "no such audio track"),
+        ("TOO_MANY_CHANNELS", "more channels than the engine takes"),
+        ("SPAN_SEARCH_LIMIT", "choose a shorter part, or mark the places yourself"),
+        ("NO_SPAN_MODEL", "no model that finds where a sound is; mark the places"),
+        ("LICENCE_NOT_ACCEPTED", "licence of this model"),
+        ("MODEL_NOT_INSTALLED", "not installed on the engine"),
+        ("MODEL_NOT_SERVED", "does not serve this model"),
+        ("UNKNOWN_FEATURE", "does not offer this now"),
+        ("EXCEEDS_VRAM_BUDGET", "never fit into the memory"),
+        ("ENGINE_SETUP", "cannot do this as it is set up"),
     ],
 )
-def test_a_refusal_is_a_sentence(
-    engine: FakeEngine, client: EngineClient, code: Code, reason: str, text: str, said: str
+# Words the engine used for another refusal, and none at all: the reason alone says what it is.
+@pytest.mark.parametrize("text", ["", "the audio is shorter than 40 milliseconds; the prompt has"])
+def test_a_refusal_is_a_sentence_by_its_reason(
+    engine: FakeEngine, client: EngineClient, reason: str, said: str, text: str
 ) -> None:
     def answer(_request: Any, context: grpc.ServicerContext) -> Any:
-        refuse(context, code, reason, message=text)
+        refuse(context, Code.INVALID_ARGUMENT, reason, message=text)
         yield
 
     engine.on("Separate", answer)
@@ -244,8 +204,3 @@ def test_a_refusal_is_a_sentence(
     assert said in sentence
     for raw in ("_", "Service", "tokens", "span"):
         assert raw not in sentence
-
-
-def test_a_search_for_the_places_that_no_model_does() -> None:
-    exc = EngineRefused("the engine cannot do this as it is set up", status="FAILED_PRECONDITION")
-    assert "mark the places" in refusal_in_words(exc, finding_spans=True)

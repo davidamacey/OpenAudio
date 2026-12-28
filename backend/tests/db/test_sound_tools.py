@@ -457,10 +457,8 @@ def test_a_refusal_is_a_sentence_and_no_second_try(
     )
     row = separate(db, rec)
     assert row.status == JobStatus.failed
-    assert row.error == (
-        "this is too long to do at once: the engine takes at most 20 minutes; choose a shorter part"
-    )
-    no_model = _refusing(grpc.StatusCode.FAILED_PRECONDITION, message="no model finds spans")
+    assert row.error == ("this is too long to do at once; choose a shorter part")
+    no_model = _refusing(grpc.StatusCode.FAILED_PRECONDITION, "NO_SPAN_MODEL")
     tools.on("Separate", no_model)
     assert "mark the places" in (separate(db, rec, find_spans="on").error or "")
 

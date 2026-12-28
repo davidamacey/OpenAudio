@@ -101,6 +101,7 @@ def test_what_an_engine_does_not_serve_goes_to_the_one_that_does(two: Two) -> No
         ("not_in_stack", "main"),
         ("not_installed", "main"),
         ("not_offered", "main"),
+        ("no_job", "main"),
         ("paused", "sound"),
         ("no_room", "sound"),
         ("load_failed", "sound"),

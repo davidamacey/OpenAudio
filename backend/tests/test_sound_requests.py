@@ -283,6 +283,7 @@ NO_SEARCH = "no search for the places of a sound: "
     [
         (None, "the engine does not offer it"),
         (off("sound_spans", "not_offered"), "the engine does not offer it"),
+        (off("sound_spans", "no_job"), "the engine has its model, but no job can use it yet"),
         (off("sound_spans", "not_installed"), "its model is not installed on the engine"),
         (off("sound_spans", "paused"), "it is paused on the engine"),
         (on("sound_spans"), None),

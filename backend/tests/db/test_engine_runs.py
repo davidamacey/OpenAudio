@@ -85,12 +85,12 @@ def test_a_run_keeps_what_the_engine_said(db: Session) -> None:
         state=pb.ANALYSIS_SLOT_STATE_PARTIAL,
         reason="result_too_large",
         model=pb.AnalysisModel(
-            id="atst", revision="abc", license="CC-BY-NC-4.0", licence_use="non-commercial"
+            id="atst", revision="abc", licence="CC-BY-NC-4.0", licence_use="non-commercial"
         ),
     )
     model = report.model
     mv = repo.model_version_id(
-        db, model.id, model.revision, ModelTask.events, model.license, model.licence_use
+        db, model.id, model.revision, ModelTask.events, model.licence, model.licence_use
     )
     state = pb.AnalysisSlotState.Name(report.state).removeprefix("ANALYSIS_SLOT_STATE_").lower()
     run = repo.start_run(

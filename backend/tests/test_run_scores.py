@@ -28,9 +28,9 @@ CONTRACT = Path(__file__).resolve().parents[2] / "engine-contract" / "engine.pro
 def _words(field: str) -> list[str]:
     """The codes the contract lists in the comment above a field of `AnalysisSlotReport`."""
     message = CONTRACT.read_text(encoding="utf-8").split("message AnalysisSlotReport {")[1]
-    comment = message.split(f"string {field} = ")[0].split(";")[-1]
-    remarks = r"\([^)]*\)"  # name other fields
-    return re.findall(r"`([^`]+)`", re.sub(remarks, "", comment))
+    # The remarks in brackets name other fields, and may have a semicolon, as the end of a field has.
+    without_remarks = re.sub(r"\([^)]*\)", "", message.split(f"string {field} = ")[0])
+    return re.findall(r"`([^`]+)`", without_remarks.split(";")[-1])
 
 
 def _short(enum: Any, prefix: str) -> list[str]:
@@ -45,7 +45,7 @@ def test_the_stored_words_are_those_of_the_contract() -> None:
 
 def test_every_reason_of_the_contract_can_be_stored() -> None:
     reasons = _words("reason")
-    assert {"deadline", "not_installed", "result_too_large"} <= set(reasons)
+    assert {"deadline", "not_installed", "no_job", "result_too_large"} <= set(reasons)
     assert [r for r in reasons if not re.search(_CODE.strip("'"), r)] == []
 
 

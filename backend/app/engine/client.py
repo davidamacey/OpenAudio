@@ -33,7 +33,14 @@ from app.engine.cancel import TICK_S, Stream, follow
 from app.engine.capability import COLLECT
 from app.engine.config import NOT_CONFIGURED, auth_metadata, grpc_target
 from app.engine.contract import StampedRequest, check_version, stamp
-from app.engine.errors import EngineError, EngineRefused, engine_error, from_job_error, from_rpc
+from app.engine.errors import (
+    CANCELLED,
+    EngineError,
+    EngineRefused,
+    engine_error,
+    from_job_error,
+    from_rpc,
+)
 from app.engine.leave import KeepsRunning
 from app.engine.results import ResultParts
 
@@ -355,11 +362,7 @@ def _ended(event: pb.JobEvent, parts: ResultParts, method: str) -> pb.JobResult 
     if event.HasField("error"):
         raise from_job_error(event.error, method)
     if event.HasField("cancelled"):
-        raise EngineRefused(
-            "the job was cancelled in the engine; start it again",
-            method=method,
-            status="CANCELLED",
-        )
+        raise EngineRefused(CANCELLED, method=method, status="CANCELLED")
     if event.HasField("result"):
         return event.result
     return parts.add(event.result_chunk) if event.HasField("result_chunk") else None
