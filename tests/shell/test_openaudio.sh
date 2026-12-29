@@ -138,6 +138,17 @@ echo '{}' > "$tmp/home/store/engine-provision.json"
 HOME="$tmp/home" ENGINE_MODELS_DIR="$TILDE/store" run start
 check "a store under ~ is found, as compose does" 0 "$status"
 
+# An engine that does not know a setting ends at its start, again and again, and the app could only say "not reachable".
+ENGINE_ASK_FAIL="invalid configuration:
+stack: unknown field: found \`stack\`, expected one of \`gpu\` [from environment OT_ENGINE__STACK]" run start
+check "start refuses an engine too old for the app" 1 "$status"
+check_contains "and says so" "example/engine:1 is too old for this OpenAudio" "$output"
+check_contains "with the contract it needs" "contract $(sed -n 's/^contract=//p' "$ROOT/engine-contract/VERSION")" "$output"
+check_contains "and the setting" "stack" "$output"
+check "and starts nothing" "" "$(grep 'compose up' "$DOCKER_LOG" || true)"
+ENGINE_ASK_FAIL="another fault" run start
+check "another fault of the question stops no start" 0 "$status"
+
 # A fault of the card or of Docker stops a start and changes nothing.
 nothing_done() {
     check "$1: it fails" 1 "$status"

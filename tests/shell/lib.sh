@@ -43,7 +43,7 @@ check_contains() {
 #   image inspect REF  fails when REF is a word of $DOCKER_MISSING
 #   pull REF           fails when REF is a word of $DOCKER_PULL_FAIL
 #   compose ... run    fails when DOCKER_RUN_FAIL is set; engine-config check answers $ENGINE_BUDGET, a line of
-#                      `ot-engine config check`, and engine-config fails when ENGINE_ASK_FAIL is set
+#                      `ot-engine config check`, and engine-config fails with the words of ENGINE_ASK_FAIL
 fake_docker() {
     mkdir -p "$1"
     cat > "$1/docker" << 'FAKE'
@@ -71,7 +71,7 @@ case "$*" in
     "image inspect "*) [[ " ${DOCKER_MISSING:-} " != *" $3 "* ]] ;;
     "pull "*) [[ " ${DOCKER_PULL_FAIL:-} " != *" $2 "* ]] ;;
     "compose "*" run "*" engine-config "*)
-        [[ -z "${ENGINE_ASK_FAIL:-}" ]] || exit 1
+        [[ -z "${ENGINE_ASK_FAIL:-}" ]] || { echo "$ENGINE_ASK_FAIL" >&2; exit 1; }
         [[ "$*" != *" check /dev/stdin" ]] || { grep -q '^effective$' && printf '%s\n' "ok: a profile" "${ENGINE_BUDGET:-}"; }
         [[ "$*" != *" print "* ]] || echo effective
         ;;
@@ -107,7 +107,8 @@ without_nvidia() {
 
 # project_copy DIR: what a clone has, as far as the scripts look.
 project_copy() {
-    mkdir -p "$1/scripts" "$1/backend" "$1/frontend"
+    mkdir -p "$1/scripts" "$1/backend" "$1/frontend" "$1/engine-contract"
+    cp "$ROOT/engine-contract/VERSION" "$1/engine-contract/"
     cp "$ROOT/openaudio.sh" "$ROOT/setup-openaudio.sh" "$ROOT/.env.example" "$ROOT/docker-compose.yml" \
         "$ROOT/docker-compose.engine-sound.yml" "$ROOT/docker-compose.engine-shared.yml" "$1/"
     cp "$ROOT"/scripts/{common,cards,sound-engine,shared-engine,download-models,engine-models}.sh "$1/scripts/"

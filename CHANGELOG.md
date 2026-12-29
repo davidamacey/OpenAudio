@@ -181,6 +181,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `./openaudio.sh start` refuses an audio engine that is too old for the app and names the contract version it needs. That
+  engine ended at every start, and the app said only that it cannot be reached.
 - A file whose audio has no length is refused as empty. It was called longer than `MAX_AUDIO_SECONDS`.
 - Languages asked for together with a transcript that Parakeet wrote are missing for a reason the job now says: that
   model tells none, so run Language alone. It said that the engine does not offer the step.
