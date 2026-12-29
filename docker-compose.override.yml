@@ -5,6 +5,7 @@
 x-source: &source
   - ./backend:/app
   - ./samples:/samples:ro
+  - ./engine-contract:/engine-contract:ro # tests compare with it
 
 x-app: &app
   image: ${COMPOSE_PROJECT_NAME:-openaudio}-backend:dev

@@ -16,7 +16,7 @@ from sqlalchemy import Engine, create_engine, delete, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.db.models import Collection, Identity, Job, Recording
 from app.engine.client import EngineClient
 from app.jobs import claims, flow
@@ -151,6 +151,12 @@ def media(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(context, "get_storage", lambda: LocalStorage(folder))
     monkeypatch.setattr(claims, "record", lambda _queue: None)
     return folder
+
+
+@pytest.fixture(autouse=True)
+def _no_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The running stack may have an engine, and a test that wants one asks for `ai`."""
+    monkeypatch.setattr(get_settings(), "engine_url", Settings.model_fields["engine_url"].default)
 
 
 @pytest.fixture
