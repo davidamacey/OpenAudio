@@ -40,6 +40,8 @@ def ingest_file(ctx: JobContext, recording_id: int, original: Path) -> float:
     except ffmpeg.MediaError as exc:
         raise JobFailed(str(exc)) from exc
     sr, channels, frames = media_audio.info(flac)
+    if frames == 0:
+        raise JobFailed(ffmpeg.EMPTY)
     duration = frames / sr
     if duration > ctx.settings.max_audio_seconds:
         # The decode stopped just past the limit, so `duration` is not the file's length.

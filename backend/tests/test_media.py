@@ -108,6 +108,15 @@ def test_probe_refuses_garbage(tmp_path: Path) -> None:
         ffmpeg.probe(junk)
 
 
+def test_a_file_with_an_empty_audio_stream_has_no_frames(tmp_path: Path) -> None:
+    """A FLAC header has 0 for "length unknown", which libsndfile gives as its largest number."""
+    src, dest = tmp_path / "empty.wav", tmp_path / "canonical.flac"
+    sf.write(src, np.zeros(0, np.float32), 16000)
+    ffmpeg.to_flac(src, dest, limit_s=60)
+    assert sf.info(dest).frames > 2**60
+    assert audio.info(dest) == (16000, 1, 0)
+
+
 def test_peaks_cover_the_duration_and_stay_in_range(tmp_path: Path) -> None:
     sr = 16000
     sig = np.concatenate([np.zeros(sr), 0.5 * np.ones(sr)]).astype(np.float32)

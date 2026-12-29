@@ -181,6 +181,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A file whose audio has no length is refused as empty. It was called longer than `MAX_AUDIO_SECONDS`.
 - Languages asked for together with a transcript that Parakeet wrote are missing for a reason the job now says: that
   model tells none, so run Language alone. It said that the engine does not offer the step.
 - An analysis started from a recording or for many recordings uses the saved defaults (language, number of speakers,

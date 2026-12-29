@@ -17,10 +17,17 @@ BLOCK_FRAMES = 1 << 18  # ~5.5 s at 48 kHz per read
 FADE_S = 0.005  # click-free edges where audio is cut, joined, muted or bleeped
 
 
+# More samples than the 36 bits of a FLAC header can state: https://www.rfc-editor.org/rfc/rfc9639#section-8.2
+_UNKNOWN_FRAMES = 2**36
+
+
 def info(path: Path) -> tuple[int, int, int]:
-    """(sample_rate, channels, frames) of a file soundfile can read."""
+    """(sample_rate, channels, frames) of a file soundfile can read and that states its length, as every file the app
+    writes does."""
     meta = sf.info(str(path))
-    return int(meta.samplerate), int(meta.channels), int(meta.frames)
+    frames = int(meta.frames)
+    # 0 in a FLAC header may mean "unknown", so libsndfile gives its largest number for a file with no audio.
+    return int(meta.samplerate), int(meta.channels), 0 if frames >= _UNKNOWN_FRAMES else frames
 
 
 def iter_mono(
