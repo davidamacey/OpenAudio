@@ -616,12 +616,16 @@ class MediaServiceServicer:
 
     def Denoise(self, request, context):
         """Removes noise from the recording's speech. Feature `media.denoise`.
-        The card's room is taken before the stream opens (since contract 1.23), so a full card refuses
-        the call and not the stream. After its first message the stream can still end with
-        MEDIA_UNREADABLE, SPAN_OUTSIDE or DURATION_LIMIT, which only the decoded recording shows; with
-        SOURCE_REFUSED, DEVICE_MEMORY_REFUSED, AUDIO_BUDGET, DRAINING, GPU_FAULT, UNAVAILABLE,
-        DEADLINE_OVER or INTERNAL; and with DEVICE_BYTES when a live session took the card meanwhile.
-        `ErrorAction` says what to do, as before the stream.
+        A card that is full now refuses the call before the stream opens, with DEVICE_BYTES, and one that
+        can never hold the model with EXCEEDS_VRAM_BUDGET, as a request that cannot run and a full queue
+        are. Nothing of the card is kept while the recording is read: its room is taken with the first
+        audio that is cleaned. After the stream has opened it can still end with MEDIA_UNREADABLE,
+        SPAN_OUTSIDE or DURATION_LIMIT, which only the decoded recording shows; with DEVICE_BYTES (wait,
+        nothing was cleaned) when other work took the card while the recording was read; with
+        DEVICE_MEMORY_REFUSED (counted) when the card was lost after audio had been cleaned; and with
+        SOURCE_REFUSED, AUDIO_BUDGET, DRAINING, GPU_FAULT, UNAVAILABLE, DEADLINE_OVER or INTERNAL. It
+        never waits for room inside the stream, except while a live session has the card to itself, and
+        then no longer than the call's deadline. `ErrorAction` says what to do, as before the stream.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

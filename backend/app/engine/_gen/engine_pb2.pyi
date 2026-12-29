@@ -2077,7 +2077,7 @@ class ListModelSetsResponse(_message.Message):
     def __init__(self, sets: _Optional[_Iterable[_Union[ModelSetStatus, _Mapping]]] = ...) -> None: ...
 
 class ModelSetStatus(_message.Message):
-    __slots__ = ("name", "optional", "licence_required", "licence_accepted", "offered", "bytes_total", "state", "reason", "job", "served", "precisions", "precision", "precision_pending", "licence_use", "licence_checked", "in_stack", "slot", "resident", "device_bytes", "off_reason", "off_message", "missing_helpers")
+    __slots__ = ("name", "optional", "licence_required", "licence_accepted", "offered", "bytes_total", "state", "reason", "job", "served", "precisions", "precision", "precision_pending", "licence_use", "licence_checked", "in_stack", "slot", "resident", "device_bytes", "off_reason", "off_message", "missing_helpers", "sounds")
     NAME_FIELD_NUMBER: _ClassVar[int]
     OPTIONAL_FIELD_NUMBER: _ClassVar[int]
     LICENCE_REQUIRED_FIELD_NUMBER: _ClassVar[int]
@@ -2100,6 +2100,7 @@ class ModelSetStatus(_message.Message):
     OFF_REASON_FIELD_NUMBER: _ClassVar[int]
     OFF_MESSAGE_FIELD_NUMBER: _ClassVar[int]
     MISSING_HELPERS_FIELD_NUMBER: _ClassVar[int]
+    SOUNDS_FIELD_NUMBER: _ClassVar[int]
     name: str
     optional: bool
     licence_required: bool
@@ -2122,7 +2123,22 @@ class ModelSetStatus(_message.Message):
     off_reason: str
     off_message: str
     missing_helpers: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, name: _Optional[str] = ..., optional: _Optional[bool] = ..., licence_required: _Optional[bool] = ..., licence_accepted: _Optional[bool] = ..., offered: _Optional[bool] = ..., bytes_total: _Optional[int] = ..., state: _Optional[_Union[ModelSetState, str]] = ..., reason: _Optional[str] = ..., job: _Optional[_Union[ModelInstallJob, _Mapping]] = ..., served: _Optional[bool] = ..., precisions: _Optional[_Iterable[_Union[ModelPrecision, str]]] = ..., precision: _Optional[_Union[ModelPrecision, str]] = ..., precision_pending: _Optional[bool] = ..., licence_use: _Optional[str] = ..., licence_checked: _Optional[str] = ..., in_stack: _Optional[bool] = ..., slot: _Optional[str] = ..., resident: _Optional[bool] = ..., device_bytes: _Optional[int] = ..., off_reason: _Optional[str] = ..., off_message: _Optional[str] = ..., missing_helpers: _Optional[_Iterable[str]] = ...) -> None: ...
+    sounds: _containers.RepeatedCompositeFieldContainer[SoundName]
+    def __init__(self, name: _Optional[str] = ..., optional: _Optional[bool] = ..., licence_required: _Optional[bool] = ..., licence_accepted: _Optional[bool] = ..., offered: _Optional[bool] = ..., bytes_total: _Optional[int] = ..., state: _Optional[_Union[ModelSetState, str]] = ..., reason: _Optional[str] = ..., job: _Optional[_Union[ModelInstallJob, _Mapping]] = ..., served: _Optional[bool] = ..., precisions: _Optional[_Iterable[_Union[ModelPrecision, str]]] = ..., precision: _Optional[_Union[ModelPrecision, str]] = ..., precision_pending: _Optional[bool] = ..., licence_use: _Optional[str] = ..., licence_checked: _Optional[str] = ..., in_stack: _Optional[bool] = ..., slot: _Optional[str] = ..., resident: _Optional[bool] = ..., device_bytes: _Optional[int] = ..., off_reason: _Optional[str] = ..., off_message: _Optional[str] = ..., missing_helpers: _Optional[_Iterable[str]] = ..., sounds: _Optional[_Iterable[_Union[SoundName, _Mapping]]] = ...) -> None: ...
+
+class SoundName(_message.Message):
+    __slots__ = ("name", "on", "threshold", "needs_set", "needs_met")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    ON_FIELD_NUMBER: _ClassVar[int]
+    THRESHOLD_FIELD_NUMBER: _ClassVar[int]
+    NEEDS_SET_FIELD_NUMBER: _ClassVar[int]
+    NEEDS_MET_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    on: bool
+    threshold: float
+    needs_set: str
+    needs_met: bool
+    def __init__(self, name: _Optional[str] = ..., on: _Optional[bool] = ..., threshold: _Optional[float] = ..., needs_set: _Optional[str] = ..., needs_met: _Optional[bool] = ...) -> None: ...
 
 class ModelInstallJob(_message.Message):
     __slots__ = ("phase", "bytes_done", "bytes_total", "failure", "message", "step_done", "step_total")
@@ -2149,10 +2165,14 @@ class InstallModelSetRequest(_message.Message):
     def __init__(self, set: _Optional[str] = ...) -> None: ...
 
 class InstallModelSetResponse(_message.Message):
-    __slots__ = ("job",)
+    __slots__ = ("job", "off_reason", "off_message")
     JOB_FIELD_NUMBER: _ClassVar[int]
+    OFF_REASON_FIELD_NUMBER: _ClassVar[int]
+    OFF_MESSAGE_FIELD_NUMBER: _ClassVar[int]
     job: ModelInstallJob
-    def __init__(self, job: _Optional[_Union[ModelInstallJob, _Mapping]] = ...) -> None: ...
+    off_reason: str
+    off_message: str
+    def __init__(self, job: _Optional[_Union[ModelInstallJob, _Mapping]] = ..., off_reason: _Optional[str] = ..., off_message: _Optional[str] = ...) -> None: ...
 
 class CancelModelInstallRequest(_message.Message):
     __slots__ = ("set",)

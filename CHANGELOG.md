@@ -13,7 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   needed for it, and with `GPU_DEVICE_ID=none` the engine's steps run. The Models page and every message about a missing
   model name OpenTranscribe's model library, and `engine-models` is refused. Voxtral needs a card the shared engine does
   not use (`LISTEN_LAYOUT=off_shared_engine`). `purge` does not begin while the shared engine has the recordings.
-- The app speaks version 1.23 of the audio engine's contract (it was 1.13). The engine says with every error whether
+- The app speaks version 1.25 of the audio engine's contract (it was 1.13). The engine says with every error whether
   to wait, to try again or to stop, and the app does that: a full disk of the engine is waited for, a fault of its
   card is a counted try, and a fault of its program ends the job at once. Every reason has a sentence; the engine's
   own text chooses none any more, so "too long" no longer names the limit. An engine that has a model no job can use
