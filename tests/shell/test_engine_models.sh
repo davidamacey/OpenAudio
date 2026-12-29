@@ -21,6 +21,8 @@ row() { printf '%s\n' "$(printf '%s\t' "$@" | sed 's/\t$//')"; }
 case "$*" in
     "list --stack openaudio") printf 'turbo-native\ndiar\n' ;;
     "list --stack openaudio --capability events") echo ced ;;
+    "list --stack openaudio --capability search_text") echo embed ;;
+    "list --stack openaudio --capability search_text --gated") ;;
     "list --stack openaudio --capability events --gated") ;;
     "list --stack openaudio --capability separation") echo t5 ;;
     "list --stack openaudio --capability separation --gated") printf 'sam\tcustom-terms\n' ;;
@@ -32,6 +34,7 @@ case "$*" in
         row ced events 330000000
         row t5 - 220000000
         row old-native transcription 90000000
+        row embed search_text 92000000
         ;;
     "list --stack openaudio --all --gated --describe")
         row sam sam@123456789abc "$(grep -qx sam "$ENGINE_STATE.accepted" 2> /dev/null && echo accepted || echo pending)" \
@@ -43,6 +46,7 @@ case "$*" in
         ;;
     "accept --set sam --accept-licence sam@123456789abc") echo sam >> "$ENGINE_STATE.accepted" ;;
     "pull --set ${PULL_FAIL:-none}") exit 1 ;;
+    "export-encoder --set "*" --device cuda") ;;
     pull\ * | convert\ * | export-whisper\ * | verify\ *) ;;
     *)
         echo "unexpected: $*" >&2
@@ -62,7 +66,7 @@ unset ENGINE_CAPABILITIES ENGINE_MODEL_SETS ENGINE_ACCEPT_LICENCES ENGINE_MODELS
 states() {
     local set given
     rm -f "$ENGINE_STATE.accepted"
-    for set in turbo-native diar ced t5 old-native sam; do
+    for set in turbo-native diar ced t5 old-native embed sam; do
         given=not_installed
         for pair in "$@"; do [[ "$pair" != "$set="* ]] || given="${pair#*=}"; done
         printf '%s\t%s\twhy\n' "$set" "$given"
@@ -105,6 +109,22 @@ set_env_value ENGINE_CAPABILITIES events "$project/.env"
 run
 check "the setting in .env counts" "pull --set ced" "$(did pull)"
 set_env_value ENGINE_CAPABILITIES "" "$project/.env"
+
+# A text model, which the engine loads from a copy.
+run ENGINE_CAPABILITIES=search_text
+check "its copy is made before it is verified" "convert --set embed|export-encoder --set embed --device cuda|verify --set embed" \
+    "$(did 'convert|export-encoder|verify')"
+states turbo-native=verified diar=verified embed=verified
+run --status
+check "a set without its copy is not whole" 1 "$status"
+check_contains "and it says why" "embed: not_exported" "$output"
+run
+check "the next install makes it" "export-encoder --set embed --device cuda" "$(did export-encoder)"
+check_contains "and counts nothing to download" "0B to download" "$output"
+mkdir -p "$project/engine_models/encoder-native/embed/1"
+echo '{}' > "$project/engine_models/encoder-native/embed/1/manifest.json"
+run
+check "and then nothing is left to do" "" "$(did 'pull|export-encoder|verify')"
 
 states turbo-native=verified diar=verified old-native=failed sam=failed
 run

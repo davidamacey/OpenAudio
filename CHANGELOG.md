@@ -13,7 +13,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   needed for it, and with `GPU_DEVICE_ID=none` the engine's steps run. The Models page and every message about a missing
   model name OpenTranscribe's model library, and `engine-models` is refused. Voxtral needs a card the shared engine does
   not use (`LISTEN_LAYOUT=off_shared_engine`). `purge` does not begin while the shared engine has the recordings.
-- The app speaks version 1.23 of the audio engine's contract (it was 1.13). The engine says with every error whether
+- `OT_ENGINE__GPU__VRAM_BUDGET_MB` in `.env`: the most memory the audio engine takes of its card, for a card that other
+  programs use too. Setup counts what lies outside the limit when it looks for room for Voxtral.
+- The app speaks version 1.25 of the audio engine's contract (it was 1.13). The engine says with every error whether
   to wait, to try again or to stop, and the app does that: a full disk of the engine is waited for, a fault of its
   card is a counted try, and a fault of its program ends the job at once. Every reason has a sentence; the engine's
   own text chooses none any more, so "too long" no longer names the limit. An engine that has a model no job can use
@@ -87,6 +89,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The speech quality score (Distill-MOS) is worked out on the card of the GPU worker, with 0.4 GB of its memory. It ran
+  on the processor, where a recording of an hour could take most of an hour on a busy machine.
 - Sound events have the threshold the audio engine measured for each sound. Until now the app sent one number, 0.3, for
   all of them with every analysis. It sends one only when somebody chose it: **One for all sounds** on the Settings
   page (`event_threshold` in the API, null by default), and **Measured for each sound** goes back. This app's own model,
@@ -177,6 +181,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Languages asked for together with a transcript that Parakeet wrote are missing for a reason the job now says: that
+  model tells none, so run Language alone. It said that the engine does not offer the step.
 - An analysis started from a recording or for many recordings uses the saved defaults (language, number of speakers,
   thresholds), as the documentation said. It used the built-in ones; only uploads read the saved ones. A request to the
   API with `options` of its own is as before.

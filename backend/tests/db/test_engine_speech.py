@@ -294,6 +294,22 @@ def test_a_recording_in_two_languages_says_that_its_transcript_has_one(
     assert row.result["notices"] == [{"code": "one_language_per_file", "detail": "en, ja"}]
 
 
+def test_the_languages_a_transcripts_own_model_does_not_tell(
+    db: Session, speech: FakeEngine, sent: list
+) -> None:
+    """The engine offers the step, and calls it not offered in a job whose transcript Parakeet wrote."""
+    slot = pb.AnalysisSlotReport(
+        slot="language", state=pb.ANALYSIS_SLOT_STATE_SKIPPED, reason="not_offered"
+    )
+    skipped = spoken_result(analysis=pb.Analysis(slots=[slot]))
+    speech.on("Submit", always(result_events(skipped)))
+    row = ask(db, plain(db), ["diarization", "transcription", "language"])
+    assert row.result["steps"]["language"]["reason"] == "transcript_without_language"
+    assert "run this step alone" in (row.summary or "")
+    row = ask(db, plain(db), ["diarization", "language"])
+    assert row.result["steps"]["language"]["reason"] == "not_offered"
+
+
 def test_a_model_the_engine_lacks_is_refused_and_nothing_replaces_it(
     db: Session, speech: FakeEngine, sent: list
 ) -> None:

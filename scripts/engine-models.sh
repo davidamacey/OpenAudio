@@ -22,6 +22,9 @@ source scripts/common.sh
 source scripts/sound-engine.sh
 
 STACK=(--stack openaudio)
+# The capabilities whose models the engine loads from a copy of its own making (`export-encoder`: text, alignment and
+# gender models). Every install makes the copy where there is one to make; this finds a set that an earlier one left without.
+WITH_COPY=" search_text word_align gender pii chat_rerank toxicity "
 
 # The engine's `models` command; only its answer is on stdout.
 engine_models() {
@@ -31,9 +34,10 @@ engine_models() {
 setting() { env_or_file "$1" | tr -d ' '; }
 
 # Read once: CATALOG has `set, capabilities, bytes, use, licence token, accepted|pending` for every set of the
-# stack, and STATES `set, state, reason`. The unused fields are `-`.
+# stack, and STATES `set, state, reason`. The unused fields are `-`. The engine calls a set verified when its download is
+# whole, also when it cannot load it because the copy is not there: that is `not_exported` here.
 read_catalog() {
-    local plain optional gated code=0
+    local plain optional gated code=0 name
     plain="$(engine_models list "${STACK[@]}" --all --describe)"
     optional="$(engine_models list "${STACK[@]}" --all --optional --describe)"
     gated="$(engine_models list "${STACK[@]}" --all --gated --describe)"
@@ -45,6 +49,23 @@ read_catalog() {
     # 1: a set is not whole, which is what this script is for.
     STATES="$(engine_models status "${STACK[@]}" --all)" || code=$?
     [[ "$code" -le 1 && -n "$STATES" ]] || die "the engine image could not say which models are installed"
+    while read -r name; do
+        ! lacks_copy "$name" \
+            || STATES="$(awk -F'\t' -v OFS='\t' -v s="$name" '$1 == s { $2 = "not_exported" } { print }' <<< "$STATES")"
+    done < <(awk -F'\t' '$2 == "verified" { print $1 }' <<< "$STATES")
+}
+
+# lacks_copy SET: whether the engine needs a copy of the set and has none.
+lacks_copy() {
+    local names=() name
+    IFS=, read -r -a names <<< "$(field "$1" 2)"
+    for name in ${names[@]+"${names[@]}"}; do
+        [[ "$WITH_COPY" != *" $name "* ]] || {
+            ! compgen -G "$ENGINE_MODELS_DIR/encoder-native/$1/*/manifest.json" > /dev/null
+            return
+        }
+    done
+    return 1
 }
 
 # field SET N: a column of CATALOG.
@@ -156,6 +177,9 @@ install() {
     engine_models convert --set "$name" >&2 || return 1
     if [[ "$name" == *-native ]]; then
         engine_models export-whisper --model "${name%-native}" >&2 || return 1
+    else
+        # Says so when the set has none. This app's own engine always has a card.
+        engine_models export-encoder --set "$name" --device cuda >&2 || return 1
     fi
     engine_models verify --set "$name" >&2
 }
@@ -166,7 +190,7 @@ fill() {
     for name in "${wanted[@]}"; do
         [[ "$(state_of "$name")" != verified ]] || continue
         missing+=("$name")
-        bytes=$((bytes + $(field "$name" 3)))
+        [[ "$(state_of "$name")" == not_exported ]] || bytes=$((bytes + $(field "$name" 3)))
     done
     if ((${#missing[@]} == 0)); then
         log_success "All ${#wanted[@]} model sets of the engine are installed"

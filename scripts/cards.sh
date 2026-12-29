@@ -196,11 +196,31 @@ engine_memory() {
     printf '%s|%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]:-${BASH_REMATCH[2]}}"
 }
 
+# engine_limit: the most the engine may take of its card (docs/engine.md, Memory); empty without a limit.
+engine_limit() { env_or_file OT_ENGINE__GPU__VRAM_BUDGET_MB; }
+
+# reserve_beside_limit TOTAL_MIB LIMIT_MIB: what of LISTEN_RESERVE_GB, in MiB, the engine has to leave out of its limit,
+# because the rest of the card has no room for it. All of it without a limit.
+reserve_beside_limit() {
+    local reserve=$((LISTEN_RESERVE_GB * 1024)) beside=0
+    if [[ "$1" =~ ^[0-9]+$ && "$2" =~ ^[0-9]+$ ]]; then
+        # The driver keeps about 3 % of a card for itself.
+        beside=$(($1 * 96 / 100 - $2))
+    fi
+    if ((beside <= 0)); then
+        echo "$reserve"
+    elif ((beside >= reserve)); then
+        echo 0
+    else
+        echo $((reserve - beside))
+    fi
+}
+
 # choose_listen_layout [--no-engine]: work out LISTEN_LAYOUT and write it with the two limits it needs. With
 # --no-engine (no image or models yet) the engine is not asked; what an earlier run found then stays, unless this
 # one names a card.
 choose_listen_layout() {
-    local chosen engine listen sound engine_facts listen_facts memory="" layout
+    local chosen engine listen sound engine_facts listen_facts memory="" layout reserve
     chosen="$(get_env_value LISTEN_LAYOUT)"
     # What was found beside a shared engine says nothing of our own.
     [[ "$chosen" != off_shared_engine ]] || chosen=""
@@ -242,8 +262,11 @@ choose_listen_layout() {
             return 0
         fi
     fi
+    reserve="$(reserve_beside_limit "${engine_facts#*|}" "$(engine_limit)")"
+    # What the engine and Voxtral have together: also what lies outside the engine's limit.
+    [[ -z "$memory" ]] || memory="$((${memory%|*} + LISTEN_RESERVE_GB * 1024 - reserve))|${memory#*|}"
     layout="$(listen_layout "$engine" "${memory%|*}" "${memory#*|}" "$listen" "${listen_facts#*|}" "$sound")"
-    write_listen_layout "$layout"
+    write_listen_layout "$layout" "$reserve"
     report_listen_layout "$layout" "$memory"
 }
 
@@ -291,15 +314,16 @@ report_listen_layout() {
     [[ "$layout" != off_* ]] || log_info "Text questions work all the same, with a text model at TEXT_LLM_URL."
 }
 
-# write_listen_layout LAYOUT: the layout, and the worker's cap and the engine's reservation: both, or neither. A cap
-# that somebody set without a reservation is theirs, and stays.
+# write_listen_layout LAYOUT [RESERVE_MIB]: the layout, and the worker's cap and the engine's reservation: both, or
+# neither. A reservation of 0 is one too: the engine's limit already leaves the room. A cap that somebody set without a
+# reservation is theirs, and stays.
 write_listen_layout() {
     set_env_value LISTEN_LAYOUT "$1"
     if [[ "$1" == shared ]]; then
         [[ -n "$(get_env_value ENGINE_RESERVED_EXTERNAL_MB)" || -z "$(get_env_value GPU_MEMORY_LIMIT_GB)" ]] \
             || log_warn "GPU_MEMORY_LIMIT_GB in .env is replaced: on a shared card it goes with the engine's reservation."
         set_env_value GPU_MEMORY_LIMIT_GB "$LISTEN_RESERVE_GB"
-        set_env_value ENGINE_RESERVED_EXTERNAL_MB "$((LISTEN_RESERVE_GB * 1024))"
+        set_env_value ENGINE_RESERVED_EXTERNAL_MB "$2"
     elif [[ -n "$(get_env_value ENGINE_RESERVED_EXTERNAL_MB)" ]]; then
         set_env_value ENGINE_RESERVED_EXTERNAL_MB ""
         set_env_value GPU_MEMORY_LIMIT_GB ""

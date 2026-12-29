@@ -31,6 +31,19 @@ one card, separation on another|A|23804|9019|A|24564|B|shared
 one card for all three|A|47620|9028|A|49140|A|off_sound_card
 TABLE
 
+# card | limit | what the engine leaves out of it
+while IFS='|' read -r name total limit expected; do
+    check "reserve: $name" "$expected" "$(reserve_beside_limit "$total" "$limit")"
+done << 'TABLE'
+no limit|49140||11264
+the rest of the card is enough|49140|15000|0
+exactly enough|49140|35910|0
+one MiB less|49140|35911|1
+a part of it|24564|20000|7683
+none of it|24564|24000|11264
+a card of unknown size||15000|11264
+TABLE
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export DOCKER_LOG="$tmp/docker.log"
@@ -40,7 +53,7 @@ project_copy "$project"
 env_file="$project/.env"
 unset MODEL_STORE_DIR HF_TOKEN COMPOSE_FILE COMPOSE_PROJECT_NAME IMAGE_TAG GPU_DEVICE_ID ENGINE_IMAGE ENGINE_MODELS_DIR \
     GPU_SHARE_CARD ENGINE_GPU_DEVICE_ID LISTEN_GPU_DEVICE_ID LISTEN_LAYOUT GPU_MEMORY_LIMIT_GB \
-    ENGINE_RESERVED_EXTERNAL_MB ENGINE_SOUND_GPU_DEVICE_ID TEXT_LLM_URL
+    ENGINE_RESERVED_EXTERNAL_MB ENGINE_SOUND_GPU_DEVICE_ID TEXT_LLM_URL OT_ENGINE__GPU__VRAM_BUDGET_MB
 
 # Present on this machine, so setup pulls nothing.
 export DOCKER_IMAGES="repo/a:1"
@@ -86,6 +99,21 @@ setup GPUS="$small"$'\n'"$large" LISTEN_GPU_DEVICE_ID=GPU-bbbb ENGINE_BUDGET="$l
 check "the same card by its UUID is one card" "shared|11|11264" "$limits"
 setup GPUS="$small"$'\n'"$large" LISTEN_GPU_DEVICE_ID=0 ENGINE_SOUND_GPU_DEVICE_ID=GPU-aaaa --
 check "never on the separation model's card" "off_sound_card||" "$limits"
+
+# A limit of the engine's own share: Voxtral has its room outside it, or as much of it as there is.
+limited() { echo "vram budget: 6167 of $1 MB committed, 9019 MB with the lazy Whisper loaded"; }
+setup GPUS="$small"$'\n'"$large" LISTEN_GPU_DEVICE_ID=1 OT_ENGINE__GPU__VRAM_BUDGET_MB=10000 ENGINE_BUDGET="$(limited 10000)" --
+check "a limit that leaves the room: the engine keeps all of it" "shared|11|0" "$limits"
+setup GPUS="$small"$'\n'"$large" OT_ENGINE__GPU__VRAM_BUDGET_MB=20000 ENGINE_BUDGET="$(limited 20000)" --
+check "a limit that leaves a part of it: the engine leaves the rest" "shared|11|7683" "$limits"
+setup GPUS="$small"$'\n'"$large" GPU_DEVICE_ID=0 LISTEN_GPU_DEVICE_ID=0 ENGINE_SOUND_GPU_DEVICE_ID=1 \
+    OT_ENGINE__GPU__VRAM_BUDGET_MB=10000 ENGINE_BUDGET="$(limited 10000)" --
+check "a limit on a card without the room for both" "off_no_room||" "$limits"
+check_contains "it says what the card has, not the limit" "The card has 11796 MiB, and the audio engine needs 9019" "$output"
+setup GPUS="$small"$'\n'"$large" GPU_DEVICE_ID=1 LISTEN_GPU_DEVICE_ID=1 ENGINE_SOUND_GPU_DEVICE_ID=0 --
+sed -i '/^OT_ENGINE__GPU__VRAM_BUDGET_MB=/d' "$env_file"
+setup GPUS="$small"$'\n'"$large" ENGINE_BUDGET="$large_budget" --
+check "without the limit it is as before" "shared|11|11264" "$limits"
 
 # What cannot be asked is never guessed.
 for case in ENGINE_ASK_FAIL=1 ENGINE_BUDGET="vram budget: not evaluated, a term is pending" \

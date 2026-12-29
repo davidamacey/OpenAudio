@@ -40,6 +40,21 @@ ENGINE_GPU_DEVICE_ID=1 LISTEN_GPU_DEVICE_ID=2 ./setup-openaudio.sh
 Give Voxtral the smaller one; it needs a card of 12 GB or more. While one of the two settings is empty, that part uses
 `GPU_DEVICE_ID`, so an `.env` with only that setting works as before. Then restart: `./openaudio.sh restart`.
 
+## A limit for the engine
+
+By default the engine uses the whole card and gives way where other programs are on it. To keep it to a part, name the
+most it may take, in MiB, and restart:
+
+```bash
+OT_ENGINE__GPU__VRAM_BUDGET_MB=15000 ./setup-openaudio.sh --no-models
+./openaudio.sh restart
+```
+
+Setup then looks again whether Voxtral has room, which counts what lies outside the limit. The engine's first models need
+about 6 GB, and 8 to 9 GB with Whisper at full speed. With too low a limit, or one above the card's memory, the engine does not
+start, and `./openaudio.sh logs ot-engine` names the lowest that works. To take the limit away, delete the line from
+`.env`, run setup again and restart. A second engine has the same limit on its own card.
+
 ## A second engine
 
 Extraction by description takes the memory it finds, so with one engine it and speech take turns. A second engine, on a

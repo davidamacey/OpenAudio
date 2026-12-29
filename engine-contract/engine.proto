@@ -160,12 +160,16 @@ service MediaService {
   // GPU_FAULT, UNAVAILABLE, DEADLINE_OVER, INTERNAL. `ErrorAction` says what to do, as before the stream.
   rpc Separate(SeparateRequest) returns (stream SeparateResponse);
   // Removes noise from the recording's speech. Feature `media.denoise`.
-  // The card's room is taken before the stream opens (since contract 1.23), so a full card refuses
-  // the call and not the stream. After its first message the stream can still end with
-  // MEDIA_UNREADABLE, SPAN_OUTSIDE or DURATION_LIMIT, which only the decoded recording shows; with
-  // SOURCE_REFUSED, DEVICE_MEMORY_REFUSED, AUDIO_BUDGET, DRAINING, GPU_FAULT, UNAVAILABLE,
-  // DEADLINE_OVER or INTERNAL; and with DEVICE_BYTES when a live session took the card meanwhile.
-  // `ErrorAction` says what to do, as before the stream.
+  // A card that is full now refuses the call before the stream opens, with DEVICE_BYTES, and one that
+  // can never hold the model with EXCEEDS_VRAM_BUDGET, as a request that cannot run and a full queue
+  // are. Nothing of the card is kept while the recording is read: its room is taken with the first
+  // audio that is cleaned. After the stream has opened it can still end with MEDIA_UNREADABLE,
+  // SPAN_OUTSIDE or DURATION_LIMIT, which only the decoded recording shows; with DEVICE_BYTES (wait,
+  // nothing was cleaned) when other work took the card while the recording was read; with
+  // DEVICE_MEMORY_REFUSED (counted) when the card was lost after audio had been cleaned; and with
+  // SOURCE_REFUSED, AUDIO_BUDGET, DRAINING, GPU_FAULT, UNAVAILABLE, DEADLINE_OVER or INTERNAL. It
+  // never waits for room inside the stream, except while a live session has the card to itself, and
+  // then no longer than the call's deadline. `ErrorAction` says what to do, as before the stream.
   rpc Denoise(DenoiseRequest) returns (stream DenoiseResponse);
 }
 
@@ -379,9 +383,10 @@ message AnalysisOptions {
   repeated AnalysisWindow windows = 7;
   // The sounds to find, at most 16 of at most 200 characters. Needed by `sound_spans`.
   repeated string sound_prompts = 8;
-  // Thresholds that replace the model's own, by label: at most `analysis.max_thresholds`. A label
-  // the model does not have fails the slot alone (FAILED, `internal`; the message names the
-  // closest): the labels are known once the model is loaded.
+  // Thresholds that replace the model's own, by label: at most `analysis.max_thresholds`. A sound
+  // the engine has no threshold for is looked for only when it is named here. A label the model
+  // does not have fails the slot alone (FAILED, `internal`; the message names the closest): the
+  // labels are known once the model is loaded.
   repeated LabelThreshold event_thresholds = 9;
   // How many scores to return.
   AnalysisScores scores = 10;
@@ -400,10 +405,13 @@ message AnalysisOptions {
   uint32 grace_s = 14;
   // Measure the voice of each turn as well (jitter, shimmer, formants); needs `delivery`. Costs CPU time.
   bool voice_report = 15;
-  // One threshold for every label of `events`, 0 to 1; unset: the model's own. A label in
-  // `event_thresholds` keeps its own value.
+  // One threshold for every label of `events` that the engine has a threshold for, 0 to 1; unset:
+  // the model's own. A label in `event_thresholds` keeps its own value.
   optional double event_threshold = 16;
   // Measure the background noise and list loud sounds. No model. Feature `jobs.analysis.noise`.
+  // Speech is where the job's transcript, its speakers or `windows` have it. A job with none of
+  // them has its speech looked for; an engine that cannot (it serves no recogniser) reports
+  // `noise` SKIPPED, `no_turns`.
   bool noise = 17;
 }
 
@@ -427,7 +435,8 @@ message AnalysisWindow {
 
 // A threshold of one label.
 message LabelThreshold {
-  // The label as the model names it; at most `analysis.max_name_chars` characters.
+  // The label as the model names it, or a name of `SoundEvent.label` for all labels that have it;
+  // at most `analysis.max_name_chars` characters.
   string label = 1;
   // From 0 to 1.
   double threshold = 2;
@@ -1034,7 +1043,8 @@ enum AnalysisSlotState {
   ANALYSIS_SLOT_STATE_UNSPECIFIED = 0;
   // Every window ran.
   ANALYSIS_SLOT_STATE_DONE = 1;
-  // Some windows ran; `windows_failed` counts the others.
+  // Some windows ran; `windows_failed` counts the others. Also all of them, with the end of a second
+  // model in `reason`: the sounds that need its word are missing, and the others are all there.
   ANALYSIS_SLOT_STATE_PARTIAL = 2;
   // Did not run; `reason` says why.
   ANALYSIS_SLOT_STATE_SKIPPED = 3;
@@ -2499,6 +2509,25 @@ message ModelSetStatus {
   // The helper sets its capability needs that are not installed, in the order they install
   // (contract 1.20). `InstallModelSet` installs them before the set, in the same job.
   repeated string missing_helpers = 22;
+  // The sounds an installed set of `events` can name, by name, and which of them a job gets without
+  // asking (contract 1.25). Empty for every other set, and for one the engine does not serve.
+  repeated SoundName sounds = 23;
+}
+
+// One sound a model set of `events` can name (contract 1.25).
+message SoundName {
+  // As `SoundEvent.label`; `AnalysisOptions.event_thresholds` takes it too.
+  string name = 1;
+  // Whether a job that gives it no threshold of its own gets it now. False too when `needs_set` does
+  // not run. `ModelSetStatus.off_reason` says whether the set itself runs.
+  bool on = 2;
+  // The score it has to be above. Unset for a name nobody has measured one for: only a threshold in
+  // `event_thresholds` brings it.
+  optional double threshold = 3;
+  // The set that has to hear it at the same time; empty when it needs none.
+  string needs_set = 4;
+  // Whether that set runs now; the set's own entry says why not. False when it needs none.
+  bool needs_met = 5;
 }
 
 // The storage of a native Whisper model's weights.
@@ -2586,6 +2615,13 @@ message InstallModelSetRequest {
 message InstallModelSetResponse {
   // Its state.
   ModelInstallJob job = 1;
+  // Why this engine will not serve the set once it is installed, as the codes of
+  // `ModelSetStatus.off_reason` (`not_in_stack`, `not_offered`, `no_job`, `does_not_fit`); empty when
+  // nothing the engine knows now speaks against it. The install runs either way: engines with
+  // other stacks may share the models folder (contract 1.24).
+  string off_reason = 2;
+  // `off_reason` in words. For people; never parsed (contract 1.24).
+  string off_message = 3;
 }
 
 // Stop the install of one set.

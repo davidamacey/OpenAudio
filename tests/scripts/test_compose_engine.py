@@ -166,6 +166,7 @@ def test_the_card_is_the_operators_choice(files: str) -> None:
 
 
 RESERVED = "OT_ENGINE__GPU__RESERVED_EXTERNAL_MB"
+LIMIT = "OT_ENGINE__GPU__VRAM_BUDGET_MB"
 
 
 @pytest.mark.parametrize("files", EVERY_SET)
@@ -186,6 +187,21 @@ def test_the_limits_of_a_shared_card_are_set_together_or_neither(files: str) -> 
     for unset in (None, ""):
         alone = config(files, GPU_MEMORY_LIMIT_GB=unset, ENGINE_RESERVED_EXTERNAL_MB="11264")
         assert alone.returncode != 0 and "set it together with" in alone.stderr
+
+
+@pytest.mark.parametrize("files", EVERY_SET)
+def test_the_limit_of_the_engine_is_passed_only_when_set(files: str) -> None:
+    """The engine does not start with an empty one. Setup asks it with the same limit."""
+
+    def limits(**changes: str) -> set[str | None]:
+        result = config(files, **changes)
+        assert result.returncode == 0, result.stderr
+        services = json.loads(result.stdout)["services"]
+        engines = [s for s in services if s.startswith("ot-engine")] + ["engine-config"]
+        return {services[name]["environment"].get(LIMIT) for name in engines}
+
+    assert limits() == {None}
+    assert limits(**{LIMIT: "15000"}) == {"15000"}
 
 
 def test_setup_asks_the_engine_that_will_run() -> None:

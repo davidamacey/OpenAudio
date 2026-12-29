@@ -15,6 +15,9 @@ NO_TURNS: Final = "no_turns"
 SWITCHED_OFF: Final = "switched_off"
 # This install runs without the engine (`Settings.has_engine`): a choice, nothing to wait for.
 NOT_DEPLOYED: Final = "not_deployed"
+# The engine asks the model that wrote a job's transcript for its languages. Parakeet tells none, and then the
+# engine calls the step not offered, although it does it in a job without a transcript.
+TRANSCRIPT_ALONE: Final = "transcript_without_language"
 # It should be there and did not answer (`engine_job.UNREACHABLE_FOR`).
 UNREACHABLE: Final = "unreachable"
 
@@ -38,6 +41,7 @@ WHY: Final[dict[str, str]] = {
     AFTER_RESTART: "the engine serves it after its next start",
     SWITCHED_OFF: "it is switched off in the settings",
     NOT_DEPLOYED: "the audio engine is not deployed on this install",
+    TRANSCRIPT_ALONE: "the model that wrote the transcript does not tell languages, so run this step alone",
     UNREACHABLE: "the audio engine could not be reached",
     MALFORMED: "the engine's answer for it could not be read",
     NO_REPORT: "the engine did not say how it ended",

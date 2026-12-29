@@ -140,6 +140,9 @@ OpenAudio says that the engine does not accept its secret. Run `./setup-openaudi
 | Noise removal | small beside the others |
 | Extraction by description | all that is free, within the need of the model you choose; more gives more speed |
 
+An engine takes at most `OT_ENGINE__GPU__VRAM_BUDGET_MB` of its card when `.env` has that line:
+[A limit for the engine](../docs-site/docs/installation/gpu-cards.md#a-limit-for-the-engine).
+
 `./openaudio.sh engine-models --list` shows the models of extraction by size. When one does not fit the card, the
 engine says `does_not_fit`: choose a smaller one in `ENGINE_MODEL_SETS`. How Voxtral fits in:
 [Which card does what](../docs-site/docs/installation/gpu-cards.md).
@@ -205,6 +208,7 @@ engine of OpenTranscribe, models and licences are its model library's, and its l
 | `live_open` | Live sessions had the card | Run it again later |
 | `not_in_stack` | The engine has no model for it | Nothing: this engine is not made for it. With two engines, look at the other one |
 | `not_offered` | The engine cannot do it, for example in this build or on this card | Update the engine, or use another card |
+| `transcript_without_language` | The same job made the transcript with Parakeet, which tells no languages | Run Language alone; it needs a Whisper model on the engine |
 | `no_job` | The engine has its model, but no job can use it yet | Update the engine when a newer one can; with two engines, the other one is asked |
 | `deadline` | It did not finish in time | Run it again; for a long recording choose a part |
 | `switched_off` | It is in `engine_steps_off` | Remove it from that setting |
