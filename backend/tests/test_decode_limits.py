@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import numpy as np
 import pytest
 import soundfile as sf
 
@@ -91,6 +92,17 @@ def test_ingest_refuses_a_file_that_hides_its_length_without_decoding_it_all(
     with pytest.raises(JobFailed, match=r"longer than MAX_AUDIO_SECONDS \(2 s\)"):
         ingest_handler.ingest_file(ctx, 1, source)
     assert _seconds(scratch / "canonical.flac") == pytest.approx(3.0, abs=0.1)
+
+
+def test_a_file_without_any_audio_is_not_called_too_long(tmp_path: Path) -> None:
+    source = tmp_path / "empty.wav"
+    sf.write(source, np.zeros(0, np.float32), RATE)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    with pytest.raises(JobFailed, match="no audio in it: its length is 0 s"):
+        ingest_handler.ingest_file(_ctx(scratch, source), 1, source)
+    with pytest.raises(JobFailed, match="no audio in it: its length is 0 s"):
+        fingerprints.uploaded_clip(_ctx(scratch, source), "clips/x.wav")
 
 
 def test_an_uploaded_clip_that_understates_its_length_is_refused(tmp_path: Path) -> None:

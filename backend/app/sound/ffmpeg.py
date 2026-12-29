@@ -32,6 +32,9 @@ INPUT_PROTOCOLS = ("file",)
 XML_DECODERS = ("librsvg",)
 
 
+EMPTY = "the file has no audio in it: its length is 0 s"
+
+
 class MediaError(RuntimeError):
     """A file ffmpeg cannot read or write; the message is safe to show."""
 

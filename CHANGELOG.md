@@ -89,6 +89,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Search by description finds more: the description is asked in three forms ("a dog barking", "the sound of a dog
+  barking", "audio of a dog barking") and their mean is searched for. Recordings need no new analysis.
 - The speech quality score (Distill-MOS) is worked out on the card of the GPU worker, with 0.4 GB of its memory. It ran
   on the processor, where a recording of an hour could take most of an hour on a busy machine.
 - Sound events have the threshold the audio engine measured for each sound. Until now the app sent one number, 0.3, for
@@ -181,6 +183,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `./openaudio.sh start` refuses an audio engine that is too old for the app and names the contract version it needs. That
+  engine ended at every start, and the app said only that it cannot be reached.
+- A file whose audio has no length is refused as empty. It was called longer than `MAX_AUDIO_SECONDS`.
 - Languages asked for together with a transcript that Parakeet wrote are missing for a reason the job now says: that
   model tells none, so run Language alone. It said that the engine does not offer the step.
 - An analysis started from a recording or for many recordings uses the saved defaults (language, number of speakers,

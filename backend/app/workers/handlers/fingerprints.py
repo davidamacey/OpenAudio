@@ -93,12 +93,14 @@ def uploaded_clip(ctx: JobContext, key: str) -> tuple[Path, float]:
     flac = ctx.scratch / "clip.flac"
     try:
         stated = ffmpeg.probe(source).duration_s
-        if stated is None or stated > MAX_CLIP_S + 0.5:
+        if stated is not None and stated > MAX_CLIP_S + 0.5:
             raise JobFailed(too_long)
         ffmpeg.to_flac(source, flac, limit_s=MAX_CLIP_S)
     except ffmpeg.MediaError as exc:
         raise JobFailed(str(exc)) from exc
     sr, _channels, frames = media_audio.info(flac)
+    if frames == 0:
+        raise JobFailed(ffmpeg.EMPTY)
     if frames / sr > MAX_CLIP_S + 0.5:
         raise JobFailed(too_long)
     return flac, frames / sr

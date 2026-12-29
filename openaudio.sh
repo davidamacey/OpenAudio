@@ -73,6 +73,19 @@ warn_retired() {
     log_warn "The audio engine transcribes now, not a separate server. ./setup-openaudio.sh removes them."
 }
 
+# An engine that does not know one of the app's settings ends at once at every start. It is asked with the same settings
+# before; it reads them and ends, without the card. A question that fails for another reason stops nothing.
+require_engine_of_this_version() {
+    local said unknown contract
+    said="$(docker compose --profile tools run --rm --no-deps -T engine-config print --effective 2>&1 < /dev/null)" \
+        && return 0
+    unknown="$(sed -nE 's/^([a-z0-9_.-]+): unknown field.*/\1/p' <<< "$said" | paste -sd' ')"
+    [[ -n "$unknown" ]] || return 0
+    contract="$(sed -n 's/^contract=//p' engine-contract/VERSION)"
+    die "the audio engine $(env_or_file ENGINE_IMAGE) is too old for this OpenAudio, which needs contract $contract: it \
+does not know the setting $unknown. Take a newer one: ENGINE_IMAGE=<its name> ./setup-openaudio.sh. Nothing was changed."
+}
+
 check_start() {
     require_env
     warn_retired
@@ -87,6 +100,7 @@ check_start() {
     # Written by the engine's own check of the first set. Some sets missing is no reason to stop.
     ! runs_own_engine || [[ -s "$ENGINE_MODELS_DIR/engine-provision.json" ]] \
         || die "the audio engine has no models in $ENGINE_MODELS_DIR: run ./openaudio.sh engine-models first"
+    ! runs_own_engine || require_engine_of_this_version
     require_listen_layout
     require_free_cards
 }
