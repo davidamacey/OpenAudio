@@ -102,6 +102,9 @@ x-engine-env: &engine-env
   # MiB the engine leaves to the GPU worker on a card they share. It plans its memory once, at its start, so
   # this holds also while the worker has unloaded its model.
   OT_ENGINE__GPU__RESERVED_EXTERNAL_MB: ${ENGINE_RESERVED_EXTERNAL_MB:-0}
+  # The most it takes of the card. No value: the engine refuses an empty one, so it is passed only when set. By its
+  # own name in .env too, so plain `docker compose` keeps to the limit as the scripts do.
+  OT_ENGINE__GPU__VRAM_BUDGET_MB:
   NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
   # Live sessions are OpenTranscribe's: no slot.
   OT_ENGINE__LIVE__MAX_STREAMS: "0"

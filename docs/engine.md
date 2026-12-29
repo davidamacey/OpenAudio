@@ -140,6 +140,9 @@ OpenAudio says that the engine does not accept its secret. Run `./setup-openaudi
 | Noise removal | small beside the others |
 | Extraction by description | all that is free, within the need of the model you choose; more gives more speed |
 
+An engine takes at most `OT_ENGINE__GPU__VRAM_BUDGET_MB` of its card when `.env` has that line:
+[A limit for the engine](../docs-site/docs/installation/gpu-cards.md#a-limit-for-the-engine).
+
 `./openaudio.sh engine-models --list` shows the models of extraction by size. When one does not fit the card, the
 engine says `does_not_fit`: choose a smaller one in `ENGINE_MODEL_SETS`. How Voxtral fits in:
 [Which card does what](../docs-site/docs/installation/gpu-cards.md).

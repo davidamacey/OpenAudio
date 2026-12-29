@@ -79,7 +79,8 @@ Migrations have no statement or lock timeout.
 | `LISTEN_LAYOUT` | empty | Where Voxtral runs; setup writes it. See [Which card does what](../installation/gpu-cards.md). |
 | `GPU_SHARE_CARD` | empty | `true`: start although another program works on that card. Setup writes it when you take a card in use. |
 | `GPU_MEMORY_LIMIT_GB` | empty | Cap on the GPU worker's memory. Empty means no cap. Setup writes it for a shared card. |
-| `ENGINE_RESERVED_EXTERNAL_MB` | empty | Memory in MiB the engine leaves to the GPU worker on a shared card. Setup writes it together with the cap. |
+| `ENGINE_RESERVED_EXTERNAL_MB` | empty | Memory in MiB the engine leaves to the GPU worker on a shared card. Setup writes it together with the cap; `0` when the engine's limit leaves that room anyway. |
+| `OT_ENGINE__GPU__VRAM_BUDGET_MB` | not set | The most memory in MiB an audio engine takes of its card. Not set means the whole card, less where other programs are on it. See [A limit for the engine](../installation/gpu-cards.md#a-limit-for-the-engine). |
 | `MODEL_IDLE_TIMEOUT` | `300` | Seconds without work after which a model is unloaded. |
 | `HF_TOKEN` | empty | Hugging Face token. Only the two model downloaders read it. |
 
