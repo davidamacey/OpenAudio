@@ -25,9 +25,16 @@ from app.engine.analysis_result import (
     score_declaration,
     slot_ends,
 )
-from app.engine.capability import SPEECH, feature, slots_off
+from app.engine.capability import NOT_OFFERED, SPEECH, feature, slots_off
 from app.engine.client import EngineClient, get_client
-from app.engine.reasons import NO_TURNS, NOT_DEPLOYED, SPEAKER_COUNT, SWITCHED_OFF, UNREACHABLE
+from app.engine.reasons import (
+    NO_TURNS,
+    NOT_DEPLOYED,
+    SPEAKER_COUNT,
+    SWITCHED_OFF,
+    TRANSCRIPT_ALONE,
+    UNREACHABLE,
+)
 from app.engine.speech_result import Notice, notices, read_speakers, read_transcript, speech_spans
 from app.engine.speech_result import done as speech_done
 from app.jobs import flow
@@ -198,6 +205,8 @@ def _ask(
             outcomes.append(_read_speech(ctx, step, result, by_speaker="diarization" in asked))
         else:
             end = ends.get(slot, SlotEnd(slot, "failed", NO_REPORT))
+            if step == "language" and "transcription" in asked and end.reason == NOT_OFFERED:
+                end = replace(end, reason=TRANSCRIPT_ALONE)
             outcomes.append(_read(ctx, Outcome(step, end), result.analysis, windows))
     notes = []
     if len(request.analysis.windows) == MAX_WINDOWS:

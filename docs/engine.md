@@ -208,6 +208,7 @@ engine of OpenTranscribe, models and licences are its model library's, and its l
 | `live_open` | Live sessions had the card | Run it again later |
 | `not_in_stack` | The engine has no model for it | Nothing: this engine is not made for it. With two engines, look at the other one |
 | `not_offered` | The engine cannot do it, for example in this build or on this card | Update the engine, or use another card |
+| `transcript_without_language` | The same job made the transcript with Parakeet, which tells no languages | Run Language alone; it needs a Whisper model on the engine |
 | `no_job` | The engine has its model, but no job can use it yet | Update the engine when a newer one can; with two engines, the other one is asked |
 | `deadline` | It did not finish in time | Run it again; for a long recording choose a part |
 | `switched_off` | It is in `engine_steps_off` | Remove it from that setting |

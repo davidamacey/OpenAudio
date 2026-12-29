@@ -427,5 +427,5 @@ def test_every_reason_of_the_contract_has_words_for_the_user() -> None:
     known += " no_job"
     known += " licence load_failed no_turns needs_original hits_truncated result_too_large"
     known += " malformed_result no_report after_restart"
-    known += " switched_off not_deployed unreachable"
+    known += " switched_off not_deployed unreachable transcript_without_language"
     assert set(WHY) == set(known.split())

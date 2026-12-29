@@ -179,6 +179,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Languages asked for together with a transcript that Parakeet wrote are missing for a reason the job now says: that
+  model tells none, so run Language alone. It said that the engine does not offer the step.
 - An analysis started from a recording or for many recordings uses the saved defaults (language, number of speakers,
   thresholds), as the documentation said. It used the built-in ones; only uploads read the saved ones. A request to the
   API with `options` of its own is as before.
