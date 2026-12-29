@@ -1,7 +1,8 @@
 """Quality scores: Distill-MOS for speech (1 to 5) and Audiobox Aesthetics for any audio (1 to 10).
 
 Distill-MOS 0.9.1 (PyPI wheel, `distillmos/sqa.py`): `ConvTransformerSQAModel()` loads the weights
-packaged in the wheel; input `[batch, samples]` 16 kHz mono, output `[batch, 1]` MOS. Runs on the CPU.
+packaged in the wheel; input `[batch, samples]` 16 kHz mono, output `[batch, 1]` MOS. A window of 10 s takes 13 ms on an
+RTX A6000 and 1 to 10 s on a busy CPU.
 https://github.com/microsoft/Distill-MOS
 
 audiobox_aesthetics 0.0.4 (`infer.py`): `initialize_predictor(ckpt=None)` loads the repo by id from
@@ -29,12 +30,13 @@ class DistillMos:
     key = "distillmos"
     task = ModelTask.quality
     licence = "MIT"
-    vram_gb = 0.1
+    vram_gb = 0.4
     sample_rate = 16000
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._model: Any = None
+        self._device = "cpu"
 
     @property
     def revision(self) -> str:
@@ -45,18 +47,21 @@ class DistillMos:
 
     def load(self) -> None:
         import distillmos
+        import torch
 
-        self._model = distillmos.ConvTransformerSQAModel().eval()
+        self._device = "cuda" if torch.cuda.is_available() else "cpu"
+        self._model = distillmos.ConvTransformerSQAModel().to(self._device).eval()
 
     def unload(self) -> None:
         self._model = None
+        free_cuda()
 
     def score(self, audio: np.ndarray, *, speech: bool) -> QualityScores:
         import torch
 
         if not speech:
             return QualityScores()
-        x = torch.from_numpy(np.ascontiguousarray(audio, dtype=np.float32))[None]
+        x = torch.from_numpy(np.ascontiguousarray(audio, dtype=np.float32))[None].to(self._device)
         with torch.inference_mode():
             mos = float(self._model(x).reshape(-1)[0])
         return QualityScores(speech_mos=min(5.0, max(1.0, mos)))

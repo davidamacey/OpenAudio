@@ -35,7 +35,7 @@ These ship inside the images or run elsewhere:
 
 | Model or tool | Used for | Licence | Runs on |
 | --- | --- | --- | --- |
-| Distill-MOS | Speech quality score | MIT | CPU, inside the GPU worker |
+| Distill-MOS | Speech quality score | MIT | GPU |
 | Olaf | Clip finding and duplicates (audio fingerprints) | AGPL-3.0 | CPU |
 | Praat (Parselmouth) | Voice measurements of a selection | GPL-3.0 | CPU |
 | Your language model (`TEXT_LLM_URL`) | "Read" questions | yours | your server |

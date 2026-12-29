@@ -89,6 +89,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The speech quality score (Distill-MOS) is worked out on the card of the GPU worker, with 0.4 GB of its memory. It ran
+  on the processor, where a recording of an hour could take most of an hour on a busy machine.
 - Sound events have the threshold the audio engine measured for each sound. Until now the app sent one number, 0.3, for
   all of them with every analysis. It sends one only when somebody chose it: **One for all sounds** on the Settings
   page (`event_threshold` in the API, null by default), and **Measured for each sound** goes back. This app's own model,
