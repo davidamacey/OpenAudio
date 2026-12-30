@@ -147,7 +147,7 @@ services:
     shm_size: 256mb
     volumes:
       # PostgreSQL 18 images keep the data directory in a version folder under this path.
-      - pg18_data:/var/lib/postgresql
+      - ${DB_DATA_DIR:-pg18_data}:/var/lib/postgresql
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5476}:5432"
     healthcheck:

@@ -242,14 +242,18 @@ apply_mode() {
 }
 
 fill_passwords() {
-    local key value volume
+    local key value volume folder
     volume="$(project_name)_pg18_data"
+    folder="$(get_env_value DB_DATA_DIR)"
     for key in POSTGRES_PASSWORD REDIS_PASSWORD; do
         value="$(get_env_value "$key")"
         if [[ "$NEW_PASSWORDS" == true || -z "$value" || "$value" == CHANGE_ME* ]]; then
             set_env_value "$key" "$(generate_password)"
             log_success "Generated $key"
-            if [[ "$key" == POSTGRES_PASSWORD ]] && docker volume inspect "$volume" > /dev/null 2>&1; then
+            if [[ "$key" == POSTGRES_PASSWORD && -n "$folder" ]]; then
+                [[ ! -d "$folder/18" ]] \
+                    || log_warn "The database in $folder already exists and keeps its old password: restore the old .env."
+            elif [[ "$key" == POSTGRES_PASSWORD ]] && docker volume inspect "$volume" > /dev/null 2>&1; then
                 log_warn "The database volume $volume already exists and keeps its old password."
                 log_warn "For a second instance, set COMPOSE_PROJECT_NAME in .env (see README.md)."
                 log_warn "For the same one, restore the old .env, or delete it with ./openaudio.sh db reset."

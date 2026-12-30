@@ -216,7 +216,7 @@ repos:
     rev: v0.12.0.1
     hooks:
       - id: shellcheck
-        args: [--severity=warning]
+        args: [--severity=warning, --external-sources]
 
   - repo: https://github.com/scop/pre-commit-shfmt
     rev: v3.15.0-1

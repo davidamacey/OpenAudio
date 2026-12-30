@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `DB_DATA_DIR` keeps the PostgreSQL data in a folder of your choice, for example on a fast disk. Empty: the
+  Docker volume, as before.
 - OpenAudio can use the audio engine of an OpenTranscribe on the same machine instead of starting one:
   `./setup-openaudio.sh --engine shared --opentranscribe <folder>`, and `--engine own` goes back without losing a
   recording or a result. Setup copies the secret OpenTranscribe made for this app, checks its network and adds
