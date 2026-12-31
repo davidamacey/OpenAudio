@@ -96,6 +96,9 @@ skips = ["B101", "B404", "B601", "B603"]  # Skip assert_used, subprocess imports
 skips = ["*_test.py", "test_*.py"]
 
 [tool.pytest.ini_options]
+# Passed tests keep no files; a failed one keeps its last run.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 testpaths = ["backend/tests"]
 python_files = ["test_*.py"]
 addopts = "-ra --strict-markers --strict-config"

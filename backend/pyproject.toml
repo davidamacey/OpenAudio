@@ -63,6 +63,9 @@ module = ["app.workers.*"]
 disallow_untyped_decorators = false
 
 [tool.pytest.ini_options]
+# Passed tests keep no files; a failed one keeps its last run.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "-ra --strict-markers --strict-config"
