@@ -1,0 +1,11 @@
+# The library in a host folder of your choice instead of a Docker-managed place. Add this file to COMPOSE_FILE in .env and set
+# MEDIA_DATA_DIR to an existing folder that belongs to uid 1000. The volume keeps its name, so an engine that shares the library
+# (ENGINE_SHARED) needs no change. Docker keeps the options of a volume that exists: copy its files to the folder and remove the
+# volume first. https://docs.docker.com/reference/compose-file/volumes/#driver_opts
+volumes:
+  media:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${MEDIA_DATA_DIR:?set MEDIA_DATA_DIR in .env}

@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `docker-compose.media-dir.yml` with `MEDIA_DATA_DIR` keeps the library in a folder of your choice. Without it: the Docker
+  volume, as before.
 - `DB_DATA_DIR` keeps the PostgreSQL data in a folder of your choice, for example on a fast disk. Empty: the
   Docker volume, as before.
 - OpenAudio can use the audio engine of an OpenTranscribe on the same machine instead of starting one:
